@@ -1,0 +1,55 @@
+name: Build Whispering (Fork Windows)
+
+on:
+  push:
+    branches:
+      - 'build/**'
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Setup bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: 'package.json'
+
+      - name: Setup node
+        uses: actions/setup-node@v6
+        with:
+          node-version: lts/*
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './apps/whispering/src-tauri -> target'
+
+      - name: Install frontend dependencies
+        run: bun install
+
+      - name: Build frontend
+        run: bun --filter @epicenter/whispering build
+
+      - name: Build Tauri bundle
+        uses: tauri-apps/tauri-action@v0
+        env:
+          CI: true
+        with:
+          projectPath: 'apps/whispering'
+          tagName: ''
+          args: '--no-sign'
+
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: whispering-windows-fork
+          path: |
+            apps/whispering/src-tauri/target/release/bundle/**/*.exe
+            apps/whispering/src-tauri/target/release/bundle/**/*.msi
+          if-no-files-found: error
