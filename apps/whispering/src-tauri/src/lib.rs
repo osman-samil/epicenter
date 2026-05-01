@@ -1,7 +1,17 @@
 use log::{info, warn};
+use std::sync::atomic::{AtomicBool, Ordering};
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::Manager;
 use tauri_plugin_aptabase::EventTracker;
 use tauri_plugin_log::{Target, TargetKind};
+
+/// Set when the user picks "Quit" from the tray menu so the close handler
+/// stops intercepting the event and the process can actually exit.
+static QUIT_REQUESTED: AtomicBool = AtomicBool::new(false);
+
+/// CLI arg passed by the autostart plugin so we know to start hidden in tray.
+const AUTOSTART_FLAG: &str = "--flag-launched-as-startup";
 
 pub mod recorder;
 use recorder::commands::{
@@ -132,6 +142,9 @@ pub async fn run() {
         .plugin(tauri_plugin_opener::init())
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if QUIT_REQUESTED.load(Ordering::SeqCst) {
+                    return;
+                }
                 let _ = window.hide();
                 api.prevent_close();
             }
@@ -144,13 +157,14 @@ pub async fn run() {
         builder = builder
             .plugin(tauri_plugin_autostart::init(
                 tauri_plugin_autostart::MacosLauncher::LaunchAgent,
-                None,
+                Some(vec![AUTOSTART_FLAG]),
             ))
             .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-                let _ = app
-                    .get_webview_window("main")
-                    .expect("no main window")
-                    .set_focus();
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.show();
+                    let _ = window.unminimize();
+                    let _ = window.set_focus();
+                }
             }));
     }
 
@@ -181,6 +195,85 @@ pub async fn run() {
     ]);
 
     let app = builder
+        .setup(|app| {
+            let launched_as_autostart = std::env::args().any(|a| a == AUTOSTART_FLAG);
+
+            // Build the system tray icon and its right-click menu.
+            let show_i = MenuItem::with_id(app, "show", "Show Whispering", true, None::<&str>)?;
+            let hide_i = MenuItem::with_id(app, "hide", "Hide to Tray", true, None::<&str>)?;
+            let separator = PredefinedMenuItem::separator(app)?;
+            let quit_i = MenuItem::with_id(app, "quit", "Quit Whispering", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&show_i, &hide_i, &separator, &quit_i])?;
+
+            let mut tray_builder = TrayIconBuilder::with_id("whispering-tray")
+                .tooltip("Whispering")
+                .menu(&menu)
+                .show_menu_on_left_click(false)
+                .on_menu_event(|app, event| match event.id.as_ref() {
+                    "show" => {
+                        if let Some(window) = app.get_webview_window("main") {
+                            let _ = window.show();
+                            let _ = window.unminimize();
+                            let _ = window.set_focus();
+                        }
+                    }
+                    "hide" => {
+                        if let Some(window) = app.get_webview_window("main") {
+                            let _ = window.hide();
+                        }
+                    }
+                    "quit" => {
+                        QUIT_REQUESTED.store(true, Ordering::SeqCst);
+                        app.exit(0);
+                    }
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    } = event
+                    {
+                        let app = tray.app_handle();
+                        if let Some(window) = app.get_webview_window("main") {
+                            let _ = window.show();
+                            let _ = window.unminimize();
+                            let _ = window.set_focus();
+                        }
+                    }
+                });
+
+            if let Some(icon) = app.default_window_icon() {
+                tray_builder = tray_builder.icon(icon.clone()).icon_as_template(false);
+            }
+
+            let _tray = tray_builder.build(app)?;
+
+            // Migrate autostart registration: existing users who enabled autostart
+            // before AUTOSTART_FLAG was wired up have a registry entry without the
+            // flag, so re-register so the flag is present on next system boot.
+            #[cfg(desktop)]
+            {
+                use tauri_plugin_autostart::ManagerExt;
+                let autolaunch = app.autolaunch();
+                if matches!(autolaunch.is_enabled(), Ok(true)) {
+                    let _ = autolaunch.disable();
+                    let _ = autolaunch.enable();
+                }
+            }
+
+            // Window is configured as visible:false in tauri.conf.json so we never
+            // flash the window on autostart. Show it now if this isn't an autostart.
+            if !launched_as_autostart {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                }
+            }
+
+            Ok(())
+        })
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
 
