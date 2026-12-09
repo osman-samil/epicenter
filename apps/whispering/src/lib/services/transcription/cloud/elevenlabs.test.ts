@@ -1,5 +1,48 @@
 import { describe, expect, test } from 'bun:test';
-import { type ElevenLabsWord, formatSpeakerTurns } from './elevenlabs';
+import {
+	type ElevenLabsWord,
+	formatSpeakerTurns,
+	scribeV3Fields,
+} from './elevenlabs';
+
+describe('scribeV3Fields', () => {
+	const options = {
+		modelName: 'scribe_v3',
+		outputLanguage: 'tr',
+		secondaryLanguage: 'en',
+		numbersFormat: 'digits',
+	} as const;
+
+	test('sends number format and second language on scribe_v3', () => {
+		expect(scribeV3Fields(options)).toEqual([
+			['numbers_format', 'digits'],
+			['secondary_language_codes', 'en'],
+		]);
+	});
+
+	test('sends nothing on other models', () => {
+		expect(scribeV3Fields({ ...options, modelName: 'scribe_v2' })).toEqual([]);
+	});
+
+	test('skips the second language when it adds nothing', () => {
+		const numbersOnly: [string, string][] = [['numbers_format', 'digits']];
+		expect(scribeV3Fields({ ...options, outputLanguage: 'auto' })).toEqual(
+			numbersOnly,
+		);
+		expect(scribeV3Fields({ ...options, outputLanguage: 'en' })).toEqual(
+			numbersOnly,
+		);
+		expect(scribeV3Fields({ ...options, secondaryLanguage: 'none' })).toEqual(
+			numbersOnly,
+		);
+	});
+
+	test('omits the number format on auto', () => {
+		expect(scribeV3Fields({ ...options, numbersFormat: 'auto' })).toEqual([
+			['secondary_language_codes', 'en'],
+		]);
+	});
+});
 
 /** Build a words array the way ElevenLabs returns it: words joined by spacing. */
 function words(...parts: [speaker: string, text: string][]): ElevenLabsWord[] {

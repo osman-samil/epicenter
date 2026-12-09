@@ -217,6 +217,12 @@ export async function transcribeBlob(
 								labelSpeakers: settings.get(
 									'transcription.elevenlabs.labelSpeakers',
 								),
+								secondaryLanguage: settings.get(
+									'transcription.elevenlabs.secondaryLanguage',
+								),
+								numbersFormat: settings.get(
+									'transcription.elevenlabs.numbersFormat',
+								),
 							},
 						);
 					if (error) return elevenlabsErrorToWhisperingErr(error);

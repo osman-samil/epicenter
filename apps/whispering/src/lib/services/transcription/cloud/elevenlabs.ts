@@ -19,6 +19,42 @@ const NO_VERBATIM_MODELS: ReadonlySet<string> = new Set([
 	'scribe_v2',
 ]);
 
+/** How scribe_v3 writes numbers. `auto` lets the model choose. */
+export type ElevenLabsNumbersFormat = 'auto' | 'digits' | 'words';
+
+/**
+ * Form fields only scribe_v3 accepts. ElevenLabs rejects them with
+ * `invalid_parameters` on any other model, so other models get none.
+ *
+ * Secondary languages are declared alongside a main `language_code`, so they
+ * are skipped when the main language is auto-detected.
+ *
+ * @see https://elevenlabs.io/docs/eleven-api/guides/how-to/speech-to-text/batch/number-and-language-options
+ */
+export function scribeV3Fields({
+	modelName,
+	outputLanguage,
+	secondaryLanguage,
+	numbersFormat,
+}: {
+	modelName: string;
+	outputLanguage: string;
+	secondaryLanguage: string;
+	numbersFormat: ElevenLabsNumbersFormat;
+}): [name: string, value: string][] {
+	if (modelName !== 'scribe_v3') return [];
+	const fields: [string, string][] = [];
+	if (numbersFormat !== 'auto') fields.push(['numbers_format', numbersFormat]);
+	if (
+		outputLanguage !== 'auto' &&
+		secondaryLanguage !== 'none' &&
+		secondaryLanguage !== outputLanguage
+	) {
+		fields.push(['secondary_language_codes', secondaryLanguage]);
+	}
+	return fields;
+}
+
 /** One entry of the `words` array in an ElevenLabs transcription response. */
 export type ElevenLabsWord = {
 	text: string;
@@ -117,6 +153,10 @@ export const ElevenLabsTranscriptionServiceLive = {
 			 * detected. Only takes effect when `diarize` is on.
 			 */
 			labelSpeakers: boolean;
+			/** Second language mixed into the audio, or `none`. scribe_v3 only. */
+			secondaryLanguage: string;
+			/** Write numbers as digits or words. scribe_v3 only. */
+			numbersFormat: ElevenLabsNumbersFormat;
 		},
 	): Promise<Result<string, ElevenLabsError>> => {
 		if (!options.apiKey) return ElevenLabsError.MissingApiKey();
@@ -139,6 +179,9 @@ export const ElevenLabsTranscriptionServiceLive = {
 		formData.append('diarize', String(options.diarize));
 		if (options.noVerbatim && NO_VERBATIM_MODELS.has(options.modelName)) {
 			formData.append('no_verbatim', 'true');
+		}
+		for (const [name, value] of scribeV3Fields(options)) {
+			formData.append(name, value);
 		}
 
 		const { data: response, error: fetchError } = await tryAsync({

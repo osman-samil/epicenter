@@ -104,6 +104,33 @@
 		)?.label,
 	);
 
+	// Second language for scribe_v3, e.g. Turkish dictation with English terms
+	const secondaryLanguageItems = [
+		{ value: 'none', label: 'None' },
+		...SUPPORTED_LANGUAGES_OPTIONS.filter((i) => i.value !== 'auto'),
+	];
+	const secondaryLanguageLabel = $derived(
+		secondaryLanguageItems.find(
+			(i) =>
+				i.value === settings.get('transcription.elevenlabs.secondaryLanguage'),
+		)?.label,
+	);
+
+	const numbersFormatItems = [
+		{ value: 'auto', label: 'Let the model choose' },
+		{ value: 'digits', label: 'Digits (42)' },
+		{ value: 'words', label: 'Words (forty-two)' },
+	] as const;
+	const numbersFormatLabel = $derived(
+		numbersFormatItems.find(
+			(i) => i.value === settings.get('transcription.elevenlabs.numbersFormat'),
+		)?.label,
+	);
+
+	const isScribeV3 = $derived(
+		settings.get('transcription.elevenlabs.model') === 'scribe_v3',
+	);
+
 	const outputLanguageLabel = $derived(
 		SUPPORTED_LANGUAGES_OPTIONS.find(
 			(i) => i.value === settings.get('transcription.language'),
@@ -318,6 +345,57 @@
 						settings.get('transcription.elevenlabs.labelSpeakers'),
 						(v) => settings.set('transcription.elevenlabs.labelSpeakers', v)}
 				/>
+			</Field.Field>
+			<Field.Field>
+				<Field.Label for="elevenlabs-secondary-language">
+					Second Language
+				</Field.Label>
+				<Select.Root
+					type="single"
+					bind:value={() =>
+						settings.get('transcription.elevenlabs.secondaryLanguage'),
+						(v) => settings.set('transcription.elevenlabs.secondaryLanguage', v)}
+					disabled={!isScribeV3}
+				>
+					<Select.Trigger id="elevenlabs-secondary-language" class="w-full">
+						{secondaryLanguageLabel ?? 'Select a language'}
+					</Select.Trigger>
+					<Select.Content>
+						{#each secondaryLanguageItems as item}
+							<Select.Item value={item.value} label={item.label} />
+						{/each}
+					</Select.Content>
+				</Select.Root>
+				<Field.Description>
+					Helps when you mix in words from another language. Needs scribe_v3 and
+					an Output Language other than Auto.
+				</Field.Description>
+			</Field.Field>
+			<Field.Field>
+				<Field.Label for="elevenlabs-numbers-format">Numbers</Field.Label>
+				<Select.Root
+					type="single"
+					bind:value={() =>
+						settings.get('transcription.elevenlabs.numbersFormat'),
+						(v) =>
+							settings.set(
+								'transcription.elevenlabs.numbersFormat',
+								v as (typeof numbersFormatItems)[number]['value'],
+							)}
+					disabled={!isScribeV3}
+				>
+					<Select.Trigger id="elevenlabs-numbers-format" class="w-full">
+						{numbersFormatLabel ?? 'Select a format'}
+					</Select.Trigger>
+					<Select.Content>
+						{#each numbersFormatItems as item}
+							<Select.Item value={item.value} label={item.label} />
+						{/each}
+					</Select.Content>
+				</Select.Root>
+				<Field.Description>
+					How numbers are written in the transcript. Needs scribe_v3.
+				</Field.Description>
 			</Field.Field>
 			<ElevenLabsApiKeyInput />
 		{:else if settings.get('transcription.service') === 'speaches'}

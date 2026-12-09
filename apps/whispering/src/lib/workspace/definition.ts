@@ -272,6 +272,11 @@ const transcription = {
 	'transcription.elevenlabs.noVerbatim': defineKv(type('boolean'), true),
 	'transcription.elevenlabs.diarize': defineKv(type('boolean'), true),
 	'transcription.elevenlabs.labelSpeakers': defineKv(type('boolean'), true),
+	'transcription.elevenlabs.secondaryLanguage': defineKv(type('string'), 'en'),
+	'transcription.elevenlabs.numbersFormat': defineKv(
+		type("'auto' | 'digits' | 'words'"),
+		'digits',
+	),
 	'transcription.deepgram.model': defineKv(
 		type('string'),
 		TRANSCRIPTION.Deepgram.defaultModel,
