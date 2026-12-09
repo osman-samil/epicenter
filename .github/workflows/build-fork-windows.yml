@@ -22,8 +22,12 @@ jobs:
         with:
           node-version: lts/*
 
-      - name: Install Rust stable
-        uses: dtolnay/rust-toolchain@stable
+      # Pinned: newer Cargo nests build script OUT_DIRs one level deeper
+      # (target/release/build/<crate>/<hash>/out), which breaks ort-sys
+      # 2.0.0-rc.10's DLL copy step. 1.95 was stable when the May 2026
+      # builds passed.
+      - name: Install Rust 1.95
+        uses: dtolnay/rust-toolchain@1.95.0
 
       - name: Rust cache
         uses: swatinem/rust-cache@v2
