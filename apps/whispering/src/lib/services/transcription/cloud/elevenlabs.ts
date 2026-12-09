@@ -19,6 +19,53 @@ const NO_VERBATIM_MODELS: ReadonlySet<string> = new Set([
 	'scribe_v2',
 ]);
 
+/** One entry of the `words` array in an ElevenLabs transcription response. */
+export type ElevenLabsWord = {
+	text: string;
+	type: 'word' | 'spacing' | 'audio_event';
+	speaker_id?: string | null;
+};
+
+/**
+ * Turn diarized words into speaker turns labeled S1, S2, and so on, numbered
+ * in the order speakers first talk. Returns `null` when the audio has fewer
+ * than two speakers, so single-speaker dictation keeps the plain transcript.
+ *
+ * @example
+ * ```ts
+ * formatSpeakerTurns(words);
+ * // "S1: Merhaba, nasılsın?\nS2: İyiyim, teşekkürler."
+ * ```
+ */
+export function formatSpeakerTurns(words: ElevenLabsWord[]): string | null {
+	const labels = new Map<string, string>();
+	const turns: { label: string; text: string }[] = [];
+
+	for (const word of words) {
+		const current = turns.at(-1);
+		// Spacing and unlabeled words belong to whoever is talking right now.
+		if (word.type === 'spacing' || !word.speaker_id) {
+			if (current) current.text += word.text;
+			continue;
+		}
+		let label = labels.get(word.speaker_id);
+		if (!label) {
+			label = `S${labels.size + 1}`;
+			labels.set(word.speaker_id, label);
+		}
+		if (current?.label === label) {
+			current.text += word.text;
+		} else {
+			turns.push({ label, text: word.text });
+		}
+	}
+
+	if (labels.size < 2) return null;
+	return turns
+		.map(({ label, text }) => `${label}: ${text.trim()}`)
+		.join('\n');
+}
+
 export const ElevenLabsError = defineErrors({
 	MissingApiKey: () => ({
 		message: 'ElevenLabs API key is required',
@@ -65,6 +112,11 @@ export const ElevenLabsTranscriptionServiceLive = {
 			noVerbatim: boolean;
 			/** Label which speaker said each word. */
 			diarize: boolean;
+			/**
+			 * Prefix speaker turns with S1, S2, … when more than one speaker is
+			 * detected. Only takes effect when `diarize` is on.
+			 */
+			labelSpeakers: boolean;
 		},
 	): Promise<Result<string, ElevenLabsError>> => {
 		if (!options.apiKey) return ElevenLabsError.MissingApiKey();
@@ -107,7 +159,14 @@ export const ElevenLabsTranscriptionServiceLive = {
 
 		return tryAsync({
 			try: async () => {
-				const data = (await response.json()) as { text: string };
+				const data = (await response.json()) as {
+					text: string;
+					words?: ElevenLabsWord[];
+				};
+				if (options.diarize && options.labelSpeakers && data.words) {
+					const labeled = formatSpeakerTurns(data.words);
+					if (labeled) return labeled;
+				}
 				return data.text.trim();
 			},
 			catch: (cause) => ElevenLabsError.Unexpected({ cause }),

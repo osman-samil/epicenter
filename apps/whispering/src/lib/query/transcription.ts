@@ -214,6 +214,9 @@ export async function transcribeBlob(
 								modelName: settings.get('transcription.elevenlabs.model'),
 								noVerbatim: settings.get('transcription.elevenlabs.noVerbatim'),
 								diarize: settings.get('transcription.elevenlabs.diarize'),
+								labelSpeakers: settings.get(
+									'transcription.elevenlabs.labelSpeakers',
+								),
 							},
 						);
 					if (error) return elevenlabsErrorToWhisperingErr(error);

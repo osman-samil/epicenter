@@ -292,14 +292,31 @@
 				<Field.Content>
 					<Field.Label for="elevenlabs-diarize">Detect speakers</Field.Label>
 					<Field.Description>
-						Labels which speaker said each word. Whispering pastes plain text, so
-						the labels don't show up in your transcript.
+						Works out which speaker said each word. Needed for speaker labels.
 					</Field.Description>
 				</Field.Content>
 				<Switch
 					id="elevenlabs-diarize"
 					bind:checked={() => settings.get('transcription.elevenlabs.diarize'),
 						(v) => settings.set('transcription.elevenlabs.diarize', v)}
+				/>
+			</Field.Field>
+			<Field.Field orientation="horizontal">
+				<Field.Content>
+					<Field.Label for="elevenlabs-label-speakers">
+						Label speakers
+					</Field.Label>
+					<Field.Description>
+						When more than one person talks, each turn starts with S1, S2, and so
+						on. Recordings with a single speaker stay plain text.
+					</Field.Description>
+				</Field.Content>
+				<Switch
+					id="elevenlabs-label-speakers"
+					disabled={!settings.get('transcription.elevenlabs.diarize')}
+					bind:checked={() =>
+						settings.get('transcription.elevenlabs.labelSpeakers'),
+						(v) => settings.set('transcription.elevenlabs.labelSpeakers', v)}
 				/>
 			</Field.Field>
 			<ElevenLabsApiKeyInput />

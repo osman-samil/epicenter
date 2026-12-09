@@ -271,6 +271,7 @@ const transcription = {
 	),
 	'transcription.elevenlabs.noVerbatim': defineKv(type('boolean'), true),
 	'transcription.elevenlabs.diarize': defineKv(type('boolean'), true),
+	'transcription.elevenlabs.labelSpeakers': defineKv(type('boolean'), true),
 	'transcription.deepgram.model': defineKv(
 		type('string'),
 		TRANSCRIPTION.Deepgram.defaultModel,
