@@ -8,6 +8,7 @@
 	import { Input } from '@epicenter/ui/input';
 	import { Link } from '@epicenter/ui/link';
 	import * as Select from '@epicenter/ui/select';
+	import { Switch } from '@epicenter/ui/switch';
 	import { Textarea } from '@epicenter/ui/textarea';
 	import InfoIcon from '@lucide/svelte/icons/info';
 	import CopyablePre from '$lib/components/copyable/CopyablePre.svelte';
@@ -270,6 +271,36 @@
 					</Link>
 					.
 				</Field.Description>
+			</Field.Field>
+			<Field.Field orientation="horizontal">
+				<Field.Content>
+					<Field.Label for="elevenlabs-no-verbatim">
+						Remove filler words
+					</Field.Label>
+					<Field.Description>
+						Drops filler words like "um" and "uh", false starts, and sounds like
+						laughter. Works with scribe_v3 and scribe_v2.
+					</Field.Description>
+				</Field.Content>
+				<Switch
+					id="elevenlabs-no-verbatim"
+					bind:checked={() => settings.get('transcription.elevenlabs.noVerbatim'),
+						(v) => settings.set('transcription.elevenlabs.noVerbatim', v)}
+				/>
+			</Field.Field>
+			<Field.Field orientation="horizontal">
+				<Field.Content>
+					<Field.Label for="elevenlabs-diarize">Detect speakers</Field.Label>
+					<Field.Description>
+						Labels which speaker said each word. Whispering pastes plain text, so
+						the labels don't show up in your transcript.
+					</Field.Description>
+				</Field.Content>
+				<Switch
+					id="elevenlabs-diarize"
+					bind:checked={() => settings.get('transcription.elevenlabs.diarize'),
+						(v) => settings.set('transcription.elevenlabs.diarize', v)}
+				/>
 			</Field.Field>
 			<ElevenLabsApiKeyInput />
 		{:else if settings.get('transcription.service') === 'speaches'}

@@ -70,13 +70,19 @@ export const TRANSCRIPTION = {
 	ElevenLabs: {
 		label: 'ElevenLabs',
 		location: 'cloud',
-		defaultModel: 'scribe_v2',
+		defaultModel: 'scribe_v3',
 		models: [
+			{
+				name: 'scribe_v3',
+				description:
+					'Latest flagship transcription model. Makes 27% fewer word errors than Scribe v2 across 102 languages, with better speaker labels. Supports no-verbatim mode, keyterm prompting, and entity detection.',
+				cost: '$0.20/hour',
+			},
 			{
 				name: 'scribe_v2',
 				description:
-					'Latest flagship transcription model with 97% accuracy. Features speaker diarization (up to 48 speakers), entity detection, keyterm prompting, and dynamic audio tagging across 90+ languages.',
-				cost: '$0.40/hour',
+					'Previous flagship transcription model. Features speaker diarization, entity detection, keyterm prompting, and no-verbatim mode across 90+ languages.',
+				cost: '$0.20/hour',
 			},
 			{
 				name: 'scribe_v1',

@@ -8,6 +8,17 @@ import { Err, type Result, tryAsync } from 'wellcrafted/result';
 const MAX_FILE_SIZE_MB = 1000 as const;
 const ELEVENLABS_STT_URL = 'https://api.elevenlabs.io/v1/speech-to-text';
 
+/**
+ * Batch models that accept `no_verbatim`. The scribe_v1 models don't support
+ * it, so we leave the flag off for them instead of sending an unknown field.
+ *
+ * @see https://elevenlabs.io/docs/overview/models
+ */
+const NO_VERBATIM_MODELS: ReadonlySet<string> = new Set([
+	'scribe_v3',
+	'scribe_v2',
+]);
+
 export const ElevenLabsError = defineErrors({
 	MissingApiKey: () => ({
 		message: 'ElevenLabs API key is required',
@@ -50,6 +61,10 @@ export const ElevenLabsTranscriptionServiceLive = {
 			outputLanguage: string;
 			apiKey: string;
 			modelName: string;
+			/** Remove filler words, false starts, and non-speech sounds. */
+			noVerbatim: boolean;
+			/** Label which speaker said each word. */
+			diarize: boolean;
 		},
 	): Promise<Result<string, ElevenLabsError>> => {
 		if (!options.apiKey) return ElevenLabsError.MissingApiKey();
@@ -69,10 +84,8 @@ export const ElevenLabsTranscriptionServiceLive = {
 			formData.append('language_code', options.outputLanguage);
 		}
 		formData.append('tag_audio_events', 'false');
-		formData.append('diarize', 'true');
-		// Remove filler words, false starts, and non-speech sounds. Only
-		// supported on scribe_v2 per ElevenLabs API; ignored on other models.
-		if (options.modelName === 'scribe_v2') {
+		formData.append('diarize', String(options.diarize));
+		if (options.noVerbatim && NO_VERBATIM_MODELS.has(options.modelName)) {
 			formData.append('no_verbatim', 'true');
 		}
 

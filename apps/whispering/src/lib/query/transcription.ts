@@ -212,6 +212,8 @@ export async function transcribeBlob(
 								temperature,
 								apiKey: deviceConfig.get('apiKeys.elevenlabs'),
 								modelName: settings.get('transcription.elevenlabs.model'),
+								noVerbatim: settings.get('transcription.elevenlabs.noVerbatim'),
+								diarize: settings.get('transcription.elevenlabs.diarize'),
 							},
 						);
 					if (error) return elevenlabsErrorToWhisperingErr(error);

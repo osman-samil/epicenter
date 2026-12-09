@@ -269,6 +269,8 @@ const transcription = {
 		type('string'),
 		TRANSCRIPTION.ElevenLabs.defaultModel,
 	),
+	'transcription.elevenlabs.noVerbatim': defineKv(type('boolean'), true),
+	'transcription.elevenlabs.diarize': defineKv(type('boolean'), true),
 	'transcription.deepgram.model': defineKv(
 		type('string'),
 		TRANSCRIPTION.Deepgram.defaultModel,
