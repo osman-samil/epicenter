@@ -1,6 +1,7 @@
+use crate::recorder::system_audio::{self, SystemAudioRequest, SystemCapturePlan};
 use crate::recorder::wav_writer::WavWriter;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{Device, SampleFormat, Stream};
+use cpal::{Device, SampleFormat, Stream, SupportedStreamConfig};
 use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -20,6 +21,15 @@ pub struct AudioRecording {
     pub channels: u16,
     pub duration_seconds: f32,
     pub file_path: Option<String>, // Path to the WAV file
+}
+
+/// What one recording session captures
+enum CapturePlan {
+    Microphone {
+        device: Device,
+        config: SupportedStreamConfig,
+    },
+    SystemAudio(SystemCapturePlan),
 }
 
 /// Simple recorder commands for worker thread communication
@@ -54,14 +64,18 @@ impl RecorderState {
         }
     }
 
-    /// List available recording devices by name
+    /// List available recording devices by name, followed by the system audio
+    /// entries (see `system_audio`)
     pub fn enumerate_devices(&self) -> Result<Vec<String>> {
         let host = cpal::default_host();
-        let devices = host
+        let mut devices: Vec<String> = host
             .input_devices()
             .map_err(|e| format!("Failed to get input devices: {}", e))?
             .filter_map(|device| device.name().ok())
             .collect();
+
+        let extra = system_audio::extra_device_names(&devices);
+        devices.extend(extra);
 
         Ok(devices)
     }
@@ -80,15 +94,33 @@ impl RecorderState {
         // Create file path
         let file_path = output_folder.join(format!("{}.wav", recording_id));
 
-        // Find the device
+        // Find the device(s) and the format to write
         let host = cpal::default_host();
-        let device = find_device(&host, &device_name)?;
-
-        // Get optimal config for voice with optional preferred sample rate
-        let config = get_optimal_config(&device, preferred_sample_rate)?;
-        let sample_format = config.sample_format();
-        let sample_rate = config.sample_rate().0;
-        let channels = config.channels();
+        let plan = match system_audio::parse_device_name(&device_name) {
+            Some(request) => {
+                let output_rate = preferred_sample_rate.unwrap_or(16000);
+                let microphone = match request {
+                    SystemAudioRequest::SystemOnly => None,
+                    SystemAudioRequest::WithMicrophone(microphone_name) => {
+                        let microphone = find_device(&host, microphone_name)?;
+                        let config = get_optimal_config(&microphone, Some(output_rate))?;
+                        Some((microphone, config))
+                    }
+                };
+                CapturePlan::SystemAudio(SystemCapturePlan::new(&host, microphone, output_rate)?)
+            }
+            None => {
+                let device = find_device(&host, &device_name)?;
+                // Get optimal config for voice with optional preferred sample rate
+                let config = get_optimal_config(&device, preferred_sample_rate)?;
+                CapturePlan::Microphone { device, config }
+            }
+        };
+        let (sample_rate, channels) = match &plan {
+            CapturePlan::Microphone { config, .. } => (config.sample_rate().0, config.channels()),
+            // Mixed down to mono at the requested rate
+            CapturePlan::SystemAudio(system) => (system.output_rate(), 1),
+        };
 
         // Create WAV writer
         let writer = WavWriter::new(file_path.clone(), sample_rate, channels)
@@ -113,16 +145,23 @@ impl RecorderState {
         let writer_clone = writer.clone();
         let is_recording_clone = is_recording.clone();
 
-        // Create the worker thread that owns the stream
+        // Create the worker thread that owns the stream(s)
         let worker = thread::spawn(move || {
-            // Build the stream IN this thread (required for macOS)
-            let stream = match build_input_stream(
-                &device,
-                &stream_config,
-                sample_format,
-                is_recording_clone,
-                writer_clone,
-            ) {
+            // Build the streams IN this thread (required for macOS)
+            let streams = match plan {
+                CapturePlan::Microphone { device, config } => build_input_stream(
+                    &device,
+                    &stream_config,
+                    config.sample_format(),
+                    is_recording_clone,
+                    writer_clone,
+                )
+                .map(|stream| vec![stream]),
+                CapturePlan::SystemAudio(system) => {
+                    system.build_streams(is_recording_clone, writer_clone)
+                }
+            };
+            let streams = match streams {
                 Ok(s) => s,
                 Err(e) => {
                     error!("Failed to build stream: {}", e);
@@ -130,10 +169,12 @@ impl RecorderState {
                 }
             };
 
-            // Start the stream
-            if let Err(e) = stream.play() {
-                error!("Failed to start stream: {}", e);
-                return;
+            // Start the streams
+            for stream in &streams {
+                if let Err(e) = stream.play() {
+                    error!("Failed to start stream: {}", e);
+                    return;
+                }
             }
 
             info!("Audio stream started successfully");

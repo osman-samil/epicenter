@@ -288,7 +288,7 @@ const transcription = {
 	'transcription.language': defineKv(type('string'), 'auto'),
 	'transcription.prompt': defineKv(type('string'), ''),
 	'transcription.temperature': defineKv(type('0 <= number <= 1'), 0),
-	'transcription.compressionEnabled': defineKv(type('boolean'), false),
+	'transcription.compressionEnabled': defineKv(type('boolean'), true),
 	'transcription.compressionOptions': defineKv(
 		type('string'),
 		FFMPEG_DEFAULT_COMPRESSION_OPTIONS,

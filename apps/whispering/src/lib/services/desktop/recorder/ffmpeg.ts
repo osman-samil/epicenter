@@ -92,7 +92,16 @@ export const FFMPEG_DEFAULT_OUTPUT_OPTIONS =
  * const command = `ffmpeg -i input.wav ${FFMPEG_DEFAULT_COMPRESSION_OPTIONS} output.opus`;
  */
 export const FFMPEG_DEFAULT_COMPRESSION_OPTIONS =
-	'-af silenceremove=start_periods=1:start_duration=0.1:start_threshold=-50dB:detection=peak,aformat=sample_fmts=s16:sample_rates=16000:channel_layouts=mono -c:a libopus -b:a 32k -ar 16000 -ac 1 -compression_level 10' as const;
+	'-af silenceremove=start_periods=1:start_duration=0.1:start_threshold=-50dB:stop_periods=-1:stop_duration=0.7:stop_silence=0.3:stop_threshold=-50dB:detection=peak,aformat=sample_fmts=s16:sample_rates=16000:channel_layouts=mono -c:a libopus -b:a 32k -ar 16000 -ac 1 -compression_level 10' as const;
+
+/**
+ * Earlier default preset, which trimmed only the silence before the first
+ * sound. The current default also caps every pause inside the recording at
+ * about one second (`stop_duration` + `stop_silence`), so billed audio length
+ * drops by roughly the share of long pauses in a recording.
+ */
+const FFMPEG_LEGACY_DEFAULT_COMPRESSION_OPTIONS =
+	'-af silenceremove=start_periods=1:start_duration=0.1:start_threshold=-50dB:detection=peak,aformat=sample_fmts=s16:sample_rates=16000:channel_layouts=mono -c:a libopus -b:a 32k -ar 16000 -ac 1 -compression_level 10';
 
 /**
  * Variant of the default compression preset prioritizing smallest file size.
@@ -102,6 +111,23 @@ export const FFMPEG_DEFAULT_COMPRESSION_OPTIONS =
  */
 export const FFMPEG_SMALLEST_COMPRESSION_OPTIONS =
 	FFMPEG_DEFAULT_COMPRESSION_OPTIONS.replace('-b:a 32k', '-b:a 16k');
+
+/**
+ * Maps a stored preset from before pause trimming to its current version.
+ * Custom options pass through unchanged.
+ */
+export function upgradeLegacyCompressionOptions(options: string): string {
+	if (options === FFMPEG_LEGACY_DEFAULT_COMPRESSION_OPTIONS) {
+		return FFMPEG_DEFAULT_COMPRESSION_OPTIONS;
+	}
+	if (
+		options ===
+		FFMPEG_LEGACY_DEFAULT_COMPRESSION_OPTIONS.replace('-b:a 32k', '-b:a 16k')
+	) {
+		return FFMPEG_SMALLEST_COMPRESSION_OPTIONS;
+	}
+	return options;
+}
 
 /**
  * Default FFmpeg input options for the current platform.

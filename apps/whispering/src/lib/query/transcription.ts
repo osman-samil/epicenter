@@ -8,6 +8,7 @@ import { defineMutation, queryClient } from '$lib/query/client';
 import { WhisperingErr, type WhisperingError } from '$lib/result';
 import { services } from '$lib/services';
 import { desktopServices } from '$lib/services/desktop';
+import { upgradeLegacyCompressionOptions } from '$lib/services/desktop/recorder/ffmpeg';
 import { deviceConfig } from '$lib/state/device-config.svelte';
 import type { Recording } from '$lib/state/recordings.svelte';
 import { recordings } from '$lib/state/recordings.svelte';
@@ -18,6 +19,12 @@ import { elevenlabsErrorToWhisperingErr } from './transcription-errors/elevenlab
 import { groqErrorToWhisperingErr } from './transcription-errors/groq';
 import { mistralErrorToWhisperingErr } from './transcription-errors/mistral';
 import { openaiErrorToWhisperingErr } from './transcription-errors/openai';
+
+/**
+ * A compressed file below this size holds well under a second of audio
+ * (32 kbps Opus is about 4 KB per second; an empty Opus file is ~150 bytes).
+ */
+const SILENT_AUDIO_MAX_BYTES = 1024;
 
 const transcriptionKeys = {
 	isTranscribing: ['transcription', 'isTranscribing'] as const,
@@ -117,11 +124,14 @@ export async function transcribeBlob(
 	// Compress audio if enabled, else pass through original blob
 	let audioToTranscribe = blob;
 	if (settings.get('transcription.compressionEnabled')) {
+		const storedOptions = settings.get('transcription.compressionOptions');
+		const compressionOptions = upgradeLegacyCompressionOptions(storedOptions);
+		if (compressionOptions !== storedOptions) {
+			settings.set('transcription.compressionOptions', compressionOptions);
+		}
+
 		const { data: compressedBlob, error: compressionError } =
-			await desktopServices.ffmpeg.compressAudioBlob(
-				blob,
-				settings.get('transcription.compressionOptions'),
-			);
+			await desktopServices.ffmpeg.compressAudioBlob(blob, compressionOptions);
 
 		if (compressionError) {
 			// Notify user of compression failure but continue with original blob
@@ -133,6 +143,14 @@ export async function transcribeBlob(
 				type: 'compression_failed',
 				provider: selectedService,
 				error_message: compressionError.message,
+			});
+		} else if (compressedBlob.size < SILENT_AUDIO_MAX_BYTES) {
+			// Silence removal left (almost) nothing: the recording was silent,
+			// so skip the request instead of paying for or failing on empty audio
+			return WhisperingErr({
+				title: '🔇 Recording was silent',
+				description:
+					'No speech was found after removing silence, so nothing was sent for transcription. The audio is still saved in Recordings.',
 			});
 		} else {
 			// Use compressed blob and notify user of success

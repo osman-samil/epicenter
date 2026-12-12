@@ -1,5 +1,7 @@
 pub mod commands;
+mod mix_core;
 pub mod recorder;
+mod system_audio;
 pub mod wav_writer;
 
 // Export everything from commands for easy access
