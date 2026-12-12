@@ -117,6 +117,20 @@ export type StartRecordingParams =
 	| FfmpegRecordingParams;
 
 /**
+ * What a stopped recording returns. Only the audio is always there; the
+ * native (CPAL) recorder also reports what it measured and wrote.
+ */
+export type StoppedRecording = {
+	blob: Blob;
+	/** Length of the recorded audio in seconds, as written */
+	durationSeconds?: number;
+	/** Where the recorder wrote the audio, if it wrote a file */
+	filePath?: string;
+	/** A problem during recording that left the audio usable but incomplete */
+	warning?: string;
+};
+
+/**
  * Recorder service interface shared by all methods
  */
 export type RecorderService = {
@@ -142,11 +156,12 @@ export type RecorderService = {
 	): Promise<Result<DeviceAcquisitionOutcome, RecorderError>>;
 
 	/**
-	 * Stop the current recording and return the audio blob
+	 * Stop the current recording and return the audio with what is known
+	 * about it
 	 */
 	stopRecording(callbacks: {
 		sendStatus: UpdateStatusMessageFn;
-	}): Promise<Result<Blob, RecorderError>>;
+	}): Promise<Result<StoppedRecording, RecorderError>>;
 
 	/**
 	 * Cancel the current recording without saving

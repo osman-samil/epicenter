@@ -37,6 +37,7 @@ const recordings = defineTable(
 		updatedAt: 'string',
 		transcript: 'string',
 		transcriptionStatus: "'UNPROCESSED' | 'TRANSCRIBING' | 'DONE' | 'FAILED'",
+		// Duration in seconds
 		'duration?': 'number | undefined',
 		_v: '2',
 	}),

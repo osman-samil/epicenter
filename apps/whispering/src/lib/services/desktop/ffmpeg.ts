@@ -27,6 +27,41 @@ export const FfmpegError = defineErrors({
 });
 export type FfmpegError = InferErrors<typeof FfmpegError>;
 
+/** What FFmpeg's `-progress` report says it wrote */
+export type FfmpegOutputLength =
+	| { kind: 'seconds'; seconds: number }
+	/** Finished without an output timestamp (`out_time_us=N/A`): no audio
+	 * packets, for presets known to write audio when there is any */
+	| { kind: 'no-timestamp' }
+	/** The report didn't finish or had no usable time */
+	| { kind: 'unknown' };
+
+/**
+ * Reads the output length from `-progress` output: key=value lines in blocks
+ * that each end with `progress=continue` or `progress=end`. Only the final
+ * (`progress=end`) block counts; an earlier block's value is never used.
+ */
+export function parseFfmpegOutputLength(stdout: string): FfmpegOutputLength {
+	const lines = stdout.split(/\r?\n/).map((line) => line.trim());
+	let end = lines.length - 1;
+	while (end >= 0 && lines[end] !== 'progress=end') end--;
+	if (end < 0) return { kind: 'unknown' };
+
+	let start = end - 1;
+	while (start >= 0 && !lines[start]?.startsWith('progress=')) start--;
+	const value = lines
+		.slice(start + 1, end)
+		.find((line) => line.startsWith('out_time_us='))
+		?.slice('out_time_us='.length);
+
+	if (value === undefined) return { kind: 'unknown' };
+	if (value === 'N/A') return { kind: 'no-timestamp' };
+	const microseconds = Number(value);
+	return value !== '' && Number.isFinite(microseconds) && microseconds >= 0
+		? { kind: 'seconds', seconds: microseconds / 1_000_000 }
+		: { kind: 'unknown' };
+}
+
 export const FfmpegServiceLive = {
 	/**
 	 * Checks if FFmpeg is installed on the system.
@@ -55,18 +90,27 @@ export const FfmpegServiceLive = {
 	 *
 	 * @param blob - The input audio blob to compress
 	 * @param compressionOptions - FFmpeg compression options (e.g., "-c:a libopus -b:a 32k -ar 16000 -ac 1")
-	 * @returns A Result containing the compressed blob or an error
+	 * @param options.inputPath - A file already holding the blob's audio: FFmpeg
+	 * reads it directly instead of a temporary copy, and it is never deleted
+	 * @returns A Result containing the compressed blob and the length FFmpeg
+	 * reports writing, or an error
 	 */
-	async compressAudioBlob(blob: Blob, compressionOptions: string) {
+	async compressAudioBlob(
+		blob: Blob,
+		compressionOptions: string,
+		{ inputPath: existingInputPath }: { inputPath?: string } = {},
+	) {
 		return await tryAsync({
 			try: async () => {
 				// Generate unique filenames for temporary files
 				const sessionId = nanoid();
 				const tempDir = await appDataDir();
-				const inputPath = await join(
-					tempDir,
-					`compression_input_${sessionId}.wav`,
-				);
+				// A temporary input copy only when no file was given; only files
+				// created here are cleaned up
+				const ownsInput = existingInputPath === undefined;
+				const inputPath =
+					existingInputPath ??
+					(await join(tempDir, `compression_input_${sessionId}.wav`));
 
 				// Determine output extension and path based on compression options
 				const outputExtension =
@@ -77,16 +121,18 @@ export const FfmpegServiceLive = {
 				);
 
 				try {
-					// Write input blob to temporary file
-					const inputContents = new Uint8Array(await blob.arrayBuffer());
-					await writeFile(inputPath, inputContents);
+					if (ownsInput) {
+						// Write input blob to temporary file
+						const inputContents = new Uint8Array(await blob.arrayBuffer());
+						await writeFile(inputPath, inputContents);
 
-					// Verify file is accessible (forces OS flush on Windows)
-					const { error: verifyError } = await tryAsync({
-						try: () => FsServiceLive.pathToBlob(inputPath),
-						catch: (error) => FfmpegError.VerifyFailed({ cause: error }),
-					});
-					if (verifyError) throw new Error(verifyError.message);
+						// Verify file is accessible (forces OS flush on Windows)
+						const { error: verifyError } = await tryAsync({
+							try: () => FsServiceLive.pathToBlob(inputPath),
+							catch: (error) => FfmpegError.VerifyFailed({ cause: error }),
+						});
+						if (verifyError) throw new Error(verifyError.message);
+					}
 
 					// Build FFmpeg command for compression using the utility function
 					const command = buildCompressionCommand({
@@ -128,12 +174,17 @@ export const FfmpegServiceLive = {
 						);
 					}
 
-					return compressedBlob;
+					return {
+						blob: compressedBlob,
+						outputLength: parseFfmpegOutputLength(result.stdout),
+					};
 				} finally {
 					// Clean up temporary files
 					await tryAsync({
 						try: async () => {
-							if (await exists(inputPath)) await remove(inputPath);
+							if (ownsInput && (await exists(inputPath))) {
+								await remove(inputPath);
+							}
 							if (await exists(outputPath)) await remove(outputPath);
 						},
 						catch: () => Ok(undefined), // Ignore cleanup errors
@@ -158,7 +209,7 @@ export type FfmpegService = typeof FfmpegServiceLive;
  *
  * @example
  * buildCompressionCommand({ inputPath: 'input.wav', compressionOptions: '-c:a libopus -b:a 32k', outputPath: 'output.opus' })
- * // returns: 'ffmpeg -i "input.wav" -c:a libopus -b:a 32k "output.opus"'
+ * // returns: 'ffmpeg -nostats -progress pipe:1 -i "input.wav" -c:a libopus -b:a 32k "output.opus"'
  */
 function buildCompressionCommand({
 	inputPath,
@@ -169,9 +220,13 @@ function buildCompressionCommand({
 	compressionOptions: string;
 	outputPath: string;
 }) {
-	// Build command parts
+	// Build command parts. The progress report on stdout gives the written
+	// length (global options, so they go before the input).
 	const parts = [
 		'ffmpeg',
+		'-nostats',
+		'-progress',
+		'pipe:1',
 		'-i',
 		`"${inputPath}"`,
 		compressionOptions.trim(),

@@ -18,9 +18,9 @@ export function createBlobStoreDesktop(): BlobStore {
 	const indexedDb = createBlobStoreWeb();
 
 	return {
-		save: async (key, blob) => {
+		save: async (key, blob, options) => {
 			// SINGLE WRITE: Only to file system
-			return fileSystemDb.save(key, blob);
+			return fileSystemDb.save(key, blob, options);
 		},
 
 		delete: async (idOrIds) => {

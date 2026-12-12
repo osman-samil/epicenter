@@ -14,6 +14,7 @@
 	import { createMutation } from '@tanstack/svelte-query';
 	import { nanoid } from 'nanoid/non-secure';
 	import { rpc } from '$lib/query';
+	import { describeSkippedTranscription } from '$lib/query/transcription';
 	import { recordings } from '$lib/state/recordings.svelte';
 	import { transformationRuns } from '$lib/state/transformation-runs.svelte';
 	import { createCopyFn } from '$lib/utils/createCopyFn';
@@ -57,13 +58,17 @@
 						? 'Retry transcription'
 						: 'Transcription failed - click to try again'}
 			onclick={() => {
+				// Fixed now, so a later click on the toast's button sends this
+				// recording even if the row shows another one by then
+				const clickedRecording = recording;
+				const clickedRecordingId = recording.id;
 				const toastId = nanoid();
 				rpc.notify.loading({
 					id: toastId,
 					title: '📋 Transcribing...',
 					description: 'Your recording is being transcribed...',
 				});
-				transcribeRecording.mutate(recording, {
+				transcribeRecording.mutate({ recording: clickedRecording }, {
 					onError: (error) => {
 						if (error.name === 'WhisperingError') {
 							rpc.notify.error({ id: toastId, ...error });
@@ -76,11 +81,34 @@
 							action: { type: 'more-details', error: error },
 						});
 					},
-					onSuccess: (transcribedText) => {
+					onSuccess: (outcome) => {
+						if (outcome.kind === 'skipped') {
+							// Nothing was sent; the transcript and status are unchanged
+							const { title, description, canSendAsIs } =
+								describeSkippedTranscription(outcome);
+							rpc.notify.info({
+								id: toastId,
+								title,
+								description,
+								action: canSendAsIs
+									? {
+											type: 'button',
+											label: 'Transcribe anyway',
+											onClick: () => {
+												void rpc.actions.transcribeRecordingAsIs(
+													clickedRecordingId,
+												);
+											},
+										}
+									: undefined,
+							});
+							return;
+						}
+
 						rpc.sound.playSoundIfEnabled('transcriptionComplete');
 
 						rpc.delivery.deliverTranscriptionResult({
-							text: transcribedText,
+							text: outcome.text,
 							toastId,
 						});
 					},

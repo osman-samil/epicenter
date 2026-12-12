@@ -6,6 +6,8 @@ import { defineMutation, defineQuery, queryClient } from '$lib/query/client';
 import { WhisperingErr } from '$lib/result';
 import { services } from '$lib/services';
 import { desktopServices } from '$lib/services/desktop';
+import { capturesSystemAudio } from '$lib/services/desktop/recorder/cpal';
+import type { RecorderService } from '$lib/services/recorder/types';
 import type { DeviceIdentifier } from '$lib/services/types';
 import { asDeviceIdentifier } from '$lib/services/types';
 import { deviceConfig } from '$lib/state/device-config.svelte';
@@ -19,11 +21,115 @@ const recorderKeys = {
 	cancelRecording: ['recorder', 'cancelRecording'] as const,
 } as const;
 
+type RecordingMethod = 'navigator' | 'ffmpeg' | 'cpal';
+
 /**
- * Module-level state to track the current recording ID.
- * This ensures the same ID is used from recording start through database save.
+ * The recording in progress: its ID (also its file name, used from start
+ * through database save), the method it started with, so stopping reaches
+ * the same recorder even if the setting changes meanwhile, and whether it
+ * records what the computer plays.
  */
-let currentRecordingId: string | null = null;
+let currentRecording: {
+	id: string;
+	method: RecordingMethod;
+	capturesSystemAudio: boolean;
+} | null = null;
+
+/** Whether a recording in this window is capturing system audio, so the
+ * app's own sounds would end up in it. */
+export function isCapturingSystemAudio(): boolean {
+	return currentRecording?.capturesSystemAudio ?? false;
+}
+
+/** The method a recording would start with now: the setting, or the
+ * browser recorder outside the desktop app. */
+function currentMethod(): RecordingMethod {
+	return window.__TAURI_INTERNALS__
+		? deviceConfig.get('recording.method')
+		: 'navigator';
+}
+
+/** Desktop recorders are only touched when their method is asked for. */
+function serviceFor(method: RecordingMethod): RecorderService {
+	switch (method) {
+		case 'navigator':
+			return services.navigatorRecorder;
+		case 'ffmpeg':
+			return desktopServices.ffmpegRecorder;
+		case 'cpal':
+			return desktopServices.cpalRecorder;
+	}
+}
+
+/** The recorder of the recording in progress, or of the current setting. */
+function activeRecorderService(): RecorderService {
+	return serviceFor(currentRecording?.method ?? currentMethod());
+}
+
+/**
+ * Recorder warnings already shown, per recording. Warning events during a
+ * recording are each shown as they arrive; this only keeps the stop result
+ * from showing one of them a second time. A recording's set exists from its
+ * start until its stop or cancel finishes, so a warning that arrives while
+ * stopping still counts.
+ */
+const shownRecorderWarnings = new Map<string, Set<string>>();
+
+/**
+ * A warning the stop result showed, per recording: its event may still
+ * arrive after the stop, and only that one late copy is skipped.
+ */
+const stopResultWarnings = new Map<string, string>();
+const STOP_RESULT_WARNING_TTL_MS = 30_000;
+
+/**
+ * Decides whether to show a warning event and, if so, notes it so the stop
+ * result doesn't repeat it. Events name their recording, so a late one never
+ * attaches to a newer recording.
+ */
+export function shouldShowRecorderWarning(
+	recordingId: string,
+	message: string,
+): boolean {
+	if (stopResultWarnings.get(recordingId) === message) {
+		stopResultWarnings.delete(recordingId);
+		return false;
+	}
+	shownRecorderWarnings.get(recordingId)?.add(message);
+	return true;
+}
+
+/** Remembers a warning the stop result will show, until its late event
+ * arrives or the TTL passes. */
+function rememberStopResultWarning(recordingId: string, message: string) {
+	stopResultWarnings.set(recordingId, message);
+	setTimeout(() => {
+		if (stopResultWarnings.get(recordingId) === message) {
+			stopResultWarnings.delete(recordingId);
+		}
+	}, STOP_RESULT_WARNING_TTL_MS);
+}
+
+/** Forgets a finished recording: clears its warnings and, if it is still the
+ * current one, the current recording (a newer one may have started). */
+function releaseRecording(recordingId: string | undefined) {
+	if (!recordingId) return;
+	shownRecorderWarnings.delete(recordingId);
+	if (currentRecording?.id === recordingId) currentRecording = null;
+}
+
+/** Runs a recorder call that ends a recording, then releases the recording
+ * even if the call throws, so it can't block the next start. */
+async function releasingAfter<T>(
+	recordingId: string | undefined,
+	call: () => Promise<T>,
+): Promise<T> {
+	try {
+		return await call();
+	} finally {
+		releaseRecording(recordingId);
+	}
+}
 
 const invalidateRecorderState = () =>
 	queryClient.invalidateQueries({ queryKey: recorderKeys.recorderState });
@@ -54,7 +160,7 @@ export const recorder = {
 		queryKey: recorderKeys.recorderState,
 		queryFn: async () => {
 			const { data: state, error: getStateError } =
-				await recorderService().getRecorderState();
+				await activeRecorderService().getRecorderState();
 			if (getStateError) {
 				return WhisperingErr({
 					title: '❌ Failed to get recorder state',
@@ -69,73 +175,100 @@ export const recorder = {
 	startRecording: defineMutation({
 		mutationKey: recorderKeys.startRecording,
 		mutationFn: async ({ toastId }: { toastId: string }) => {
+			// A second start must not take over the recording in progress
+			if (currentRecording) {
+				return WhisperingErr({
+					title: '❌ Failed to start recording',
+					description:
+						'A recording is already in progress. Please stop the current recording before starting a new one.',
+				});
+			}
+
+			// Read before awaiting, so the recording starts, stops and is saved
+			// with one method even if the setting changes meanwhile
+			const method = currentMethod();
+
 			// Generate a unique recording ID that will serve as the file name
 			const recordingId = nanoid();
 
-			// Store the recording ID so it can be reused when stopping
-			currentRecordingId = recordingId;
-
-			// Prepare recording parameters based on which method we're using
-			const baseParams = {
-				recordingId,
+			// Store the recording so stopping reuses its ID and method. Whether
+			// it captures system audio is known from the selection before the
+			// devices open: a fallback keeps the selection's sources, and with
+			// nothing selected it is always a microphone.
+			const selectedCpalDeviceId = deviceConfig.get('recording.cpal.deviceId');
+			currentRecording = {
+				id: recordingId,
+				method,
+				capturesSystemAudio:
+					method === 'cpal' &&
+					!!selectedCpalDeviceId &&
+					capturesSystemAudio(selectedCpalDeviceId),
 			};
+			shownRecorderWarnings.set(recordingId, new Set());
 
-			// Resolve the output folder - use default if null
-			const outputFolder = window.__TAURI_INTERNALS__
-				? (deviceConfig.get('recording.cpal.outputFolder') ??
-					(await PATHS.DB.RECORDINGS()))
-				: '';
+			// Released on any failure, thrown or returned, so it can't block the
+			// next start
+			let started = false;
+			try {
+				// Prepare recording parameters based on which method we're using
+				const baseParams = {
+					recordingId,
+				};
 
-			const paramsMap = {
-				navigator: {
-					...baseParams,
-					method: 'navigator' as const,
-					selectedDeviceId: parseDeviceId(
-						deviceConfig.get('recording.navigator.deviceId'),
-					),
-					bitrateKbps: deviceConfig.get('recording.navigator.bitrateKbps'),
-				},
-				ffmpeg: {
-					...baseParams,
-					method: 'ffmpeg' as const,
-					selectedDeviceId: parseDeviceId(
-						deviceConfig.get('recording.ffmpeg.deviceId'),
-					),
-					globalOptions: deviceConfig.get('recording.ffmpeg.globalOptions'),
-					inputOptions: deviceConfig.get('recording.ffmpeg.inputOptions'),
-					outputOptions: deviceConfig.get('recording.ffmpeg.outputOptions'),
-					outputFolder,
-				},
-				cpal: {
-					...baseParams,
-					method: 'cpal' as const,
-					selectedDeviceId: parseDeviceId(
-						deviceConfig.get('recording.cpal.deviceId'),
-					),
-					outputFolder,
-					sampleRate: deviceConfig.get('recording.cpal.sampleRate'),
-				},
-			} as const;
+				// Resolve the output folder - use default if null
+				const outputFolder = window.__TAURI_INTERNALS__
+					? (deviceConfig.get('recording.cpal.outputFolder') ??
+						(await PATHS.DB.RECORDINGS()))
+					: '';
 
-			const params =
-				paramsMap[
-					!window.__TAURI_INTERNALS__
-						? 'navigator'
-						: deviceConfig.get('recording.method')
-				];
+				const paramsMap = {
+					navigator: {
+						...baseParams,
+						method: 'navigator' as const,
+						selectedDeviceId: parseDeviceId(
+							deviceConfig.get('recording.navigator.deviceId'),
+						),
+						bitrateKbps: deviceConfig.get('recording.navigator.bitrateKbps'),
+					},
+					ffmpeg: {
+						...baseParams,
+						method: 'ffmpeg' as const,
+						selectedDeviceId: parseDeviceId(
+							deviceConfig.get('recording.ffmpeg.deviceId'),
+						),
+						globalOptions: deviceConfig.get('recording.ffmpeg.globalOptions'),
+						inputOptions: deviceConfig.get('recording.ffmpeg.inputOptions'),
+						outputOptions: deviceConfig.get('recording.ffmpeg.outputOptions'),
+						outputFolder,
+					},
+					cpal: {
+						...baseParams,
+						method: 'cpal' as const,
+						// The same selection the system audio check used
+						selectedDeviceId: parseDeviceId(selectedCpalDeviceId),
+						outputFolder,
+						sampleRate: deviceConfig.get('recording.cpal.sampleRate'),
+					},
+				} as const;
 
-			const { data: deviceAcquisitionOutcome, error: startRecordingError } =
-				await recorderService().startRecording(params, {
-					sendStatus: (options) => notify.loading({ id: toastId, ...options }),
-				});
+				const params = paramsMap[method];
 
-			if (startRecordingError) {
-				return WhisperingErr({
-					title: '❌ Failed to start recording',
-					serviceError: startRecordingError,
-				});
+				const { data: deviceAcquisitionOutcome, error: startRecordingError } =
+					await serviceFor(method).startRecording(params, {
+						sendStatus: (options) => notify.loading({ id: toastId, ...options }),
+					});
+
+				if (startRecordingError) {
+					return WhisperingErr({
+						title: '❌ Failed to start recording',
+						serviceError: startRecordingError,
+					});
+				}
+				started = true;
+				return Ok({ ...deviceAcquisitionOutcome, method });
+			} finally {
+				if (!started) releaseRecording(recordingId);
 			}
-			return Ok(deviceAcquisitionOutcome);
 		},
 		onSettled: invalidateRecorderState,
 	}),
@@ -143,25 +276,28 @@ export const recorder = {
 	stopRecording: defineMutation({
 		mutationKey: recorderKeys.stopRecording,
 		mutationFn: async ({ toastId }: { toastId: string }) => {
-			const { data: blob, error: stopRecordingError } =
-				await recorderService().stopRecording({
-					sendStatus: (options) => notify.loading({ id: toastId, ...options }),
-				});
+			// Taken before awaiting, so a recording started while this one is
+			// read from disk can't lend it its ID
+			const recordingId = currentRecording?.id;
+			const service = activeRecorderService();
+			const shownWarnings = recordingId
+				? shownRecorderWarnings.get(recordingId)
+				: undefined;
+
+			const { data: stopped, error: stopRecordingError } =
+				await releasingAfter(recordingId, () =>
+					service.stopRecording({
+						sendStatus: (options) =>
+							notify.loading({ id: toastId, ...options }),
+					}),
+				);
 
 			if (stopRecordingError) {
-				// Reset recording ID on error
-				currentRecordingId = null;
 				return WhisperingErr({
 					title: '❌ Failed to stop recording',
 					serviceError: stopRecordingError,
 				});
 			}
-
-			// Retrieve the stored recording ID
-			const recordingId = currentRecordingId;
-
-			// Reset the recording ID now that we've retrieved it
-			currentRecordingId = null;
 
 			if (!recordingId) {
 				return WhisperingErr({
@@ -171,8 +307,15 @@ export const recorder = {
 				});
 			}
 
-			// Return both blob and recordingId so they can be used together
-			return Ok({ blob, recordingId });
+			// A warning already shown as an event during recording is not
+			// repeated
+			const warning =
+				stopped.warning && !shownWarnings?.has(stopped.warning)
+					? stopped.warning
+					: undefined;
+			if (warning) rememberStopResultWarning(recordingId, warning);
+
+			return Ok({ ...stopped, warning, recordingId });
 		},
 		onSettled: invalidateRecorderState,
 	}),
@@ -180,13 +323,15 @@ export const recorder = {
 	cancelRecording: defineMutation({
 		mutationKey: recorderKeys.cancelRecording,
 		mutationFn: async ({ toastId }: { toastId: string }) => {
+			const recordingId = currentRecording?.id;
+			const service = activeRecorderService();
 			const { data: cancelResult, error: cancelRecordingError } =
-				await recorderService().cancelRecording({
-					sendStatus: (options) => notify.loading({ id: toastId, ...options }),
-				});
-
-			// Reset recording ID when canceling
-			currentRecordingId = null;
+				await releasingAfter(recordingId, () =>
+					service.cancelRecording({
+						sendStatus: (options) =>
+							notify.loading({ id: toastId, ...options }),
+					}),
+				);
 
 			if (cancelRecordingError) {
 				return WhisperingErr({
@@ -202,16 +347,8 @@ export const recorder = {
 };
 
 /**
- * Get the appropriate recorder service based on settings and environment
+ * Get the recorder service for the current settings and environment
  */
 export function recorderService() {
-	// In browser, always use navigator recorder
-	if (!window.__TAURI_INTERNALS__) return services.navigatorRecorder;
-
-	const recorderMap = {
-		navigator: services.navigatorRecorder,
-		ffmpeg: desktopServices.ffmpegRecorder,
-		cpal: desktopServices.cpalRecorder,
-	};
-	return recorderMap[deviceConfig.get('recording.method')];
+	return serviceFor(currentMethod());
 }

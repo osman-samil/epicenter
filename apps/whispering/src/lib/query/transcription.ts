@@ -1,4 +1,4 @@
-import { Err, Ok, partitionResults, type Result } from 'wellcrafted/result';
+import { Err, Ok, type Result } from 'wellcrafted/result';
 import {
 	SUPPORTED_LANGUAGES,
 	type SupportedLanguage,
@@ -8,7 +8,10 @@ import { defineMutation, queryClient } from '$lib/query/client';
 import { WhisperingErr, type WhisperingError } from '$lib/result';
 import { services } from '$lib/services';
 import { desktopServices } from '$lib/services/desktop';
-import { upgradeLegacyCompressionOptions } from '$lib/services/desktop/recorder/ffmpeg';
+import {
+	FFMPEG_DEFAULT_COMPRESSION_OPTIONS,
+	FFMPEG_SMALLEST_COMPRESSION_OPTIONS,
+} from '$lib/services/desktop/recorder/ffmpeg';
 import { deviceConfig } from '$lib/state/device-config.svelte';
 import type { Recording } from '$lib/state/recordings.svelte';
 import { recordings } from '$lib/state/recordings.svelte';
@@ -21,10 +24,100 @@ import { mistralErrorToWhisperingErr } from './transcription-errors/mistral';
 import { openaiErrorToWhisperingErr } from './transcription-errors/openai';
 
 /**
- * A compressed file below this size holds well under a second of audio
- * (32 kbps Opus is about 4 KB per second; an empty Opus file is ~150 bytes).
+ * Built-in presets that remove silence and always write audio packets when
+ * any audio is left, so FFmpeg reporting no output timestamp means the
+ * recording held nothing but silence. Custom options give no such guarantee.
  */
-const SILENT_AUDIO_MAX_BYTES = 1024;
+const SILENCE_TRIMMING_PRESETS: readonly string[] = [
+	FFMPEG_DEFAULT_COMPRESSION_OPTIONS,
+	FFMPEG_SMALLEST_COMPRESSION_OPTIONS,
+];
+
+/**
+ * If compression fails, the original audio (no silence removed) goes out on
+ * its own only up to this length; a longer recording waits for the user, so
+ * a long meeting isn't billed untrimmed by surprise.
+ */
+const AUTO_SEND_UNCOMPRESSED_MAX_SECONDS = 120;
+
+/**
+ * What a transcription attempt did: produced text, or sent nothing (not a
+ * failure: nothing was billed).
+ */
+export type TranscriptionOutcome =
+	| { kind: 'transcribed'; text: string }
+	| SkippedTranscription;
+
+export type SkippedTranscription =
+	/** Removing silence left no audio */
+	| { kind: 'skipped'; reason: 'empty-audio' }
+	/** The recording itself holds no audio */
+	| { kind: 'skipped'; reason: 'empty-source' }
+	/** Compression failed and the recording was too long, or of unknown
+	 * length, to send untrimmed without asking */
+	| { kind: 'skipped'; reason: 'compression-failed'; message: string };
+
+/**
+ * Notification text for a skipped transcription, and whether sending the
+ * original audio could still produce something.
+ */
+export function describeSkippedTranscription(skipped: SkippedTranscription): {
+	title: string;
+	description: string;
+	canSendAsIs: boolean;
+} {
+	switch (skipped.reason) {
+		case 'empty-audio':
+			return {
+				title: '🔇 No audio left after trimming',
+				description:
+					'Nothing was left after removing silence, so nothing was sent for transcription.',
+				canSendAsIs: true,
+			};
+		case 'empty-source':
+			return {
+				title: '🔇 Recording is empty',
+				description:
+					'The recording holds no audio, so nothing was sent for transcription.',
+				canSendAsIs: false,
+			};
+		case 'compression-failed':
+			return {
+				title: '⚠️ Audio compression failed',
+				description: `${skipped.message}. Without it, silence isn't removed, so this recording wasn't sent automatically.`,
+				canSendAsIs: true,
+			};
+	}
+}
+
+/**
+ * Whether a blob is a WAV file with no audio frames: its header says the data
+ * chunk is empty and nothing follows it (a header that was never finalized
+ * still has bytes after it). Anything else counts as not empty.
+ */
+async function isEmptyWav(blob: Blob): Promise<boolean> {
+	const header = new DataView(await blob.slice(0, 512).arrayBuffer());
+	const tag = (offset: number) =>
+		String.fromCharCode(
+			header.getUint8(offset),
+			header.getUint8(offset + 1),
+			header.getUint8(offset + 2),
+			header.getUint8(offset + 3),
+		);
+	if (header.byteLength < 12 || tag(0) !== 'RIFF' || tag(8) !== 'WAVE') {
+		return false;
+	}
+	let offset = 12;
+	while (offset + 8 <= header.byteLength) {
+		const size = header.getUint32(offset + 4, true);
+		if (tag(offset) === 'data') {
+			return size === 0 && blob.size <= offset + 8;
+		}
+		// Chunks are padded to an even size
+		offset += 8 + size + (size % 2);
+	}
+	return false;
+}
 
 const transcriptionKeys = {
 	isTranscribing: ['transcription', 'isTranscribing'] as const,
@@ -50,68 +143,119 @@ export const transcription = {
 	},
 	transcribeRecording: defineMutation({
 		mutationKey: transcriptionKeys.isTranscribing,
-		mutationFn: async (
-			recording: Recording,
-		): Promise<Result<string, WhisperingError>> => {
-			// Fetch audio blob by ID
-			const { data: audioBlob, error: getAudioBlobError } =
-				await services.blobs.audio.getBlob(recording.id);
-
-			if (getAudioBlobError) {
-				return WhisperingErr({
-					title: '⚠️ Failed to fetch audio',
-					description: `Unable to load audio for recording: ${getAudioBlobError.message}`,
-				});
-			}
-
-			recordings.update(recording.id, { transcriptionStatus: 'TRANSCRIBING' });
-			const { data: transcribedText, error: transcribeError } =
-				await transcribeBlob(audioBlob);
-			if (transcribeError) {
-				recordings.update(recording.id, { transcriptionStatus: 'FAILED' });
-				return Err(transcribeError);
-			}
-
-			recordings.update(recording.id, {
-				transcript: transcribedText,
-				transcriptionStatus: 'DONE',
-			});
-			return Ok(transcribedText);
-		},
+		mutationFn: ({
+			recording,
+			useOriginalAudio = false,
+		}: {
+			recording: Recording;
+			/** Send the recording as is: no silence removal, no compression */
+			useOriginalAudio?: boolean;
+		}) => transcribeAndUpdateRecording(recording, { useOriginalAudio }),
 	}),
 
 	transcribeRecordings: defineMutation({
 		mutationKey: transcriptionKeys.isTranscribing,
-		mutationFn: async (recordings: Recording[]) => {
-			const results = await Promise.all(
-				recordings.map(async (recording) => {
-					// Fetch audio blob by ID
-					const { data: audioBlob, error: getAudioBlobError } =
-						await services.blobs.audio.getBlob(recording.id);
-
-					if (getAudioBlobError) {
-						return WhisperingErr({
-							title: '⚠️ Failed to fetch audio',
-							description: `Unable to load audio for recording: ${getAudioBlobError.message}`,
-						});
-					}
-
-					return await transcribeBlob(audioBlob);
-				}),
-			);
-			const partitionedResults = partitionResults(results);
-			return Ok(partitionedResults);
+		mutationFn: async (selected: Recording[]) => {
+			// One at a time: only one recording's audio is in memory, and paid
+			// requests go out in order
+			const transcribed: string[] = [];
+			const skipped: { recordingId: string; skipped: SkippedTranscription }[] =
+				[];
+			const failed: { recordingId: string; error: unknown }[] = [];
+			for (const recording of selected) {
+				// One recording's unexpected error doesn't stop the rest
+				try {
+					const { data: outcome, error } =
+						await transcribeAndUpdateRecording(recording);
+					if (error) failed.push({ recordingId: recording.id, error });
+					else if (outcome.kind === 'skipped') {
+						skipped.push({ recordingId: recording.id, skipped: outcome });
+					} else transcribed.push(recording.id);
+				} catch (error) {
+					failed.push({ recordingId: recording.id, error });
+				}
+			}
+			return Ok({ transcribed, skipped, failed });
 		},
 	}),
 };
 
 /**
+ * Transcribes a saved recording and writes the result to it: the transcript
+ * and DONE, or FAILED on an error. When nothing was sent, the transcript and
+ * status it had are kept.
+ */
+async function transcribeAndUpdateRecording(
+	recording: Recording,
+	{ useOriginalAudio = false }: { useOriginalAudio?: boolean } = {},
+): Promise<Result<TranscriptionOutcome, WhisperingError>> {
+	// Fetch audio blob by ID
+	const { data: audioBlob, error: getAudioBlobError } =
+		await services.blobs.audio.getBlob(recording.id);
+
+	if (getAudioBlobError) {
+		return WhisperingErr({
+			title: '⚠️ Failed to fetch audio',
+			description: `Unable to load audio for recording: ${getAudioBlobError.message}`,
+		});
+	}
+
+	// Read before it changes, to restore it if nothing gets sent
+	const previousStatus = recording.transcriptionStatus;
+	recordings.update(recording.id, { transcriptionStatus: 'TRANSCRIBING' });
+	let result: Result<TranscriptionOutcome, WhisperingError>;
+	try {
+		result = await transcribeBlob(audioBlob, {
+			useOriginalAudio,
+			durationSeconds: recording.duration,
+		});
+	} catch (error) {
+		// Not left looking like it is still transcribing
+		recordings.update(recording.id, { transcriptionStatus: 'FAILED' });
+		throw error;
+	}
+	const { data: outcome, error: transcribeError } = result;
+	if (transcribeError) {
+		recordings.update(recording.id, { transcriptionStatus: 'FAILED' });
+		return Err(transcribeError);
+	}
+
+	if (outcome.kind === 'skipped') {
+		// Nothing was sent: keep the transcript and status it had
+		recordings.update(recording.id, { transcriptionStatus: previousStatus });
+		return Ok(outcome);
+	}
+
+	recordings.update(recording.id, {
+		transcript: outcome.text,
+		transcriptionStatus: 'DONE',
+	});
+	return Ok(outcome);
+}
+
+/**
  * Transcribe an audio blob directly without any database operations.
  * Use this when you need parallel execution and will handle DB updates separately.
+ *
+ * With `useOriginalAudio`, the blob is sent as is (no silence removal, no
+ * compression), e.g. when the user asks to send a recording that silence
+ * removal emptied. `durationSeconds`, when known, decides whether a failed
+ * compression may fall back to sending the original on its own.
+ * `sourcePath`, the file the blob was read from, lets FFmpeg read it directly
+ * instead of a temporary copy.
  */
 export async function transcribeBlob(
 	blob: Blob,
-): Promise<Result<string, WhisperingError>> {
+	{
+		useOriginalAudio = false,
+		durationSeconds,
+		sourcePath,
+	}: {
+		useOriginalAudio?: boolean;
+		durationSeconds?: number;
+		sourcePath?: string;
+	} = {},
+): Promise<Result<TranscriptionOutcome, WhisperingError>> {
 	const selectedService = settings.get('transcription.service');
 
 	// Log transcription request
@@ -121,39 +265,59 @@ export async function transcribeBlob(
 		provider: selectedService,
 	});
 
+	// A recording stopped before any audio was written: nothing to send,
+	// with or without compression
+	if (blob.size === 0 || (await isEmptyWav(blob))) {
+		return Ok({ kind: 'skipped', reason: 'empty-source' });
+	}
+
 	// Compress audio if enabled, else pass through original blob
 	let audioToTranscribe = blob;
-	if (settings.get('transcription.compressionEnabled')) {
-		const storedOptions = settings.get('transcription.compressionOptions');
-		const compressionOptions = upgradeLegacyCompressionOptions(storedOptions);
-		if (compressionOptions !== storedOptions) {
-			settings.set('transcription.compressionOptions', compressionOptions);
-		}
+	if (!useOriginalAudio && settings.get('transcription.compressionEnabled')) {
+		// A stored legacy preset was upgraded once at startup
+		// (migrate-compression-settings)
+		const compressionOptions = settings.get('transcription.compressionOptions');
 
-		const { data: compressedBlob, error: compressionError } =
-			await desktopServices.ffmpeg.compressAudioBlob(blob, compressionOptions);
+		const { data: compressed, error: compressionError } =
+			await desktopServices.ffmpeg.compressAudioBlob(blob, compressionOptions, {
+				inputPath: sourcePath,
+			});
 
 		if (compressionError) {
-			// Notify user of compression failure but continue with original blob
-			notify.warning({
-				title: 'Audio compression failed',
-				description: `${compressionError.message}. Using original audio for transcription.`,
-			});
 			rpc.analytics.logEvent({
 				type: 'compression_failed',
 				provider: selectedService,
 				error_message: compressionError.message,
 			});
-		} else if (compressedBlob.size < SILENT_AUDIO_MAX_BYTES) {
-			// Silence removal left (almost) nothing: the recording was silent,
-			// so skip the request instead of paying for or failing on empty audio
-			return WhisperingErr({
-				title: '🔇 Recording was silent',
-				description:
-					'No speech was found after removing silence, so nothing was sent for transcription. The audio is still saved in Recordings.',
+			// The original has no silence removed: only a recording known to be
+			// short goes out on its own; a longer one, or one of unknown or
+			// invalid length, waits
+			const isKnownShort =
+				durationSeconds !== undefined &&
+				Number.isFinite(durationSeconds) &&
+				durationSeconds >= 0 &&
+				durationSeconds <= AUTO_SEND_UNCOMPRESSED_MAX_SECONDS;
+			if (!isKnownShort) {
+				return Ok({
+					kind: 'skipped',
+					reason: 'compression-failed',
+					message: compressionError.message,
+				});
+			}
+			notify.warning({
+				title: 'Audio compression failed',
+				description: `${compressionError.message}. Using original audio for transcription.`,
 			});
+		} else if (
+			compressed.outputLength.kind === 'no-timestamp' &&
+			SILENCE_TRIMMING_PRESETS.includes(compressionOptions)
+		) {
+			// Silence removal left no audio at all: the recording was silent,
+			// so skip the request instead of paying for or failing on empty audio
+			return Ok({ kind: 'skipped', reason: 'empty-audio' });
 		} else {
 			// Use compressed blob and notify user of success
+			const compressedBlob = compressed.blob;
 			audioToTranscribe = compressedBlob;
 			const compressionRatio = Math.round(
 				(1 - compressedBlob.size / blob.size) * 100,
@@ -335,5 +499,6 @@ export async function transcribeBlob(
 		});
 	}
 
-	return transcriptionResult;
+	if (transcriptionResult.error) return Err(transcriptionResult.error);
+	return Ok({ kind: 'transcribed', text: transcriptionResult.data });
 }

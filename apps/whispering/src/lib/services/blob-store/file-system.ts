@@ -3,6 +3,7 @@ import {
 	exists,
 	mkdir,
 	readDir,
+	stat,
 	writeFile as tauriWriteFile,
 } from '@tauri-apps/plugin-fs';
 import mime from 'mime';
@@ -38,17 +39,36 @@ async function deleteFilesInDirectory(
  */
 export function createFileSystemBlobStore(): BlobStore {
 	return {
-		async save(key, blob) {
+		async save(key, blob, { sourcePath } = {}) {
 			return tryAsync({
 				try: async () => {
 					const recordingsPath = await PATHS.DB.RECORDINGS();
 					await mkdir(recordingsPath, { recursive: true });
 
-					const extension = mime.getExtension(blob.type) ?? 'bin';
+					// A recorder's file keeps its extension: the MIME round trip
+					// renames some (.opus and .ogg become .oga, .mp3 becomes .mpga),
+					// which would save the same recording a second time
+					const extension =
+						(sourcePath && fileExtension(sourcePath)) ||
+						(mime.getExtension(blob.type) ?? 'bin');
 					const audioPath = await PATHS.DB.RECORDING_AUDIO(
 						key,
 						extension,
 					);
+
+					// A recorder that writes into the recordings folder has already
+					// saved this file, and it may be the very file the blob came
+					// from (and that compression is reading): rewriting it could
+					// only truncate or shorten it. A smaller file there is not this
+					// recording's complete audio, so it is an error, not a success.
+					if (sourcePath && (await exists(audioPath))) {
+						const existing = await stat(audioPath);
+						if (existing.isFile && existing.size >= blob.size) return;
+						throw new Error(
+							`A different file already exists at ${audioPath} (${existing.size} bytes, recording is ${blob.size} bytes)`,
+						);
+					}
+
 					const arrayBuffer = await blob.arrayBuffer();
 					await tauriWriteFile(audioPath, new Uint8Array(arrayBuffer));
 				},
@@ -155,6 +175,13 @@ export function createFileSystemBlobStore(): BlobStore {
  * Reads directory once and finds the matching file by ID prefix.
  * This is much faster than checking every possible extension.
  */
+/** The extension of a file path's last component, without the dot, if any */
+function fileExtension(path: string): string | undefined {
+	const name = path.split(/[\\/]/).pop() ?? '';
+	const dot = name.lastIndexOf('.');
+	return dot > 0 ? name.slice(dot + 1) : undefined;
+}
+
 async function findAudioFile(dir: string, id: string): Promise<string | null> {
 	const files = await readDir(dir);
 	const audioFile = files.find(

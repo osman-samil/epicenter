@@ -17,8 +17,21 @@ export const BlobError = defineErrors({
 });
 export type BlobError = InferErrors<typeof BlobError>;
 
+export type BlobSaveOptions = {
+	/**
+	 * The file the blob was read from, when a recorder wrote one. Desktop
+	 * keeps a file already at the save location (it may be that very file)
+	 * instead of rewriting it.
+	 */
+	sourcePath?: string;
+};
+
 export type BlobStore = {
-	save(key: string, blob: Blob): Promise<Result<void, BlobError>>;
+	save(
+		key: string,
+		blob: Blob,
+		options?: BlobSaveOptions,
+	): Promise<Result<void, BlobError>>;
 	delete(key: string | string[]): Promise<Result<void, BlobError>>;
 	clear(): Promise<Result<void, BlobError>>;
 

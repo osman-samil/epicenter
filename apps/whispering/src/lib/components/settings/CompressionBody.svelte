@@ -66,6 +66,11 @@
 	);
 
 	const isFfmpegInstalled = $derived(ffmpegQuery.data ?? false);
+	// Without FFmpeg compression can't be turned on, but one left on can
+	// always be turned off
+	const compressionDisabled = $derived(
+		!isFfmpegInstalled && !settings.get('transcription.compressionEnabled'),
+	);
 	const isFfmpegCheckLoading = $derived(ffmpegQuery.isPending);
 
 	// Show recommended badge if compression is recommended
@@ -83,13 +88,13 @@
 					'transcription.compressionEnabled',
 					checked === true,
 				)}
-			disabled={!isFfmpegInstalled}
+			disabled={compressionDisabled}
 		/>
 		<Field.Content>
 			<div class="flex items-center gap-2">
 				<Field.Label
 					for="compression-enabled"
-					class={cn(!isFfmpegInstalled && 'text-muted-foreground')}
+					class={cn(compressionDisabled && 'text-muted-foreground')}
 				>
 					Compress audio before transcription
 				</Field.Label>

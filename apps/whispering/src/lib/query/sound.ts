@@ -1,6 +1,7 @@
 import { Ok, type Result } from 'wellcrafted/result';
 import type { WhisperingSoundNames } from '$lib/constants/sounds';
 import { defineMutation } from '$lib/query/client';
+import { isCapturingSystemAudio } from '$lib/query/recorder';
 import { services } from '$lib/services';
 import type { SoundError } from '$lib/services/sound';
 import { settings } from '$lib/state/settings.svelte';
@@ -30,6 +31,9 @@ export const sound = {
 			if (!settings.get(soundSettingKeyMap[soundName])) {
 				return Ok(undefined);
 			}
+			// System audio capture would record the app's own sounds (and
+			// send them for transcription), so they stay silent meanwhile
+			if (isCapturingSystemAudio()) return Ok(undefined);
 			return await services.sound.playSound(soundName);
 		},
 	}),

@@ -4,15 +4,18 @@
 	import { onDestroy, onMount } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
 	import { goto } from '$app/navigation';
+	import { migrateCompressionSettings } from '$lib/migration/migrate-compression-settings';
 	import { migrateOldSettings } from '$lib/migration/migrate-settings';
 	import { rpc } from '$lib/query';
 	import { services } from '$lib/services';
 	import AppLayout from './_components/AppLayout.svelte';
 	import BottomNav from './_components/BottomNav.svelte';
 	import VerticalNav from './_components/VerticalNav.svelte';
+	import { registerRecorderWarnings } from './_layout-utils/register-recorder-warnings';
 
-	// Migrate old monolithic settings blob to per-key stores (one-time, idempotent)
-	migrateOldSettings();
+	// Migrate old monolithic settings blob to per-key stores (one-time, idempotent),
+	// then upgrade a stored legacy compression preset (one-time)
+	migrateOldSettings().then(migrateCompressionSettings);
 
 	let { children } = $props();
 
@@ -25,6 +28,34 @@
 	$effect(() => {
 		const unlisten = services.localShortcutManager.listen();
 		return () => unlisten();
+	});
+
+	// Recorder warnings for the whole app life, not AppLayout's (which is
+	// rebuilt when the window crosses the narrow breakpoint)
+	$effect(() => registerRecorderWarnings());
+
+	// The clipboard transformation window has no recording state, so this
+	// window plays its completion sound (silent during system audio capture)
+	$effect(() => {
+		if (!window.__TAURI_INTERNALS__) return;
+		let disposed = false;
+		let unlisten: UnlistenFn | undefined;
+		listen('clipboard-transformation-complete', () => {
+			// An event can still arrive after cleanup, before unlisten has run
+			if (disposed) return;
+			rpc.sound.playSoundIfEnabled('transformationComplete');
+		})
+			.then((fn) => {
+				if (disposed) fn();
+				else unlisten = fn;
+			})
+			.catch((error) =>
+				console.error('Failed to listen for clipboard transformations:', error),
+			);
+		return () => {
+			disposed = true;
+			unlisten?.();
+		};
 	});
 
 	// Log app started event once on mount

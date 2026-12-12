@@ -135,7 +135,11 @@
 						return;
 					}
 
-					rpc.sound.playSoundIfEnabled('transformationComplete');
+					// Played by the main window, which knows whether a recording
+					// would capture it; delivery goes on even if this fails
+					emit('clipboard-transformation-complete').catch((error) =>
+						console.error('Failed to request the completion sound:', error),
+					);
 
 					await rpc.delivery.deliverTransformationResult({
 						text: output,

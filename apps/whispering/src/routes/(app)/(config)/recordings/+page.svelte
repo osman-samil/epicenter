@@ -385,16 +385,15 @@
 							const toastId = nanoid();
 							rpc.notify.loading({
 								id: toastId,
-								title: 'Transcribing queries.recordings...',
+								title: 'Transcribing recordings...',
 								description: 'This may take a while.',
 							});
 							transcribeRecordings.mutate(
 								selectedRecordingRows.map(({ original }) => original),
 								{
-									onSuccess: ({ oks, errs }) => {
-										const isAllSuccessful = errs.length === 0;
-										if (isAllSuccessful) {
-											const n = oks.length;
+									onSuccess: ({ transcribed, skipped, failed }) => {
+										if (skipped.length === 0 && failed.length === 0) {
+											const n = transcribed.length;
 											rpc.notify.success({
 												id: toastId,
 												title: `Transcribed ${n} recording${n === 1 ? '' : 's'}!`,
@@ -402,27 +401,55 @@
 											});
 											return;
 										}
-										const isAllFailed = oks.length === 0;
-										if (isAllFailed) {
-											const n = errs.length;
+
+										// Skipped ones weren't sent (not failures); the details list
+										// them by ID so they can be sent one by one
+										const skipLabels = {
+											'empty-audio': 'with no audio left after trimming',
+											'empty-source': 'empty',
+											'compression-failed': 'skipped because compression failed',
+										} as const;
+										const parts = [`${transcribed.length} transcribed`];
+										for (const [reason, label] of Object.entries(skipLabels)) {
+											const n = skipped.filter(
+												(s) => s.skipped.reason === reason,
+											).length;
+											if (n > 0) parts.push(`${n} ${label}`);
+										}
+										if (failed.length > 0) parts.push(`${failed.length} failed`);
+
+										const total =
+											transcribed.length + skipped.length + failed.length;
+										const notice = {
+											id: toastId,
+											title: `Transcribed ${transcribed.length} of ${total} recordings`,
+											description: `${parts.join(', ')}.`,
+											action: {
+												type: 'more-details',
+												error: {
+													skipped: skipped.map(({ recordingId, skipped }) => ({
+														recordingId,
+														reason: skipped.reason,
+													})),
+													failed,
+												},
+											},
+										} as const;
+										if (failed.length === 0) {
+											rpc.notify.info(notice);
+										} else if (transcribed.length === 0 && skipped.length === 0) {
+											const n = failed.length;
 											rpc.notify.error({
-												id: toastId,
+												...notice,
 												title: `Failed to transcribe ${n} recording${n === 1 ? '' : 's'}`,
 												description:
 													n === 1
 														? 'Your recording could not be transcribed.'
 														: 'None of your recordings could be transcribed.',
-												action: { type: 'more-details', error: errs },
 											});
-											return;
+										} else {
+											rpc.notify.warning(notice);
 										}
-										// Mixed results
-										rpc.notify.warning({
-											id: toastId,
-											title: `Transcribed ${oks.length} of ${oks.length + errs.length} recordings`,
-											description: `${oks.length} succeeded, ${errs.length} failed.`,
-											action: { type: 'more-details', error: errs },
-										});
 									},
 								},
 							);

@@ -8,7 +8,7 @@
  * @see specs/20260313T163000-settings-data-migration.md
  */
 
-import { Ok, tryAsync, trySync } from 'wellcrafted/result';
+import { Ok, trySync } from 'wellcrafted/result';
 import { workspace } from '$lib/client';
 import { deviceConfig } from '$lib/state/device-config.svelte';
 
@@ -75,17 +75,18 @@ export async function migrateOldSettings(): Promise<void> {
 	// Wait for IndexedDB persistence to load so workspace.kv.get() returns
 	// real persisted values (not defaults). This ensures the first-write-wins
 	// check correctly detects user-set values.
-	const { error: readyError } = await tryAsync({
-		try: () => workspace.whenReady,
-		catch: (err) => {
-			console.warn(
-				'[settings-migration] workspace.whenReady failed, aborting:',
-				err,
-			);
-			return Ok(undefined);
-		},
-	});
-	if (readyError) return;
+	// A failure must stop here: going on would compare against defaults and
+	// then delete the old blobs. Returning Ok from tryAsync's catch would
+	// recover instead of abort, so this is a plain try/catch.
+	try {
+		await workspace.whenReady;
+	} catch (err) {
+		console.warn(
+			'[settings-migration] workspace.whenReady failed, aborting:',
+			err,
+		);
+		return;
+	}
 
 	// ── Migrate workspace keys ───────────────────────────────────────────────────
 	// Batch into a single Yjs transaction so settings.observeAll

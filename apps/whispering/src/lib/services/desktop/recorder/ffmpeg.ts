@@ -21,6 +21,7 @@ import {
 	type FfmpegRecordingParams,
 	RecorderError,
 	type RecorderService,
+	type StoppedRecording,
 } from '$lib/services/recorder/types';
 import {
 	asDeviceIdentifier,
@@ -80,6 +81,11 @@ export const FFMPEG_DEFAULT_OUTPUT_OPTIONS =
  * - **Sample Rate**: 16kHz - Matches transcription service expectations
  * - **Channels**: Mono (`-ac 1`) - Single channel for speech
  * - **Compression Level**: 10 - Maximum compression efficiency
+ * - **Silence**: the lead-in is cut once 30 ms of sound is detected, keeping
+ *   the 120 ms before it, so a first syllable isn't clipped; pauses inside
+ *   the recording are capped at about one second. Peak detection at -50 dB:
+ *   on real dictation, RMS at -48 dB trimmed only about 1% more and also
+ *   removed quiet lead-ins after pauses.
  *
  * Benefits:
  * - ~6x smaller files than uncompressed WAV
@@ -92,7 +98,7 @@ export const FFMPEG_DEFAULT_OUTPUT_OPTIONS =
  * const command = `ffmpeg -i input.wav ${FFMPEG_DEFAULT_COMPRESSION_OPTIONS} output.opus`;
  */
 export const FFMPEG_DEFAULT_COMPRESSION_OPTIONS =
-	'-af silenceremove=start_periods=1:start_duration=0.1:start_threshold=-50dB:stop_periods=-1:stop_duration=0.7:stop_silence=0.3:stop_threshold=-50dB:detection=peak,aformat=sample_fmts=s16:sample_rates=16000:channel_layouts=mono -c:a libopus -b:a 32k -ar 16000 -ac 1 -compression_level 10' as const;
+	'-af silenceremove=start_periods=1:start_duration=0.03:start_silence=0.12:start_threshold=-50dB:stop_periods=-1:stop_duration=0.7:stop_silence=0.3:stop_threshold=-50dB:detection=peak,aformat=sample_fmts=s16:sample_rates=16000:channel_layouts=mono -c:a libopus -b:a 32k -ar 16000 -ac 1 -compression_level 10' as const;
 
 /**
  * Earlier default preset, which trimmed only the silence before the first
@@ -407,7 +413,7 @@ export const FfmpegRecorderServiceLive: RecorderService = {
 
 	stopRecording: async ({
 		sendStatus,
-	}): Promise<Result<Blob, RecorderError>> => {
+	}): Promise<Result<StoppedRecording, RecorderError>> => {
 		const child = getCurrentChild();
 		const session = sessionState.current;
 		if (!child || !session) {
@@ -511,7 +517,7 @@ export const FfmpegRecorderServiceLive: RecorderService = {
 			return RecorderError.EmptyRecording();
 		}
 
-		return Ok(blob);
+		return Ok({ blob, filePath: outputPath });
 	},
 
 	cancelRecording: async ({

@@ -23,7 +23,11 @@ import { notify } from './notify';
 import { recorder } from './recorder';
 import { sound } from './sound';
 import { text } from './text';
-import { transcribeBlob } from './transcription';
+import {
+	describeSkippedTranscription,
+	transcribeBlob,
+	transcription,
+} from './transcription';
 import { transformer } from './transformer';
 
 /**
@@ -93,13 +97,16 @@ const startManualRecording = defineMutation({
 				break;
 			}
 			case 'fallback': {
-				const method = deviceConfig.get('recording.method');
-				deviceConfig.set(
-					`recording.${method}.deviceId`,
-					deviceAcquisitionOutcome.deviceId,
-				);
+				// The method the recording actually started with
+				const { method } = deviceAcquisitionOutcome;
 				switch (deviceAcquisitionOutcome.reason) {
 					case 'no-device-selected': {
+						// Nothing to keep, so the device found becomes the selection,
+						// unless one was chosen meanwhile
+						const deviceKey = `recording.${method}.deviceId` as const;
+						if (!deviceConfig.get(deviceKey)) {
+							deviceConfig.set(deviceKey, deviceAcquisitionOutcome.deviceId);
+						}
 						notify.info({
 							id: toastId,
 							title: '🎙️ Switched to available microphone',
@@ -114,11 +121,17 @@ const startManualRecording = defineMutation({
 						break;
 					}
 					case 'preferred-device-unavailable': {
+						// The selection is kept, so the preferred device is used
+						// again once it's back. Only CPAL IDs are readable names
+						// (browser device IDs are opaque).
+						const usedDevice =
+							method === 'cpal'
+								? `"${deviceAcquisitionOutcome.deviceId}"`
+								: 'an available one';
 						notify.info({
 							id: toastId,
 							title: '🎙️ Switched to different microphone',
-							description:
-								"Your previously selected microphone wasn't found, so we automatically connected to an available one.",
+							description: `Your selected device wasn't found, so this recording uses ${usedDevice}. Your selection is kept for next time.`,
 							action: {
 								type: 'link',
 								label: 'Open Settings',
@@ -155,6 +168,8 @@ const stopManualRecording = defineMutation({
 			description: 'Finalizing your audio capture...',
 		});
 
+		// Wall-clock end, taken before the recording is read from disk
+		const stoppedAt = Date.now();
 		const { data, error: stopRecordingError } = await recorder.stopRecording({
 			toastId,
 		});
@@ -168,20 +183,25 @@ const stopManualRecording = defineMutation({
 			return Ok(undefined);
 		}
 
-		const { blob, recordingId } = data;
+		const { blob, recordingId, durationSeconds, warning, filePath } = data;
 
+		// Saving happens in the pipeline, which reports its result
 		notify.success({
 			id: toastId,
 			title: '🎙️ Recording stopped',
-			description: 'Your recording has been saved',
+			description: 'Audio capture has ended.',
 		});
+		// Not already shown as an event during the recording
+		if (warning) {
+			notify.warning({ title: '⚠️ Recording warning', description: warning });
+		}
 		console.info('Recording stopped');
 		sound.playSoundIfEnabled('manual-stop');
 
 		// Log manual recording completion
 		let duration: number | undefined;
 		if (manualRecordingStartTime) {
-			duration = Date.now() - manualRecordingStartTime;
+			duration = stoppedAt - manualRecordingStartTime;
 			manualRecordingStartTime = null; // Reset for next recording
 		}
 		rpc.analytics.logEvent({
@@ -195,6 +215,10 @@ const stopManualRecording = defineMutation({
 		await processRecordingPipeline({
 			blob,
 			recordingId,
+			// What the recorder wrote; otherwise the wall-clock length
+			durationSeconds:
+				durationSeconds ?? (duration !== undefined ? duration / 1000 : undefined),
+			sourcePath: filePath,
 			toastId,
 			completionTitle: '✨ Recording Complete!',
 			completionDescription: 'Recording saved and session closed successfully',
@@ -267,12 +291,16 @@ const startVadRecording = defineMutation({
 				break;
 			}
 			case 'fallback': {
-				deviceConfig.set(
-					'recording.navigator.deviceId',
-					deviceAcquisitionOutcome.deviceId,
-				);
 				switch (deviceAcquisitionOutcome.reason) {
 					case 'no-device-selected': {
+						// Nothing to keep, so the device found becomes the selection,
+						// unless one was chosen meanwhile
+						if (!deviceConfig.get('recording.navigator.deviceId')) {
+							deviceConfig.set(
+								'recording.navigator.deviceId',
+								deviceAcquisitionOutcome.deviceId,
+							);
+						}
 						notify.info({
 							id: toastId,
 							title: '🎙️ VAD started with available microphone',
@@ -291,7 +319,7 @@ const startVadRecording = defineMutation({
 							id: toastId,
 							title: '🎙️ VAD switched to different microphone',
 							description:
-								"Your previously selected VAD microphone wasn't found, so we automatically connected to an available one.",
+								"Your selected VAD microphone wasn't found, so we used an available one. Your selection is kept for next time.",
 							action: {
 								type: 'link',
 								label: 'Open Settings',
@@ -424,6 +452,63 @@ export const actions = {
 				return await stopVadRecording(undefined);
 			}
 			return await startVadRecording(undefined);
+		},
+	}),
+
+	/**
+	 * Sends a saved recording as is (no silence removal, no compression) and
+	 * delivers the text: for a recording that silence removal emptied.
+	 */
+	transcribeRecordingAsIs: defineMutation({
+		mutationKey: ['commands', 'transcribeRecordingAsIs'] as const,
+		mutationFn: async (recordingId: string) => {
+			const toastId = nanoid();
+			const recording = recordings.get(recordingId);
+			if (!recording) {
+				notify.error({
+					id: toastId,
+					title: '❌ Recording not found',
+					description: 'This recording was deleted, so it cannot be sent.',
+				});
+				return Ok(undefined);
+			}
+
+			notify.loading({
+				id: toastId,
+				title: '📋 Transcribing...',
+				description: 'Sending the recording without removing silence...',
+			});
+			const { data: outcome, error: transcribeError } =
+				await transcription.transcribeRecording({
+					recording,
+					useOriginalAudio: true,
+				});
+			if (transcribeError) {
+				if (transcribeError.name === 'WhisperingError') {
+					notify.error({ id: toastId, ...transcribeError });
+					return Ok(undefined);
+				}
+				notify.error({
+					id: toastId,
+					title: '❌ Failed to transcribe recording',
+					description: 'Your recording could not be transcribed.',
+					action: { type: 'more-details', error: transcribeError },
+				});
+				return Ok(undefined);
+			}
+			if (outcome.kind === 'skipped') {
+				// Only an empty recording; sending again wouldn't change that
+				const { title, description } = describeSkippedTranscription(outcome);
+				notify.info({ id: toastId, title, description });
+				return Ok(undefined);
+			}
+
+			sound.playSoundIfEnabled('transcriptionComplete');
+			await delivery.deliverTranscriptionResult({
+				text: outcome.text,
+				toastId,
+			});
+			return Ok(undefined);
 		},
 	}),
 
@@ -603,12 +688,18 @@ export const actions = {
 async function processRecordingPipeline({
 	blob,
 	recordingId,
+	durationSeconds,
+	sourcePath,
 	toastId,
 	completionTitle,
 	completionDescription,
 }: {
 	blob: Blob;
 	recordingId?: string;
+	/** Length of the audio in seconds, when known */
+	durationSeconds?: number;
+	/** The file the recorder wrote the blob to, if any */
+	sourcePath?: string;
 	toastId: string;
 	completionTitle: string;
 	completionDescription: string;
@@ -622,7 +713,7 @@ async function processRecordingPipeline({
 		recordedAt: now,
 		updatedAt: now,
 		transcript: '',
-		duration: undefined,
+		duration: durationSeconds,
 		transcriptionStatus: 'UNPROCESSED',
 	} as const;
 
@@ -636,28 +727,75 @@ async function processRecordingPipeline({
 
 	// Save metadata to workspace (instant) and audio blob to BlobStore (async)
 	recordings.set(recording);
-	const saveAudioPromise = services.blobs.audio.save(recording.id, blob);
-	const transcribePromise = transcribeBlob(blob);
+	const saveAudioPromise = services.blobs.audio.save(recording.id, blob, {
+		sourcePath,
+	});
+	const transcribePromise = transcribeBlob(blob, {
+		durationSeconds,
+		sourcePath,
+	});
 
 	// Await transcription first (latency-critical path)
-	const { data: transcribedText, error: transcribeError } =
-		await transcribePromise;
+	const { data: outcome, error: transcribeError } = await transcribePromise;
 
 	if (transcribeError) {
 		// Transcription failed - update status
 		recordings.update(recording.id, { transcriptionStatus: 'FAILED' });
 		if (transcribeError.name === 'WhisperingError') {
 			notify.error({ id: transcribeToastId, ...transcribeError });
+		} else {
+			notify.error({
+				id: transcribeToastId,
+				title: '\u274C Failed to transcribe recording',
+				description: 'Your recording could not be transcribed.',
+				action: { type: 'more-details', error: transcribeError },
+			});
+		}
+		// The audio may still have been saved, so it can be retried
+		const { error: saveAudioError } = await saveAudioPromise;
+		if (saveAudioError) {
+			notify.warning({
+				id: toastId,
+				title: '\u26A0\uFE0F Audio not saved',
+				description: 'The recording could not be transcribed or saved.',
+				action: { type: 'more-details', error: saveAudioError },
+			});
+		}
+		return;
+	}
+
+	if (outcome.kind === 'skipped') {
+		// Nothing was sent: no delivery or transformation. The recording stays
+		// unprocessed and, once its audio is saved, can be sent as is.
+		const { title, description, canSendAsIs } =
+			describeSkippedTranscription(outcome);
+		const { error: saveAudioError } = await saveAudioPromise;
+		if (saveAudioError) {
+			notify.warning({
+				id: transcribeToastId,
+				title,
+				description: `${description} The audio could not be saved either.`,
+				action: { type: 'more-details', error: saveAudioError },
+			});
 			return;
 		}
-		notify.error({
+		notify.info({
 			id: transcribeToastId,
-			title: '\u274C Failed to transcribe recording',
-			description: 'Your recording could not be transcribed.',
-			action: { type: 'more-details', error: transcribeError },
+			title,
+			description: `${description} The audio is saved in Recordings.`,
+			action: canSendAsIs
+				? {
+						type: 'button',
+						label: 'Transcribe anyway',
+						onClick: () => {
+							void actions.transcribeRecordingAsIs(recording.id);
+						},
+					}
+				: undefined,
 		});
 		return;
 	}
+	const transcribedText = outcome.text;
 
 	// Transcription succeeded - deliver text immediately
 	sound.playSoundIfEnabled('transcriptionComplete');
@@ -666,7 +804,8 @@ async function processRecordingPipeline({
 		toastId: transcribeToastId,
 	});
 
-	// Check audio save result (best-effort)
+	// Check audio save result (best-effort). A failure keeps its warning
+	// instead of being replaced by the completion toast.
 	const { error: saveAudioError } = await saveAudioPromise;
 	if (saveAudioError) {
 		notify.warning({
@@ -675,14 +814,13 @@ async function processRecordingPipeline({
 			description: 'Transcription delivered but audio blob was not saved.',
 			action: { type: 'more-details', error: saveAudioError },
 		});
+	} else {
+		notify.success({
+			id: toastId,
+			title: completionTitle,
+			description: completionDescription,
+		});
 	}
-
-	// Save succeeded - show completion toast and update recording
-	notify.success({
-		id: toastId,
-		title: completionTitle,
-		description: completionDescription,
-	});
 
 	recordings.update(recording.id, {
 		transcript: transcribedText,

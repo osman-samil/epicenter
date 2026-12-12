@@ -13,7 +13,11 @@ import type {
 	DeviceAcquisitionOutcome,
 	DeviceIdentifier,
 } from '$lib/services/types';
-import type { NavigatorRecordingParams, RecorderService } from './types';
+import type {
+	NavigatorRecordingParams,
+	RecorderService,
+	StoppedRecording,
+} from './types';
 import { RecorderError } from './types';
 
 type ActiveRecording = {
@@ -112,7 +116,7 @@ export const NavigatorRecorderServiceLive: RecorderService = {
 
 	stopRecording: async ({
 		sendStatus,
-	}): Promise<Result<Blob, RecorderError>> => {
+	}): Promise<Result<StoppedRecording, RecorderError>> => {
 		if (!activeRecording) {
 			return RecorderError.NotRecording({
 				message:
@@ -152,7 +156,7 @@ export const NavigatorRecorderServiceLive: RecorderService = {
 			title: '✅ Recording Saved',
 			description: 'Your recording is ready for transcription!',
 		});
-		return Ok(blob);
+		return Ok({ blob });
 	},
 
 	cancelRecording: async ({
