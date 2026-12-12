@@ -7,7 +7,7 @@ import {
 	writeFile as tauriWriteFile,
 } from '@tauri-apps/plugin-fs';
 import mime from 'mime';
-import { tryAsync } from 'wellcrafted/result';
+import { Err, Ok, tryAsync } from 'wellcrafted/result';
 import { PATHS } from '$lib/constants/paths';
 import { FsServiceLive } from '$lib/services/desktop/fs';
 import type { BlobStore } from './types';
@@ -77,22 +77,39 @@ export function createFileSystemBlobStore(): BlobStore {
 		},
 
 		async delete(idOrIds) {
-			const ids = Array.isArray(idOrIds) ? idOrIds : [idOrIds];
-			return tryAsync({
+			const keys = new Set(Array.isArray(idOrIds) ? idOrIds : [idOrIds]);
+			let callError: unknown;
+			const { data: remainingKeys, error } = await tryAsync({
 				try: async () => {
 					const recordingsPath = await PATHS.DB.RECORDINGS();
-					const idsToDelete = new Set(ids);
-					const allFiles = await readDir(recordingsPath);
-					const filenames = allFiles
-						.filter((file) => {
-							const id = file.name.split('.')[0] ?? '';
-							return idsToDelete.has(id);
-						})
-						.map((file) => file.name);
-					await deleteFilesInDirectory(recordingsPath, filenames);
+					if (!(await exists(recordingsPath))) return [];
+					// Only audio: each recording's .md file belongs to the
+					// workspace, which removes it with the recording
+					const audioFilesLeft = async () =>
+						(await readDir(recordingsPath)).flatMap((file) => {
+							const key = file.isFile ? audioFileKey(file.name) : undefined;
+							return key !== undefined && keys.has(key)
+								? [{ name: file.name, key }]
+								: [];
+						});
+					const filenames = (await audioFilesLeft()).map(({ name }) => name);
+					if (filenames.length === 0) return [];
+					const { error: deleteError } = await tryAsync({
+						try: () => deleteFilesInDirectory(recordingsPath, filenames),
+						catch: (cause) => Err(cause),
+					});
+					callError = deleteError ?? undefined;
+					// The command skips files it can't delete without saying
+					// which: what is still there tells
+					return [...new Set((await audioFilesLeft()).map(({ key }) => key))];
 				},
 				catch: (error) => BlobError.WriteFailed({ cause: error }),
 			});
+			if (error) return Err(error);
+			if (remainingKeys.length > 0) {
+				return BlobError.DeleteIncomplete({ remainingKeys, cause: callError });
+			}
+			return Ok(undefined);
 		},
 
 		async getBlob(key: string) {
@@ -182,10 +199,20 @@ function fileExtension(path: string): string | undefined {
 	return dot > 0 ? name.slice(dot + 1) : undefined;
 }
 
+/**
+ * The recording ID an audio file in the recordings folder belongs to, or
+ * undefined for anything else. Audio is only ever saved as `{id}.{ext}` with
+ * one plain extension (a recorder's own, or the MIME type's): `A.notes.txt`,
+ * `A.md.bak` or the workspace's `A.md` aren't A's audio.
+ */
+function audioFileKey(name: string): string | undefined {
+	const [, key, extension] = /^([^.]+)\.([a-z0-9]+)$/i.exec(name) ?? [];
+	if (!key || !extension || extension.toLowerCase() === 'md') return undefined;
+	return key;
+}
+
 async function findAudioFile(dir: string, id: string): Promise<string | null> {
 	const files = await readDir(dir);
-	const audioFile = files.find(
-		(f) => f.name.startsWith(`${id}.`) && !f.name.endsWith('.md'),
-	);
+	const audioFile = files.find((f) => f.isFile && audioFileKey(f.name) === id);
 	return audioFile?.name ?? null;
 }

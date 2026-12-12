@@ -3,7 +3,7 @@ import { defineErrors } from 'wellcrafted/error';
 import { Ok, type Result, tryAsync } from 'wellcrafted/result';
 import { rpc } from '$lib/query';
 import { defineMutation } from '$lib/query/client';
-import { type WhisperingError, WhisperingErr } from '$lib/result';
+import { WhisperingErr, type WhisperingError } from '$lib/result';
 import { services } from '$lib/services';
 import { currentNativeRecording } from '$lib/services/desktop/recorder/cpal';
 import {
@@ -27,6 +27,7 @@ const ImportError = defineErrors({
 import { delivery } from './delivery';
 import { notify } from './notify';
 import { currentRecordingId, recorder, restoreRecording } from './recorder';
+import { isBeingDeleted, trackAudioSave } from './recording-deletion';
 import { sound } from './sound';
 import { text } from './text';
 import {
@@ -1277,9 +1278,14 @@ async function processRecordingPipeline({
 
 	// Save metadata to workspace (instant) and audio blob to BlobStore (async)
 	recordings.set(recording);
-	const saveAudioPromise = services.blobs.audio.save(recording.id, blob, {
-		sourcePath,
-	});
+	// Tracked so a deletion of this recording waits for the file to be saved
+	const saveAudioPromise = trackAudioSave(
+		recording.id,
+		services.blobs.audio.save(recording.id, blob, { sourcePath }),
+	);
+	/** Gone, or being deleted (its row stays until its audio is gone) */
+	const isWanted = () =>
+		!isBeingDeleted(recording.id) && recordings.get(recording.id) !== undefined;
 	// Held while this recording is sent, so a row's button or a bulk run
 	// doesn't send it a second time meanwhile. The ID is new, so it is free;
 	// if it somehow isn't, nothing is sent and the holder's claim stays.
@@ -1297,7 +1303,7 @@ async function processRecordingPipeline({
 						durationSeconds,
 						sourcePath,
 						// Deleted while being compressed: not sent
-						stillWanted: () => recordings.get(recording.id) !== undefined,
+						stillWanted: isWanted,
 					});
 
 		// Await transcription first (latency-critical path)
@@ -1343,7 +1349,7 @@ async function processRecordingPipeline({
 			const saved = canSendAsIs ? 'The audio' : 'The recording file';
 			const { error: saveAudioError } = await saveAudioPromise;
 			// Deleted meanwhile: nothing is kept to point to or send
-			if (!recordings.get(recording.id)) {
+			if (!isWanted()) {
 				notify.info({ id: transcribeToastId, title, description });
 				return;
 			}
@@ -1418,6 +1424,10 @@ async function processRecordingPipeline({
 	} finally {
 		if (claimed) transcriptionInFlight.release(recording.id);
 	}
+
+	// Being deleted: its text was delivered, but isn't sent on to another
+	// provider
+	if (!isWanted()) return;
 
 	// Determine if we need to chain to transformation
 	const transformationId = settings.get('transformation.selectedId');

@@ -21,6 +21,7 @@ import { deviceConfig } from '$lib/state/device-config.svelte';
 import { recordings } from '$lib/state/recordings.svelte';
 import { settings } from '$lib/state/settings.svelte';
 import { notify } from './notify';
+import { isBeingDeleted } from './recording-deletion';
 import { deepgramErrorToWhisperingErr } from './transcription-errors/deepgram';
 import { elevenlabsErrorToWhisperingErr } from './transcription-errors/elevenlabs';
 import { groqErrorToWhisperingErr } from './transcription-errors/groq';
@@ -362,8 +363,11 @@ async function transcribeAndUpdateRecording(
 	recordingId: string,
 	{ useOriginalAudio = false }: { useOriginalAudio?: boolean } = {},
 ): Promise<Result<TranscriptionOutcome, WhisperingError>> {
-	const recording = recordings.get(recordingId);
-	if (!recording) return Ok({ kind: 'skipped', reason: 'recording-deleted' });
+	// Gone, or being deleted (its row goes once its audio is deleted): not
+	// wanted any more, so not even read
+	const isWanted = () =>
+		!isBeingDeleted(recordingId) && recordings.get(recordingId) !== undefined;
+	if (!isWanted()) return Ok({ kind: 'skipped', reason: 'recording-deleted' });
 
 	// Fetch audio blob by ID
 	const { data: audioBlob, error: getAudioBlobError } =
@@ -379,7 +383,9 @@ async function transcribeAndUpdateRecording(
 	// Read now (loading the audio took a while), to restore it if nothing
 	// gets sent
 	const current = recordings.get(recordingId);
-	if (!current) return Ok({ kind: 'skipped', reason: 'recording-deleted' });
+	if (!current || !isWanted()) {
+		return Ok({ kind: 'skipped', reason: 'recording-deleted' });
+	}
 	const previousStatus = current.transcriptionStatus;
 	const marked = recordings.update(recordingId, {
 		transcriptionStatus: 'TRANSCRIBING',
@@ -401,7 +407,7 @@ async function transcribeAndUpdateRecording(
 		result = await transcribeBlob(audioBlob, {
 			useOriginalAudio,
 			durationSeconds: current.duration,
-			stillWanted: () => recordings.get(recordingId) !== undefined,
+			stillWanted: isWanted,
 		});
 	} catch (error) {
 		// Not left looking like it is still transcribing

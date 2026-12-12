@@ -14,6 +14,18 @@ export const BlobError = defineErrors({
 		message: `Failed to write to blob store: ${extractErrorMessage(cause)}`,
 		cause,
 	}),
+	/** Some of the blobs asked for are still there after deleting */
+	DeleteIncomplete: ({
+		remainingKeys,
+		cause,
+	}: {
+		remainingKeys: string[];
+		cause?: unknown;
+	}) => ({
+		message: `Could not delete the audio of ${remainingKeys.length} recording${remainingKeys.length === 1 ? '' : 's'}${cause === undefined ? '' : `: ${extractErrorMessage(cause)}`}`,
+		remainingKeys,
+		cause,
+	}),
 });
 export type BlobError = InferErrors<typeof BlobError>;
 
@@ -32,6 +44,11 @@ export type BlobStore = {
 		blob: Blob,
 		options?: BlobSaveOptions,
 	): Promise<Result<void, BlobError>>;
+	/**
+	 * Deletes the blobs of these keys. Desktop checks afterwards what is left
+	 * and reports those keys as `DeleteIncomplete`; any other error means none
+	 * may be gone.
+	 */
 	delete(key: string | string[]): Promise<Result<void, BlobError>>;
 	clear(): Promise<Result<void, BlobError>>;
 

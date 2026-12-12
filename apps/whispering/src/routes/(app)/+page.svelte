@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { Button } from '@epicenter/ui/button';
-	import { confirmationDialog } from '@epicenter/ui/confirmation-dialog';
 	import {
 		ACCEPT_AUDIO,
 		ACCEPT_VIDEO,
@@ -41,6 +40,7 @@
 	import { recordings } from '$lib/state/recordings.svelte';
 	import { settings } from '$lib/state/settings.svelte';
 	import { vadRecorder } from '$lib/state/vad-recorder.svelte';
+	import { recordingActions } from '$lib/utils/recording-actions';
 	import { viewTransition } from '$lib/utils/viewTransitions';
 
 	const getRecorderStateQuery = createQuery(
@@ -370,21 +370,10 @@
 				rows={1}
 				disabled={!latestRecording.transcript.trim()}
 				loading={latestRecording.transcriptionStatus === 'TRANSCRIBING'}
-				onDelete={() => {
-					confirmationDialog.open({
-						title: 'Delete recording',
-						description: 'Are you sure you want to delete this recording?',
-						confirm: { text: 'Delete', variant: 'destructive' },
-						onConfirm: () => {
-							services.blobs.audio.revokeUrl(latestRecording.id);
-							recordings.delete(latestRecording.id);
-							rpc.notify.success({
-								title: 'Deleted recording!',
-								description: 'Your recording has been deleted.',
-							});
-						},
-					});
-				}}
+				onDelete={() =>
+					// The recording shown now, even if a newer one appears while
+					// the dialog is open; its audio goes too
+					recordingActions.deleteWithConfirmation(latestRecording)}
 			/>
 
 			{#if blobUrl}
