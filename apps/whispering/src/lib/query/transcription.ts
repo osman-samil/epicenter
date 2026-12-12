@@ -13,10 +13,7 @@ import {
 } from '$lib/result';
 import { services } from '$lib/services';
 import { desktopServices } from '$lib/services/desktop';
-import {
-	FFMPEG_DEFAULT_COMPRESSION_OPTIONS,
-	FFMPEG_SMALLEST_COMPRESSION_OPTIONS,
-} from '$lib/services/desktop/recorder/ffmpeg';
+import { trimsSilence } from '$lib/services/desktop/recorder/ffmpeg';
 import { deviceConfig } from '$lib/state/device-config.svelte';
 import { recordings } from '$lib/state/recordings.svelte';
 import { settings } from '$lib/state/settings.svelte';
@@ -27,16 +24,6 @@ import { elevenlabsErrorToWhisperingErr } from './transcription-errors/elevenlab
 import { groqErrorToWhisperingErr } from './transcription-errors/groq';
 import { mistralErrorToWhisperingErr } from './transcription-errors/mistral';
 import { openaiErrorToWhisperingErr } from './transcription-errors/openai';
-
-/**
- * Built-in presets that remove silence and always write audio packets when
- * any audio is left, so FFmpeg reporting no output timestamp means the
- * recording held nothing but silence. Custom options give no such guarantee.
- */
-const SILENCE_TRIMMING_PRESETS: readonly string[] = [
-	FFMPEG_DEFAULT_COMPRESSION_OPTIONS,
-	FFMPEG_SMALLEST_COMPRESSION_OPTIONS,
-];
 
 /**
  * If compression fails, the original audio (no silence removed) goes out on
@@ -74,7 +61,9 @@ export type SkippedTranscription =
 	/** The recording was deleted before its audio was sent */
 	| { kind: 'skipped'; reason: 'recording-deleted' }
 	/** Another transcription of this recording is already under way */
-	| { kind: 'skipped'; reason: 'already-transcribing' };
+	| { kind: 'skipped'; reason: 'already-transcribing' }
+	/** Silence was removed, but whether any audio is left couldn't be told */
+	| { kind: 'skipped'; reason: 'trim-unverified' };
 
 /**
  * Notification text for a skipped transcription, and whether sending the
@@ -122,6 +111,13 @@ export function describeSkippedTranscription(skipped: SkippedTranscription): {
 				description:
 					'The recording was deleted before its audio was sent, so nothing was sent for transcription.',
 				canSendAsIs: false,
+			};
+		case 'trim-unverified':
+			return {
+				title: '⚠️ Trimmed audio not checked',
+				description:
+					"We couldn't tell whether any audio was left after removing silence, so nothing was sent.",
+				canSendAsIs: true,
 			};
 		case 'already-transcribing':
 			return {
@@ -501,11 +497,22 @@ export async function transcribeBlob(
 				inputPath: sourcePath,
 			});
 
-		if (compressionError) {
+		// Whether these options remove silence: only then does audio that came
+		// out empty mean the recording was silent
+		const trimming = trimsSilence(compressionOptions);
+		// Nothing out of a recording that has audio, without removing any
+		// silence, is a broken compression, not a silent recording
+		const failure = compressionError
+			? compressionError.message
+			: compressed.audio.kind === 'none' && !trimming
+				? 'Compression produced no audio'
+				: undefined;
+
+		if (failure !== undefined) {
 			rpc.analytics.logEvent({
 				type: 'compression_failed',
 				provider: selectedService,
-				error_message: compressionError.message,
+				error_message: failure,
 			});
 			// The original has no silence removed: only a recording known to be
 			// short goes out on its own; a longer one, or one of unknown or
@@ -519,21 +526,21 @@ export async function transcribeBlob(
 				return Ok({
 					kind: 'skipped',
 					reason: 'compression-failed',
-					message: compressionError.message,
+					message: failure,
 				});
 			}
 			notify.warning({
 				title: 'Audio compression failed',
-				description: `${compressionError.message}. Using original audio for transcription.`,
+				description: `${failure}. Using original audio for transcription.`,
 			});
-		} else if (
-			compressed.outputLength.kind === 'no-timestamp' &&
-			SILENCE_TRIMMING_PRESETS.includes(compressionOptions)
-		) {
+		} else if (compressed?.audio.kind === 'none') {
 			// Silence removal left no audio at all: the recording was silent,
 			// so skip the request instead of paying for or failing on empty audio
 			return Ok({ kind: 'skipped', reason: 'empty-audio' });
-		} else {
+		} else if (compressed?.audio.kind === 'unknown' && trimming) {
+			// Maybe nothing but silence was there: not sent without asking
+			return Ok({ kind: 'skipped', reason: 'trim-unverified' });
+		} else if (compressed) {
 			// Use compressed blob and notify user of success
 			const compressedBlob = compressed.blob;
 			audioToTranscribe = compressedBlob;

@@ -1174,6 +1174,7 @@ const BULK_SKIP_LABELS: Record<SkippedTranscription['reason'], string> = {
 	'damaged-recording': 'incomplete',
 	'recording-deleted': 'deleted before sending',
 	'already-transcribing': 'already being transcribed',
+	'trim-unverified': 'unchecked after trimming',
 };
 
 /** Shows a transcription error in the given toast: our own errors as they

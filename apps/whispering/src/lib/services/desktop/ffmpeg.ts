@@ -62,6 +62,46 @@ export function parseFfmpegOutputLength(stdout: string): FfmpegOutputLength {
 		: { kind: 'unknown' };
 }
 
+/** Whether compressed audio holds any audio, as far as FFmpeg can tell */
+export type CompressedAudio =
+	| { kind: 'some'; seconds: number }
+	/** No audio packets were written */
+	| { kind: 'none' }
+	/** Couldn't be told */
+	| { kind: 'unknown' };
+
+/**
+ * What a compressed file holds. A positive written length is audio; no
+ * output timestamp at all means no audio packets were written (measured
+ * with Opus, Vorbis, MP3, AAC and PCM: even one sample gets a timestamp).
+ * Anything else (a zero or missing length) is checked by decoding the file's
+ * first audio stream, so a cover image's length doesn't count; a decode that
+ * fails, as opening a packetless Opus file does, leaves it unknown.
+ */
+async function audioInOutput(
+	written: FfmpegOutputLength,
+	outputPath: string,
+): Promise<CompressedAudio> {
+	if (written.kind === 'seconds' && written.seconds > 0) {
+		return { kind: 'some', seconds: written.seconds };
+	}
+	if (written.kind === 'no-timestamp') return { kind: 'none' };
+
+	const { data: result, error } = await CommandServiceLive.execute(
+		asShellCommand(
+			`ffmpeg -nostats -v error -progress pipe:1 -i "${outputPath}" -map 0:a:0 -f null -`,
+		),
+	);
+	if (error || result.code !== 0) return { kind: 'unknown' };
+	const decoded = parseFfmpegOutputLength(result.stdout);
+	if (decoded.kind === 'seconds' && decoded.seconds > 0) {
+		return { kind: 'some', seconds: decoded.seconds };
+	}
+	if (decoded.kind === 'no-timestamp') return { kind: 'none' };
+	// Zero alone doesn't prove there is nothing
+	return { kind: 'unknown' };
+}
+
 export const FfmpegServiceLive = {
 	/**
 	 * Checks if FFmpeg is installed on the system.
@@ -92,8 +132,8 @@ export const FfmpegServiceLive = {
 	 * @param compressionOptions - FFmpeg compression options (e.g., "-c:a libopus -b:a 32k -ar 16000 -ac 1")
 	 * @param options.inputPath - A file already holding the blob's audio: FFmpeg
 	 * reads it directly instead of a temporary copy, and it is never deleted
-	 * @returns A Result containing the compressed blob and the length FFmpeg
-	 * reports writing, or an error
+	 * @returns A Result containing the compressed blob and whether it holds
+	 * any audio ({@link CompressedAudio}), or an error
 	 */
 	async compressAudioBlob(
 		blob: Blob,
@@ -174,10 +214,12 @@ export const FfmpegServiceLive = {
 						);
 					}
 
-					return {
-						blob: compressedBlob,
-						outputLength: parseFfmpegOutputLength(result.stdout),
-					};
+					// Checked before the file is removed below
+					const audio = await audioInOutput(
+						parseFfmpegOutputLength(result.stdout),
+						outputPath,
+					);
+					return { blob: compressedBlob, audio };
 				} finally {
 					// Clean up temporary files
 					await tryAsync({

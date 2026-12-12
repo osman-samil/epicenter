@@ -722,6 +722,81 @@ export function buildFfmpegCommand({
 	return parts.join(' ');
 }
 
+/** Options whose value is a filter graph applied to the audio */
+const AUDIO_FILTER_OPTION =
+	/^-(?:af|filter(?::a(?::\d+)?)?|filter_complex|lavfi)$/;
+
+/**
+ * Whether compression options remove silence: a `silenceremove` filter in an
+ * audio filter graph (`-af`, `-filter:a`, `-filter_complex`, ...), not just
+ * the word somewhere (a `-metadata` value, say). Only then can audio that
+ * comes out empty be taken as a recording of silence.
+ */
+export function trimsSilence(options: string): boolean {
+	const args = splitArguments(options);
+	return args.some((arg, i) => {
+		const graph = args[i + 1];
+		return (
+			AUDIO_FILTER_OPTION.test(arg) &&
+			graph !== undefined &&
+			filterNames(graph).includes('silenceremove')
+		);
+	});
+}
+
+/**
+ * Splits a command line into arguments the way the native command runner
+ * does (`parse_command` in command.rs): runs of non-space characters and
+ * double-quoted parts, with double quotes at either end removed. Single
+ * quotes and backslashes reach FFmpeg as they are.
+ */
+function splitArguments(commandLine: string): string[] {
+	return (commandLine.match(/(?:[^\s"]+|"[^"]*")+/g) ?? []).map((part) =>
+		part.replace(/^"+|"+$/g, ''),
+	);
+}
+
+/**
+ * The filter names in a filter graph. Filters are separated by `,` and
+ * chains by `;`, except inside single quotes (FFmpeg's quoting of a filter's
+ * arguments), after a backslash, or inside `[label]`s; a filter's name comes
+ * after its input labels and before `=` (arguments), `@` (instance name) or
+ * `[` (an output label).
+ */
+function filterNames(graph: string): string[] {
+	const filters: string[] = [];
+	let current = '';
+	let quoted = false;
+	let inLabel = false;
+	for (let i = 0; i < graph.length; i++) {
+		const char = graph.charAt(i);
+		if (char === '\\' && i + 1 < graph.length) {
+			current += char + graph.charAt(++i);
+		} else if (char === "'") {
+			quoted = !quoted;
+			current += char;
+		} else if (!quoted && char === '[') {
+			inLabel = true;
+			current += char;
+		} else if (!quoted && char === ']') {
+			inLabel = false;
+			current += char;
+		} else if (!quoted && !inLabel && (char === ',' || char === ';')) {
+			filters.push(current);
+			current = '';
+		} else current += char;
+	}
+	filters.push(current);
+	return filters.map(
+		(filter) =>
+			filter
+				.trim()
+				.replace(/^(?:\[[^\]]*\]\s*)+/, '')
+				.split(/[=@[]/, 1)[0]
+				?.trim() ?? '',
+	);
+}
+
 /**
  * Determines the appropriate file extension from FFmpeg output options.
  * Analyzes the codec specified in the options and returns the corresponding file extension.
