@@ -29,6 +29,10 @@ import { delivery } from './delivery';
 import { notify } from './notify';
 import { currentRecordingId, recorder, restoreRecording } from './recorder';
 import { isBeingDeleted, trackAudioSave } from './recording-deletion';
+import {
+	clearLongRecordingReminder,
+	remindWhenLong,
+} from './recording-reminder';
 import { sound } from './sound';
 import { text } from './text';
 import {
@@ -315,6 +319,7 @@ async function startHolding(
 	// Track start time for duration calculation, before the mutex is
 	// released, so a stop that waited for this start measures from here
 	manualRecordingStartTime = Date.now();
+	remindWhenLong(recordingId, manualRecordingStartTime);
 	// Found recording only after its start reply was lost, with capture a
 	// failure had already stopped: its fatal warning may never have arrived
 	if (deviceAcquisitionOutcome.captureStopped && recordingId) {
@@ -416,6 +421,7 @@ async function stopHolding(release: () => boolean): Promise<void> {
 	// so a start waiting for this stop can't be measured from it
 	const startedAt = manualRecordingStartTime;
 	manualRecordingStartTime = null;
+	clearLongRecordingReminder();
 	const { data, error: stopRecordingError } = await recorder.stopRecording({
 		toastId,
 	});
@@ -524,6 +530,7 @@ async function cancelHolding(release: () => boolean): Promise<void> {
 	});
 	// Cleared before the mutex is released (see runStop)
 	manualRecordingStartTime = null;
+	clearLongRecordingReminder();
 	const { data: cancelRecordingResult, error: cancelRecordingError } =
 		await recorder.cancelRecording({ toastId });
 
