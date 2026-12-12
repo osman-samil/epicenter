@@ -1,262 +1,577 @@
-//! Sample-rate conversion and microphone + system audio mixing.
+//! Places captured audio on one timeline and mixes it into a mono stream.
 //!
-//! Plain std code with no audio-backend types, so it can be unit tested on
-//! its own. `system_audio.rs` connects it to cpal streams.
+//! Every block carries the time its first frame was captured, so sources line
+//! up by when sound happened, not by when callbacks ran. Gaps (WASAPI loopback
+//! sends nothing while no app plays sound) become silence, and slow drift
+//! between a device clock and the system clock is corrected by nudging the
+//! resampling ratio.
+//!
+//! No audio-backend types here, so this can be unit tested on its own;
+//! `engine.rs` feeds it blocks from the cpal callbacks.
 
+use rubato::{
+    Resampler, SincFixedIn, SincInterpolationParameters, SincInterpolationType, WindowFunction,
+};
 use std::collections::VecDeque;
 
-/// How long microphone audio waits for matching system audio before the
-/// missing part counts as silence. WASAPI loopback delivers nothing while no
-/// app is playing sound, so without this the mix would stall during silence.
-const SYSTEM_WAIT_SECONDS: f64 = 0.25;
+/// Timing errors larger than this are gaps or overlaps and are fixed at once
+const JUMP_SECONDS: f64 = 0.1;
 
-/// How far system audio may run ahead of the microphone before its oldest
-/// samples are dropped. Bounds the drift between the two device clocks.
-const SYSTEM_BACKLOG_SECONDS: f64 = 0.5;
+/// Time constant of the drift estimate: long enough that callback jitter
+/// averages out and only a steady trend moves the ratio
+const DRIFT_SMOOTHING_SECONDS: f64 = 5.0;
 
-/// Converts interleaved frames at one rate into mono samples at another.
-///
-/// Each output sample is the average of the input it spans (a box filter).
-/// For speech headed to a transcription service that keeps aliasing from
-/// downsampling low enough without a resampling crate.
-pub struct Resampler {
-    channels: usize,
-    /// Input samples per output sample
-    step: f64,
-    /// Input still needed to complete the current output sample
-    remaining: f64,
-    acc: f64,
-}
+/// Correction strength: a 10 ms placement error changes the rate by 0.1 %
+const DRIFT_GAIN_PER_SECOND: f64 = 0.1;
 
-impl Resampler {
-    pub fn new(input_rate: u32, channels: u16, output_rate: u32) -> Self {
-        let step = input_rate as f64 / output_rate as f64;
-        Self {
-            channels: channels.max(1) as usize,
-            step,
-            remaining: step,
-            acc: 0.0,
-        }
-    }
+/// Largest rate change applied to correct drift
+const MAX_DRIFT_CORRECTION: f64 = 0.005;
 
-    /// Converts interleaved frames and appends the mono result to `out`.
-    pub fn process(&mut self, interleaved: &[f32], out: &mut VecDeque<f32>) {
-        for frame in interleaved.chunks_exact(self.channels) {
-            let mono = frame.iter().sum::<f32>() as f64 / self.channels as f64;
-            let mut weight: f64 = 1.0;
-            while weight > 1e-12 {
-                let take = weight.min(self.remaining);
-                self.acc += mono * take;
-                self.remaining -= take;
-                weight -= take;
-                if self.remaining <= 1e-9 {
-                    out.push_back((self.acc / self.step) as f32);
-                    self.acc = 0.0;
-                    self.remaining += self.step;
-                }
-            }
-        }
-    }
+/// Resampler input chunk; short so little audio waits in the buffer
+const CHUNK_SECONDS: f64 = 0.01;
 
-    pub fn reset(&mut self) {
-        self.remaining = self.step;
-        self.acc = 0.0;
-    }
-}
+/// Mixed samples above this level are compressed instead of clipped
+const LIMITER_KNEE: f32 = 0.9;
 
-/// Which stream a buffer came from.
+/// Which stream a block came from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MixInput {
     Microphone,
     System,
 }
 
-struct Source {
-    resampler: Resampler,
-    queue: VecDeque<f32>,
-}
-
-impl Source {
-    fn new(rate: u32, channels: u16, output_rate: u32) -> Self {
-        Self {
-            resampler: Resampler::new(rate, channels, output_rate),
-            queue: VecDeque::new(),
+impl MixInput {
+    fn index(self) -> usize {
+        match self {
+            MixInput::Microphone => 0,
+            MixInput::System => 1,
         }
     }
 }
 
-/// Mixes system audio, and optionally a microphone, into one mono stream.
-///
-/// With a microphone, the microphone sets the timeline: system audio is added
-/// on top as it arrives, and counts as silence once the microphone has waited
-/// `SYSTEM_WAIT_SECONDS` for it. Without one, system audio is written as it
-/// arrives, so stretches where nothing played are left out of the file.
-pub struct SystemMixer {
-    microphone: Option<Source>,
-    system: Source,
-    max_wait: usize,
-    max_backlog: usize,
+/// Describes one buffer of interleaved samples from a stream callback.
+#[derive(Clone, Copy, Debug)]
+pub struct BlockInfo {
+    pub input: MixInput,
+    /// Bumped each time a stream is rebuilt, so blocks from an old stream
+    /// that arrive late can be told apart and dropped
+    pub generation: u32,
+    /// Capture time of the first frame, in seconds from the recording start
+    pub start_secs: f64,
+    pub sample_rate: u32,
+    pub channels: u16,
 }
 
-impl SystemMixer {
-    /// `microphone` and `system` are each `(sample_rate, channels)`.
-    pub fn new(output_rate: u32, microphone: Option<(u32, u16)>, system: (u32, u16)) -> Self {
-        Self {
-            microphone: microphone.map(|(rate, ch)| Source::new(rate, ch, output_rate)),
-            system: Source::new(system.0, system.1, output_rate),
-            max_wait: (output_rate as f64 * SYSTEM_WAIT_SECONDS) as usize,
-            max_backlog: (output_rate as f64 * SYSTEM_BACKLOG_SECONDS) as usize,
+/// Counters for logging and for telling the user about lost audio.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TimelineStats {
+    /// Output samples that arrived after their position was already written
+    pub late_samples: u64,
+    /// Input frames dropped because a source ran ahead of its timestamps
+    pub overlap_frames: u64,
+    /// Times a gap in a source was filled with silence
+    pub gaps_filled: u64,
+}
+
+/// Mixed output waiting to be written; index 0 is timeline sample `written`.
+struct MixBuffer {
+    samples: VecDeque<f32>,
+    written: i64,
+    late_samples: u64,
+}
+
+impl MixBuffer {
+    fn add(&mut self, at: i64, input: &[f32]) {
+        let mut start = 0;
+        if at < self.written {
+            start = ((self.written - at) as usize).min(input.len());
+            self.late_samples += start as u64;
+        }
+        for (offset, &sample) in input[start..].iter().enumerate() {
+            let index = (at + (start + offset) as i64 - self.written) as usize;
+            if index >= self.samples.len() {
+                self.samples.resize(index + 1, 0.0);
+            }
+            self.samples[index] += sample;
         }
     }
 
-    /// Adds a buffer from one stream and returns the samples ready to write.
-    pub fn push(&mut self, input: MixInput, interleaved: &[f32]) -> Vec<f32> {
-        let source = match input {
-            MixInput::System => &mut self.system,
-            MixInput::Microphone => match self.microphone.as_mut() {
-                Some(source) => source,
-                None => return Vec::new(),
-            },
-        };
-        source.resampler.process(interleaved, &mut source.queue);
-        self.drain()
-    }
-
-    /// Drops everything buffered, e.g. while not recording.
-    pub fn reset(&mut self) {
-        for source in self
-            .microphone
-            .iter_mut()
-            .chain(std::iter::once(&mut self.system))
-        {
-            source.queue.clear();
-            source.resampler.reset();
+    /// Takes everything before timeline sample `until`, padding with silence.
+    fn take_until(&mut self, until: i64) -> Vec<f32> {
+        if until <= self.written {
+            return Vec::new();
         }
-    }
-
-    fn drain(&mut self) -> Vec<f32> {
-        let system = &mut self.system.queue;
-        let Some(microphone) = self.microphone.as_mut() else {
-            return system.drain(..).collect();
-        };
-        let microphone = &mut microphone.queue;
-
-        let ready = microphone.len().min(system.len());
-        let mut out: Vec<f32> = microphone
-            .drain(..ready)
-            .zip(system.drain(..ready))
-            .map(|(m, s)| (m + s).clamp(-1.0, 1.0))
-            .collect();
-
-        // System audio is now empty if the microphone still has samples
-        if microphone.len() > self.max_wait {
-            out.extend(microphone.drain(..));
-        }
-
-        // The microphone is now empty if system audio still has samples
-        if system.len() > self.max_backlog {
-            let excess = system.len() - self.max_backlog;
-            system.drain(..excess);
-        }
-
+        let count = (until - self.written) as usize;
+        let from_buffer = count.min(self.samples.len());
+        let mut out: Vec<f32> = self.samples.drain(..from_buffer).map(soft_limit).collect();
+        out.resize(count, 0.0);
+        self.written = until;
         out
     }
+}
+
+/// One source's resampler and its position on the timeline.
+struct SourceTrack {
+    generation: u32,
+    sample_rate: u32,
+    channels: usize,
+    resampler: SincFixedIn<f32>,
+    /// Output rate over input rate at the nominal rates
+    base_ratio: f64,
+    /// Current drift correction applied on top of `base_ratio`
+    rel_ratio: f64,
+    chunk: usize,
+    /// Mono input not yet resampled
+    pending: Vec<f32>,
+    /// Timeline index of the next sample the resampler emits. rubato keeps
+    /// its output aligned with its input but holds back `output_delay()`
+    /// samples until more input (or a flush) arrives
+    cursor: i64,
+    /// Whether `cursor` has been placed by the first audio inside the recording
+    anchored: bool,
+    /// Audio is waiting in `pending` or inside the resampler
+    dirty: bool,
+    /// Smoothed placement error in seconds (positive: placed too late)
+    drift: f64,
+}
+
+impl SourceTrack {
+    fn new(info: &BlockInfo, output_rate: u32) -> Result<Self, String> {
+        let base_ratio = output_rate as f64 / info.sample_rate as f64;
+        let chunk = ((info.sample_rate as f64 * CHUNK_SECONDS).round() as usize).max(16);
+        let params = SincInterpolationParameters {
+            sinc_len: 64,
+            f_cutoff: 0.95,
+            interpolation: SincInterpolationType::Linear,
+            oversampling_factor: 128,
+            window: WindowFunction::BlackmanHarris2,
+        };
+        let resampler = SincFixedIn::<f32>::new(base_ratio, 1.1, params, chunk, 1)
+            .map_err(|e| format!("Failed to create resampler: {}", e))?;
+        Ok(Self {
+            dirty: false,
+            generation: info.generation,
+            sample_rate: info.sample_rate,
+            channels: info.channels.max(1) as usize,
+            resampler,
+            base_ratio,
+            rel_ratio: 1.0,
+            chunk,
+            pending: Vec::with_capacity(chunk * 2),
+            cursor: 0,
+            anchored: false,
+            drift: 0.0,
+        })
+    }
+
+    fn ratio(&self) -> f64 {
+        self.base_ratio * self.rel_ratio
+    }
+
+    /// Where the next input frame will land on the timeline: after what is
+    /// held back inside the resampler and what is still in `pending`.
+    fn next_input_position(&self) -> f64 {
+        self.cursor as f64
+            + self.resampler.output_delay() as f64
+            + self.pending.len() as f64 * self.ratio()
+    }
+
+    /// Adds resampler output at `cursor`.
+    fn emit(&mut self, mix: &mut MixBuffer, output: &[f32]) {
+        mix.add(self.cursor, output);
+        self.cursor += output.len() as i64;
+    }
+
+    /// Resamples every full chunk in `pending` onto the mix.
+    fn process_full_chunks(&mut self, mix: &mut MixBuffer) -> Result<(), String> {
+        while self.pending.len() >= self.chunk {
+            let input: Vec<f32> = self.pending.drain(..self.chunk).collect();
+            let output = self
+                .resampler
+                .process(&[input], None)
+                .map_err(|e| format!("Resampling failed: {}", e))?;
+            self.emit(mix, &output[0]);
+        }
+        Ok(())
+    }
+
+    /// Resamples whatever is left, including the resampler's own delay.
+    fn flush(&mut self, mix: &mut MixBuffer) -> Result<(), String> {
+        self.dirty = false;
+        let tail: Vec<f32> = std::mem::take(&mut self.pending);
+        let mut outputs = Vec::with_capacity(2);
+        // rubato 0.15 rejects an empty input channel, so skip an empty tail
+        if !tail.is_empty() {
+            outputs.push(self.resampler.process_partial(Some(&[tail][..]), None));
+        }
+        outputs.push(self.resampler.process_partial::<Vec<f32>>(None, None));
+        for output in outputs {
+            let output = output.map_err(|e| format!("Resampling failed: {}", e))?;
+            self.emit(mix, &output[0]);
+        }
+        Ok(())
+    }
+
+    fn update_drift(&mut self, error_secs: f64, block_secs: f64) -> Result<(), String> {
+        let alpha = (block_secs / DRIFT_SMOOTHING_SECONDS).min(1.0);
+        self.drift += (error_secs - self.drift) * alpha;
+        let rel = (1.0 - DRIFT_GAIN_PER_SECOND * self.drift)
+            .clamp(1.0 - MAX_DRIFT_CORRECTION, 1.0 + MAX_DRIFT_CORRECTION);
+        if (rel - self.rel_ratio).abs() > 1e-6 {
+            self.resampler
+                .set_resample_ratio_relative(rel, true)
+                .map_err(|e| format!("Failed to adjust resampling ratio: {}", e))?;
+            self.rel_ratio = rel;
+        }
+        Ok(())
+    }
+}
+
+/// Mono timeline for one recording.
+pub struct Timeline {
+    output_rate: u32,
+    tracks: [Option<SourceTrack>; 2],
+    mix: MixBuffer,
+    overlap_frames: u64,
+    gaps_filled: u64,
+    mono: Vec<f32>,
+}
+
+impl Timeline {
+    pub fn new(output_rate: u32) -> Self {
+        Self {
+            output_rate,
+            tracks: [None, None],
+            mix: MixBuffer {
+                samples: VecDeque::new(),
+                written: 0,
+                late_samples: 0,
+            },
+            overlap_frames: 0,
+            gaps_filled: 0,
+            mono: Vec::new(),
+        }
+    }
+
+    pub fn stats(&self) -> TimelineStats {
+        TimelineStats {
+            late_samples: self.mix.late_samples,
+            overlap_frames: self.overlap_frames,
+            gaps_filled: self.gaps_filled,
+        }
+    }
+
+    /// Adds one callback buffer of interleaved samples.
+    pub fn push(&mut self, info: BlockInfo, interleaved: &[f32]) -> Result<(), String> {
+        let output_rate = self.output_rate as f64;
+        let slot = &mut self.tracks[info.input.index()];
+
+        let is_stale = slot
+            .as_ref()
+            .is_some_and(|track| info.generation < track.generation);
+        if is_stale {
+            return Ok(());
+        }
+        let needs_new_track = slot.as_ref().map_or(true, |track| {
+            info.generation > track.generation
+                || info.sample_rate != track.sample_rate
+                || info.channels.max(1) as usize != track.channels
+        });
+        if needs_new_track {
+            if let Some(old) = slot.as_mut() {
+                old.flush(&mut self.mix)?;
+            }
+            *slot = Some(SourceTrack::new(&info, self.output_rate)?);
+        }
+        let track = slot.as_mut().expect("track was just created");
+
+        // Downmix to mono
+        self.mono.clear();
+        self.mono.extend(
+            interleaved
+                .chunks_exact(track.channels)
+                .map(|frame| frame.iter().sum::<f32>() / track.channels as f32),
+        );
+        let mut frames: &[f32] = &self.mono;
+        let input_rate = info.sample_rate as f64;
+        let block_secs = frames.len() as f64 / input_rate;
+
+        // Audio captured before the recording started is not part of it
+        let mut start_secs = info.start_secs;
+        if start_secs < 0.0 {
+            let skip = ((-start_secs * input_rate).ceil() as usize).min(frames.len());
+            frames = &frames[skip..];
+            start_secs += skip as f64 / input_rate;
+        }
+
+        if frames.is_empty() {
+            return Ok(());
+        }
+
+        if !track.anchored {
+            track.cursor = (start_secs * output_rate).round() as i64;
+            track.anchored = true;
+        } else {
+            let ideal = start_secs * output_rate;
+            let mut error_secs = (track.next_input_position() - ideal) / output_rate;
+
+            if error_secs < -JUMP_SECONDS {
+                // The source sent nothing for a while: finish what is
+                // buffered, then continue at the right time after silence
+                if !track.pending.is_empty() {
+                    track.pending.resize(track.chunk, 0.0);
+                    track.process_full_chunks(&mut self.mix)?;
+                    error_secs = (track.next_input_position() - ideal) / output_rate;
+                }
+                track.cursor += (-error_secs * output_rate).round() as i64;
+                self.gaps_filled += 1;
+            } else if error_secs > JUMP_SECONDS {
+                // The source delivered more than the elapsed time: drop the
+                // excess instead of stacking it on audio already placed
+                let drop = ((error_secs * output_rate / track.ratio()).round() as usize)
+                    .min(frames.len());
+                frames = &frames[drop..];
+                self.overlap_frames += drop as u64;
+            } else {
+                track.update_drift(error_secs, block_secs)?;
+            }
+        }
+
+        track.pending.extend_from_slice(frames);
+        track.dirty = true;
+        track.process_full_chunks(&mut self.mix)
+    }
+
+    /// Returns mixed samples up to `until_secs`, filling silence where no
+    /// source has audio. Later pushes before that point count as late.
+    pub fn drain_until(&mut self, until_secs: f64) -> Result<Vec<f32>, String> {
+        let until = (until_secs * self.output_rate as f64).floor() as i64;
+        // A source that went quiet still holds its last few milliseconds in
+        // `pending` and the resampler. Flush it as soon as the writer would
+        // reach its first sample not yet produced, or that audio turns into
+        // silence and then arrives late
+        for track in self.tracks.iter_mut().flatten() {
+            if track.dirty && track.cursor < until {
+                track.flush(&mut self.mix)?;
+            }
+        }
+        Ok(self.mix.take_until(until))
+    }
+
+    /// Flushes every source and returns the rest of the recording, up to
+    /// exactly `stop_secs`.
+    pub fn finish(&mut self, stop_secs: f64) -> Result<Vec<f32>, String> {
+        for track in self.tracks.iter_mut().flatten() {
+            if track.dirty {
+                track.flush(&mut self.mix)?;
+            }
+        }
+        self.drain_until(stop_secs)
+    }
+}
+
+/// Leaves normal levels untouched and bends peaks smoothly toward 1.0.
+fn soft_limit(sample: f32) -> f32 {
+    let magnitude = sample.abs();
+    if magnitude <= LIMITER_KNEE {
+        return sample;
+    }
+    let headroom = 1.0 - LIMITER_KNEE;
+    sample.signum() * (LIMITER_KNEE + headroom * ((magnitude - LIMITER_KNEE) / headroom).tanh())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn resample(input_rate: u32, channels: u16, output_rate: u32, input: &[f32]) -> Vec<f32> {
-        let mut out = VecDeque::new();
-        Resampler::new(input_rate, channels, output_rate).process(input, &mut out);
-        out.into()
-    }
+    const RATE: u32 = 16_000;
 
-    #[test]
-    fn downsamples_stereo_48k_to_mono_16k() {
-        let frames: Vec<f32> = (0..48_000).flat_map(|_| [0.5, 0.3]).collect();
-        let out = resample(48_000, 2, 16_000, &frames);
-        assert_eq!(out.len(), 16_000);
-        assert!(out.iter().all(|s| (s - 0.4).abs() < 1e-6));
-    }
-
-    #[test]
-    fn handles_non_integer_ratio_across_calls() {
-        let mut resampler = Resampler::new(44_100, 1, 16_000);
-        let mut out = VecDeque::new();
-        for _ in 0..100 {
-            resampler.process(&[0.25; 441], &mut out);
+    fn info(input: MixInput, start_secs: f64, sample_rate: u32, channels: u16) -> BlockInfo {
+        BlockInfo {
+            input,
+            generation: 0,
+            start_secs,
+            sample_rate,
+            channels,
         }
+    }
+
+    /// Pushes `secs` of a constant level as 10 ms blocks starting at `from`.
+    fn push_constant(
+        timeline: &mut Timeline,
+        input: MixInput,
+        from: f64,
+        secs: f64,
+        rate: u32,
+        channels: u16,
+        level: f32,
+    ) {
+        let frames = (rate / 100) as usize;
+        let blocks = (secs * 100.0).round() as usize;
+        for i in 0..blocks {
+            let block = vec![level; frames * channels as usize];
+            let start = from + i as f64 * 0.01;
+            timeline.push(info(input, start, rate, channels), &block).unwrap();
+        }
+    }
+
+    fn mean(samples: &[f32]) -> f32 {
+        samples.iter().sum::<f32>() / samples.len() as f32
+    }
+
+    #[test]
+    fn converts_stereo_48k_to_mono_16k_at_full_length() {
+        let mut timeline = Timeline::new(RATE);
+        push_constant(&mut timeline, MixInput::Microphone, 0.0, 1.0, 48_000, 2, 0.4);
+        let out = timeline.finish(1.0).unwrap();
         assert_eq!(out.len(), 16_000);
-        assert!(out.iter().all(|s| (s - 0.25).abs() < 1e-5));
+        // Away from the edges the level comes through unchanged
+        assert!((mean(&out[1_000..15_000]) - 0.4).abs() < 0.005);
+        // Nothing at the start counts as lost audio
+        assert_eq!(timeline.stats().late_samples, 0);
     }
 
     #[test]
-    fn passes_matching_rate_through() {
-        let input = [0.1, -0.2, 0.3, -0.4];
-        assert_eq!(resample(16_000, 1, 16_000, &input), input.to_vec());
-    }
-
-    #[test]
-    fn upsamples_by_repeating() {
-        let out = resample(8_000, 1, 16_000, &[0.1, 0.2]);
-        let expected = [0.1, 0.1, 0.2, 0.2];
-        assert_eq!(out.len(), expected.len());
-        assert!(out.iter().zip(expected).all(|(a, b)| (a - b).abs() < 1e-6));
-    }
-
-    #[test]
-    fn mixes_aligned_sources() {
-        let mut mixer = SystemMixer::new(16_000, Some((16_000, 1)), (16_000, 1));
-        assert!(mixer.push(MixInput::Microphone, &[0.1; 160]).is_empty());
-        let out = mixer.push(MixInput::System, &[0.2; 160]);
-        assert_eq!(out.len(), 160);
-        assert!(out.iter().all(|s| (s - 0.3).abs() < 1e-6));
-    }
-
-    #[test]
-    fn treats_missing_system_audio_as_silence_after_waiting() {
-        let mut mixer = SystemMixer::new(16_000, Some((16_000, 1)), (16_000, 1));
-        // 0.2 s: still waiting for system audio
-        assert!(mixer.push(MixInput::Microphone, &[0.1; 3_200]).is_empty());
-        // 0.3 s total: past the 0.25 s wait, microphone goes out alone
-        let out = mixer.push(MixInput::Microphone, &[0.1; 1_600]);
-        assert_eq!(out.len(), 4_800);
-        assert!(out.iter().all(|s| (s - 0.1).abs() < 1e-6));
-    }
-
-    #[test]
-    fn drops_system_backlog_beyond_limit() {
-        let mut mixer = SystemMixer::new(16_000, Some((16_000, 1)), (16_000, 1));
-        assert!(mixer.push(MixInput::System, &[0.2; 16_000]).is_empty());
-        // Only the newest 0.5 s of system audio is left to mix in
-        let out = mixer.push(MixInput::Microphone, &[0.0; 16_000]);
+    fn flushes_a_quiet_source_before_writing_past_it() {
+        let mut timeline = Timeline::new(RATE);
+        push_constant(&mut timeline, MixInput::System, 0.0, 0.2, RATE, 1, 0.5);
+        // A last 5 ms block leaves half a chunk waiting
+        timeline
+            .push(info(MixInput::System, 0.2, RATE, 1), &[0.5; 80])
+            .unwrap();
+        // Loopback goes quiet. The writer first stops inside the audio that
+        // is still buffered (between the last produced sample and the next
+        // input position), then moves on well past it
+        let track = timeline.tracks[1].as_ref().unwrap();
+        let until = 0.2 * RATE as f64;
+        assert!((track.cursor as f64) < until && track.next_input_position() > until);
+        let mut out = timeline.drain_until(0.2).unwrap();
+        out.extend(timeline.drain_until(1.0).unwrap());
         assert_eq!(out.len(), 16_000);
-        assert!(out[..8_000].iter().all(|s| (s - 0.2).abs() < 1e-6));
-        assert!(out[8_000..].iter().all(|&s| s == 0.0));
+        assert!((mean(&out[3_100..3_250]) - 0.5).abs() < 0.02);
+        // Sound resumes later without anything counted as late
+        push_constant(&mut timeline, MixInput::System, 1.2, 0.1, RATE, 1, 0.5);
+        timeline.finish(1.5).unwrap();
+        assert_eq!(timeline.stats().late_samples, 0);
+    }
+
+    /// Output index of the loudest sample for an impulse at 0.1 s.
+    fn impulse_peak(rate: u32, channels: u16) -> usize {
+        let mut timeline = Timeline::new(RATE);
+        let frames = (rate / 100) as usize;
+        let impulse_frame = (rate / 10) as usize;
+        for i in 0..30 {
+            let mut block = vec![0.0; frames * channels as usize];
+            let first = i * frames;
+            if (first..first + frames).contains(&impulse_frame) {
+                let at = (impulse_frame - first) * channels as usize;
+                block[at..at + channels as usize].fill(1.0);
+            }
+            timeline
+                .push(info(MixInput::Microphone, i as f64 * 0.01, rate, channels), &block)
+                .unwrap();
+        }
+        let out = timeline.finish(0.3).unwrap();
+        (0..out.len())
+            .max_by(|&a, &b| out[a].abs().total_cmp(&out[b].abs()))
+            .unwrap()
     }
 
     #[test]
-    fn clamps_mixed_peaks() {
-        let mut mixer = SystemMixer::new(16_000, Some((16_000, 1)), (16_000, 1));
-        mixer.push(MixInput::Microphone, &[0.8; 10]);
-        let out = mixer.push(MixInput::System, &[0.8; 10]);
-        assert!(out.iter().all(|&s| s == 1.0));
+    fn keeps_an_impulse_at_its_capture_time() {
+        assert!(impulse_peak(RATE, 1).abs_diff(1_600) <= 1);
+        assert!(impulse_peak(48_000, 2).abs_diff(1_600) <= 1);
     }
 
     #[test]
-    fn system_only_writes_as_it_arrives() {
-        let mut mixer = SystemMixer::new(16_000, None, (48_000, 2));
-        let out = mixer.push(MixInput::System, &[0.5; 960]);
-        assert_eq!(out.len(), 160);
+    fn places_sources_by_capture_time() {
+        let mut timeline = Timeline::new(RATE);
+        push_constant(&mut timeline, MixInput::Microphone, 0.0, 1.0, RATE, 1, 0.1);
+        // System audio starts half a second in, as WASAPI loopback does
+        push_constant(&mut timeline, MixInput::System, 0.5, 0.5, 48_000, 2, 0.2);
+        let out = timeline.finish(1.0).unwrap();
+        assert!((mean(&out[1_000..7_500]) - 0.1).abs() < 0.005);
+        assert!((mean(&out[8_500..15_000]) - 0.3).abs() < 0.005);
     }
 
     #[test]
-    fn reset_discards_buffered_audio() {
-        let mut mixer = SystemMixer::new(16_000, Some((16_000, 1)), (16_000, 1));
-        mixer.push(MixInput::Microphone, &[0.1; 100]);
-        mixer.reset();
-        assert!(mixer.push(MixInput::System, &[0.2; 100]).is_empty());
+    fn fills_gaps_with_silence() {
+        let mut timeline = Timeline::new(RATE);
+        push_constant(&mut timeline, MixInput::System, 0.0, 0.2, RATE, 1, 0.5);
+        push_constant(&mut timeline, MixInput::System, 0.6, 0.2, RATE, 1, 0.5);
+        let out = timeline.finish(1.0).unwrap();
+        assert_eq!(out.len(), 16_000);
+        assert!(mean(&out[4_000..9_000]).abs() < 1e-4);
+        assert!((mean(&out[10_500..12_000]) - 0.5).abs() < 0.01);
+        assert_eq!(timeline.stats().gaps_filled, 1);
+    }
+
+    #[test]
+    fn pads_to_stop_time_when_nothing_arrives() {
+        let mut timeline = Timeline::new(RATE);
+        let out = timeline.finish(2.0).unwrap();
+        assert_eq!(out, vec![0.0; 32_000]);
+    }
+
+    #[test]
+    fn drops_audio_captured_before_start() {
+        let mut timeline = Timeline::new(RATE);
+        push_constant(&mut timeline, MixInput::Microphone, -0.05, 0.1, RATE, 1, 0.3);
+        let out = timeline.finish(0.05).unwrap();
+        assert_eq!(out.len(), 800);
+        assert!((mean(&out[100..700]) - 0.3).abs() < 0.01);
+    }
+
+    #[test]
+    fn counts_blocks_that_arrive_after_their_time_was_written() {
+        let mut timeline = Timeline::new(RATE);
+        assert_eq!(timeline.drain_until(1.0).unwrap().len(), 16_000);
+        push_constant(&mut timeline, MixInput::Microphone, 0.5, 0.1, RATE, 1, 0.3);
+        assert!(timeline.stats().late_samples > 0);
+    }
+
+    #[test]
+    fn ignores_blocks_from_a_replaced_stream() {
+        let mut timeline = Timeline::new(RATE);
+        let mut new_stream = info(MixInput::System, 0.0, RATE, 1);
+        new_stream.generation = 1;
+        timeline.push(new_stream, &[0.5; 160]).unwrap();
+        timeline
+            .push(info(MixInput::System, 0.0, RATE, 1), &[0.9; 16_000])
+            .unwrap();
+        let out = timeline.finish(1.0).unwrap();
+        assert!(out.iter().all(|&s| s < 0.6));
+    }
+
+    #[test]
+    fn corrects_a_fast_device_clock() {
+        // The device claims 16 kHz but really delivers 0.1 % more frames
+        // per second, far worse than typical hardware
+        let mut timeline = Timeline::new(RATE);
+        let true_rate = 16_016.0;
+        let mut delivered = 0usize;
+        for i in 0..12_000 {
+            let start = i as f64 * 0.01;
+            let target = ((i + 1) as f64 * 0.01 * true_rate).floor() as usize;
+            let block = vec![0.2; target - delivered];
+            delivered = target;
+            timeline
+                .push(info(MixInput::Microphone, start, RATE, 1), &block)
+                .unwrap();
+        }
+        let track = timeline.tracks[0].as_ref().unwrap();
+        let error_secs = (track.next_input_position() - 120.0 * RATE as f64) / RATE as f64;
+        // Uncorrected this would be 120 ms; the controller holds it near
+        // drift / gain = 10 ms without ever jumping
+        assert!(error_secs.abs() < 0.015, "error {error_secs}");
+        assert_eq!(timeline.stats().gaps_filled, 0);
+        assert_eq!(timeline.stats().overlap_frames, 0);
+    }
+
+    #[test]
+    fn soft_limit_keeps_peaks_in_range() {
+        assert_eq!(soft_limit(0.5), 0.5);
+        assert!(soft_limit(1.6) < 1.0 && soft_limit(1.6) > LIMITER_KNEE);
+        assert!(soft_limit(-1.6) > -1.0);
     }
 }

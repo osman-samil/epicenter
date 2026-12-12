@@ -1,4 +1,5 @@
 pub mod commands;
+mod engine;
 mod mix_core;
 pub mod recorder;
 mod system_audio;

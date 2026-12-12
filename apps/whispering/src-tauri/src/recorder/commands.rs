@@ -1,8 +1,22 @@
+use crate::recorder::engine::WarningSink;
 use crate::recorder::recorder::{AudioRecording, RecorderState, Result};
+use log::{debug, error, info};
+use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::Mutex;
-use tauri::State;
-use log::{debug, info};
+use tauri::{Emitter, State};
+
+/// Event carrying a `RecorderWarning` about a problem during recording
+pub const RECORDER_WARNING_EVENT: &str = "recorder-warning";
+
+/// Payload of `RECORDER_WARNING_EVENT`. Names its recording, so a warning that
+/// arrives late is never taken for a newer recording's.
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RecorderWarning {
+    recording_id: String,
+    message: String,
+}
 
 /// Application state containing the recorder
 pub struct AppData {
@@ -34,7 +48,7 @@ pub async fn init_recording_session(
     output_folder: String,
     sample_rate: Option<u32>,
     state: State<'_, AppData>,
-    _app_handle: tauri::AppHandle,
+    app_handle: tauri::AppHandle,
 ) -> Result<()> {
     info!(
         "Initializing recording session: device={}, id={}, folder={}, sample_rate={:?}",
@@ -58,12 +72,31 @@ pub async fn init_recording_session(
         ));
     }
 
+    // Problems during the recording (a device dropping out, a failed disk
+    // write) reach the frontend as events; it shows them as notifications
+    let warning_recording_id = recording_id.clone();
+    let on_warning: WarningSink = Box::new(move |message: String| {
+        let warning = RecorderWarning {
+            recording_id: warning_recording_id.clone(),
+            message,
+        };
+        if let Err(e) = app_handle.emit(RECORDER_WARNING_EVENT, &warning) {
+            error!("Failed to send recorder warning '{}': {}", warning.message, e);
+        }
+    });
+
     // Initialize the session with optional sample rate
     let mut recorder = state
         .recorder
         .lock()
         .map_err(|e| format!("Failed to lock recorder: {}", e))?;
-    recorder.init_session(device_identifier, recordings_dir, recording_id, sample_rate)
+    recorder.init_session(
+        device_identifier,
+        recordings_dir,
+        recording_id,
+        sample_rate,
+        on_warning,
+    )
 }
 
 #[tauri::command]
