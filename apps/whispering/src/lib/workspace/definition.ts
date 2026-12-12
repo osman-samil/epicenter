@@ -17,6 +17,22 @@ import { FFMPEG_DEFAULT_COMPRESSION_OPTIONS } from '$lib/services/desktop/record
  * `table.set()` — there's no field-level merging. Schemas validate on read, so old
  * data stays in storage until explicitly rewritten.
  */
+/** Mirrors `RecordingQuality` in services/recorder/types.ts. */
+const recordingQuality = type({
+	outages: type({
+		source: "'microphone' | 'output'",
+		device: 'string',
+		fromSecs: 'number',
+		toSecs: 'number',
+	}).array(),
+	devicesLeft: type({ device: 'string', atSecs: 'number' }).array(),
+	droppedMs: 'number',
+	lateMs: 'number',
+	overlapMs: 'number',
+	writeError: 'string | null',
+	finalizeError: 'string | null',
+});
+
 /** Audio recordings captured by the user. One row per recording session. */
 const recordings = defineTable(
 	type({
@@ -39,6 +55,10 @@ const recordings = defineTable(
 		transcriptionStatus: "'UNPROCESSED' | 'TRANSCRIBING' | 'DONE' | 'FAILED'",
 		// Duration in seconds
 		'duration?': 'number | undefined',
+		// What went wrong while recording (source outages, lost audio, file
+		// errors); only kept when something did. Added within version 2:
+		// optional, and builds that don't know it ignore it
+		'quality?': recordingQuality.or('undefined'),
 		_v: '2',
 	}),
 ).migrate((row) => {

@@ -4,9 +4,15 @@
 //! Stream callbacks only timestamp their buffers and hand them over a bounded
 //! channel, so they never wait on the mixer or the disk. Commands and stream
 //! errors use a separate channel, so a full audio channel cannot cost control
-//! of the recording. Sources that fail are reopened, and system audio follows
-//! the Windows default output when it changes.
+//! of the recording. Sources that fail are reopened.
+//!
+//! System audio is the loopback of every active output device, mixed: a call
+//! app may play on headphones while Windows' default output is the speaker.
+//! Devices that appear during the recording are added as soon as Windows
+//! reports them, and every source outage ends up in the recording's quality
+//! summary.
 
+use crate::recorder::device_watch::DeviceWatch;
 use crate::recorder::mix_core::{BlockInfo, MixInput, Timeline, TimelineStats};
 use crate::recorder::wav_writer::WavWriter;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -14,6 +20,8 @@ use cpal::{
     Device, FromSample, Sample, SampleFormat, SizedSample, Stream, SupportedStreamConfig,
 };
 use log::{error, info, warn};
+use serde::Serialize;
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender, TryRecvError};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -30,7 +38,8 @@ const STOP_GRACE: Duration = Duration::from_millis(250);
 /// Buffers waiting for the worker; about 2.5 s of 10 ms blocks per source
 const AUDIO_CHANNEL_BLOCKS: usize = 512;
 
-const DEFAULT_OUTPUT_POLL: Duration = Duration::from_secs(1);
+/// Backup for device notices that never came
+const DEVICE_POLL: Duration = Duration::from_secs(1);
 const REOPEN_INTERVAL: Duration = Duration::from_secs(2);
 const DROPPED_REPORT_INTERVAL: Duration = Duration::from_secs(10);
 
@@ -38,17 +47,81 @@ const DROPPED_REPORT_INTERVAL: Duration = Duration::from_secs(10);
 /// (some drivers report 0); the block is then timed by its callback
 const MAX_CAPTURE_LAG_SECONDS: f64 = 0.5;
 
-/// Called on the worker thread with a message for the user.
-pub type WarningSink = Box<dyn Fn(String) + Send + 'static>;
+/// Something the user should know about the recording in progress.
+#[derive(Debug, Clone)]
+pub struct Warning {
+    pub message: String,
+    /// No more audio can be saved: capture has stopped and the recording
+    /// should be stopped so what was saved is kept
+    pub fatal: bool,
+}
+
+impl Warning {
+    fn notice(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            fatal: false,
+        }
+    }
+}
+
+/// Called on the worker thread with a warning for the user.
+pub type WarningSink = Box<dyn Fn(Warning) + Send + 'static>;
 
 /// What one recording captures.
 pub struct CaptureSpec {
     /// Microphone by device name ("default" for the system default)
     pub microphone: Option<String>,
-    /// Also capture what the default output device plays (WASAPI loopback)
+    /// Also capture what every active output device plays (WASAPI loopback)
     pub system_audio: bool,
     /// The recording is written as mono at this rate
     pub output_rate: u32,
+}
+
+/// A stretch of the recording in which one source captured nothing because
+/// it had failed.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Outage {
+    /// "microphone" or "output"
+    pub source: &'static str,
+    pub device: String,
+    pub from_secs: f64,
+    pub to_secs: f64,
+}
+
+/// An output device that went away during the recording. Not an outage:
+/// what played on it may have moved to another output, which is recorded.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceLeft {
+    pub device: String,
+    pub at_secs: f64,
+}
+
+/// What went wrong while recording, kept with the recording.
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RecordingQuality {
+    pub outages: Vec<Outage>,
+    pub devices_left: Vec<DeviceLeft>,
+    /// Audio lost because the worker fell behind the devices
+    pub dropped_ms: u64,
+    /// Audio that arrived after its place in the file was written
+    pub late_ms: u64,
+    /// Audio dropped because a device delivered more than the elapsed time
+    pub overlap_ms: u64,
+    /// The first failed write; nothing after it was saved
+    pub write_error: Option<String>,
+    /// The file could not be closed properly; it may still be readable
+    pub finalize_error: Option<String>,
+}
+
+impl RecordingQuality {
+    /// True when the file may be missing audio or be damaged.
+    pub fn is_damaged(&self) -> bool {
+        self.write_error.is_some() || self.finalize_error.is_some()
+    }
 }
 
 /// Result of a stopped recording.
@@ -56,8 +129,7 @@ pub struct CaptureSpec {
 pub struct Finished {
     pub sample_rate: u32,
     pub duration_seconds: f32,
-    /// The first failed write, if any; the file keeps what was written
-    pub write_error: Option<String>,
+    pub quality: RecordingQuality,
 }
 
 /// Handle to the worker of one recording session.
@@ -186,6 +258,8 @@ enum Control {
         generation: u32,
         lag_secs: f64,
     },
+    /// Windows added, removed or switched an audio device
+    DevicesChanged,
     Shutdown,
 }
 
@@ -207,6 +281,9 @@ struct Shared {
     queued: AtomicUsize,
     /// Spent sample buffers, reused by the callbacks
     pool: Mutex<Vec<Vec<f32>>>,
+    /// A device notice is waiting for the worker; later ones until then
+    /// are folded into it
+    devices_changed: AtomicBool,
 }
 
 /// Everything a stream callback needs; cloned into each stream.
@@ -289,16 +366,39 @@ impl CallbackContext {
     }
 }
 
+/// Where a source stands.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum SourceState {
+    Active,
+    /// Its device is there but the stream failed or would not open; it is
+    /// reopened every `REOPEN_INTERVAL`
+    Failed,
+    /// Its output device is gone; it comes back if the device does
+    Gone,
+}
+
 /// One capture source and the stream currently feeding it.
 struct SourceSlot {
     input: MixInput,
-    /// Device name it was opened with; for system audio, the output in use
-    device_name: String,
+    /// Microphone name, or the output device's name
+    label: String,
+    /// The output device, compared by endpoint ID; None for the microphone
+    device: Option<Device>,
     generation: u32,
     stream: Option<Stream>,
-    /// Set while the stream is down and being reopened
-    failed_at: Option<Instant>,
+    state: SourceState,
     last_attempt: Instant,
+    /// Recording time the current failure began, while one lasts
+    outage_from: Option<f64>,
+}
+
+impl SourceSlot {
+    fn kind(&self) -> &'static str {
+        match self.input {
+            MixInput::Microphone => "microphone",
+            MixInput::Output(_) => "output",
+        }
+    }
 }
 
 struct Worker {
@@ -310,12 +410,20 @@ struct Worker {
     callbacks: CallbackContext,
     on_warning: WarningSink,
     sources: Vec<SourceSlot>,
-    write_error: Option<String>,
+    /// Kept registered for the whole recording; None without system audio
+    /// or if Windows refused (polling still covers it)
+    _device_watch: Option<DeviceWatch>,
+    next_output: u16,
+    quality: RecordingQuality,
+    /// Capture stopped for good after a failed write
+    capture_failed: bool,
+    /// The user was told that no output device is left to record
+    warned_no_outputs: bool,
     reported_dropped: u64,
     last_dropped_report: Option<Instant>,
-    last_output_poll: Instant,
+    last_device_poll: Instant,
     /// Capture time (from recording start) of the newest block per source
-    latest_block_end: [f64; 2],
+    latest_block_end: HashMap<MixInput, f64>,
 }
 
 impl Worker {
@@ -326,6 +434,32 @@ impl Worker {
         callbacks: CallbackContext,
         on_warning: WarningSink,
     ) -> Result<Self, String> {
+        if spec.microphone.is_none() && !spec.system_audio {
+            return Err("Nothing to record: no microphone and no system audio".to_string());
+        }
+
+        // Watch before the first scan, so a device that changes in between
+        // is not missed
+        let device_watch = if spec.system_audio {
+            let notices = Mutex::new(callbacks.control.clone());
+            let flag = shared.clone();
+            match DeviceWatch::start(move || {
+                if !flag.devices_changed.swap(true, Ordering::AcqRel) {
+                    if let Ok(control) = notices.lock() {
+                        let _ = control.send(Control::DevicesChanged);
+                    }
+                }
+            }) {
+                Ok(watch) => Some(watch),
+                Err(e) => {
+                    warn!("{}; relying on polling", e);
+                    None
+                }
+            }
+        } else {
+            None
+        };
+
         let host = cpal::default_host();
         let mut worker = Self {
             timeline: Timeline::new(spec.output_rate),
@@ -336,39 +470,68 @@ impl Worker {
             callbacks,
             on_warning,
             sources: Vec::new(),
-            write_error: None,
+            _device_watch: device_watch,
+            next_output: 0,
+            quality: RecordingQuality::default(),
+            capture_failed: false,
+            warned_no_outputs: false,
             reported_dropped: 0,
             last_dropped_report: None,
-            last_output_poll: Instant::now(),
-            latest_block_end: [f64::NEG_INFINITY; 2],
+            last_device_poll: Instant::now(),
+            latest_block_end: HashMap::new(),
         };
 
         if let Some(name) = worker.spec.microphone.clone() {
             worker.sources.push(SourceSlot {
                 input: MixInput::Microphone,
-                device_name: name,
+                label: name,
+                device: None,
                 generation: 0,
                 stream: None,
-                failed_at: None,
+                state: SourceState::Failed,
                 last_attempt: Instant::now(),
+                outage_from: None,
             });
-        }
-        if worker.spec.system_audio {
-            worker.sources.push(SourceSlot {
-                input: MixInput::System,
-                device_name: String::new(),
-                generation: 0,
-                stream: None,
-                failed_at: None,
-                last_attempt: Instant::now(),
-            });
-        }
-        if worker.sources.is_empty() {
-            return Err("Nothing to record: no microphone and no system audio".to_string());
+            // Without its microphone the recording can't start
+            worker.open_source(0)?;
+            worker.sources[0].state = SourceState::Active;
         }
 
-        for index in 0..worker.sources.len() {
-            worker.open_source(index)?;
+        if worker.spec.system_audio {
+            let devices: Vec<Device> = match worker.host.output_devices() {
+                Ok(devices) => devices.collect(),
+                // With a working microphone the recording goes on; polling
+                // picks the outputs up once they can be listed
+                Err(e) if worker.spec.microphone.is_some() => {
+                    warn!("Could not list output devices: {}", e);
+                    worker.warn_no_outputs(
+                        "Ses çıkış cihazları okunamadı; bilgisayar sesi şimdilik kaydedilmiyor.",
+                    );
+                    Vec::new()
+                }
+                Err(e) => return Err(format!("Failed to list output devices: {}", e)),
+            };
+            let mut reasons = Vec::new();
+            for device in devices {
+                let index = worker.add_output(device);
+                if let Err(e) = worker.open_source(index) {
+                    reasons.push(format!("{}: {}", worker.sources[index].label, e));
+                    worker.mark_failed(index, &e);
+                } else {
+                    worker.sources[index].state = SourceState::Active;
+                }
+            }
+            let any_output = worker.active_outputs() > 0;
+            if worker.spec.microphone.is_none() && !any_output {
+                return Err(if reasons.is_empty() {
+                    "No output device to record system audio from".to_string()
+                } else {
+                    format!("Could not record any output: {}", reasons.join("; "))
+                });
+            }
+            if !any_output && reasons.is_empty() {
+                worker.warn_no_outputs("Ses çıkış cihazı bulunamadı; bilgisayar sesi kaydedilmiyor.");
+            }
         }
         Ok(worker)
     }
@@ -443,6 +606,11 @@ impl Worker {
                 );
                 true
             }
+            Control::DevicesChanged => {
+                self.shared.devices_changed.store(false, Ordering::Release);
+                self.refresh_outputs();
+                true
+            }
             Control::Shutdown => {
                 self.close_file_at_now(audio);
                 false
@@ -456,11 +624,11 @@ impl Worker {
         let info = block.info;
         let end = info.start_secs
             + block.samples.len() as f64 / (info.channels.max(1) as f64 * info.sample_rate as f64);
-        let slot = &mut self.latest_block_end[match info.input {
-            MixInput::Microphone => 0,
-            MixInput::System => 1,
-        }];
-        *slot = slot.max(end);
+        let latest = self
+            .latest_block_end
+            .entry(info.input)
+            .or_insert(f64::NEG_INFINITY);
+        *latest = latest.max(end);
 
         if let Err(e) = self.timeline.push(info, &block.samples) {
             error!("Failed to mix {:?} audio: {}", info.input, e);
@@ -475,8 +643,8 @@ impl Worker {
     /// Writes mixed audio that no late block can still change, and runs
     /// the periodic device checks.
     fn tick(&mut self) {
-        // Nothing left to do once the file is closed by stop or cancel
-        if self.writer.is_none() {
+        // Nothing left to do once the file is closed or can't be written
+        if self.writer.is_none() || self.capture_failed {
             return;
         }
         // While blocks still wait in the channel, their time may lie before
@@ -494,14 +662,15 @@ impl Worker {
 
         self.report_dropped_blocks();
 
-        if self.last_output_poll.elapsed() >= DEFAULT_OUTPUT_POLL {
-            self.last_output_poll = Instant::now();
-            self.follow_default_output();
+        if self.spec.system_audio && self.last_device_poll.elapsed() >= DEVICE_POLL {
+            self.refresh_outputs();
         }
 
         for index in 0..self.sources.len() {
             let source = &self.sources[index];
-            if source.failed_at.is_some() && source.last_attempt.elapsed() >= REOPEN_INTERVAL {
+            if source.state == SourceState::Failed
+                && source.last_attempt.elapsed() >= REOPEN_INTERVAL
+            {
                 self.reopen(index);
             }
         }
@@ -517,8 +686,8 @@ impl Worker {
         // sources that delivered recently are waited for: idle loopback
         // sends nothing
         let deadline = Instant::now() + STOP_GRACE;
-        while Instant::now() < deadline {
-            let waiting = self.latest_block_end.iter().any(|&end| {
+        while Instant::now() < deadline && !self.capture_failed {
+            let waiting = self.latest_block_end.values().any(|&end| {
                 end.is_finite() && end < stop_secs && end > stop_secs - WRITE_DELAY_SECONDS
             });
             if !waiting {
@@ -536,31 +705,41 @@ impl Worker {
         if stats != TimelineStats::default() {
             info!("Recording timeline: {:?}", stats);
         }
+        let rate = self.spec.output_rate.max(1) as u64;
         // Filled gaps are normal (idle loopback sends nothing); audio that
         // arrived after its place was written is lost, so say so
         if stats.late_samples > 0 {
-            let lost_ms = stats.late_samples * 1000 / self.spec.output_rate.max(1) as u64;
-            (self.on_warning)(format!(
+            let lost_ms = (stats.late_samples * 1000 / rate).max(1);
+            (self.on_warning)(Warning::notice(format!(
                 "Kayıtta yaklaşık {} ms ses geç ulaştığı için kaydedilemedi.",
-                lost_ms.max(1)
-            ));
+                lost_ms
+            )));
         }
+
+        self.close_outages(stop_secs);
+        self.quality.late_ms = stats.late_samples * 1000 / rate;
+        self.quality.overlap_ms = stats.overlap_frames * 1000 / rate;
+        self.quality.dropped_ms = self.shared.dropped_blocks.load(Ordering::Relaxed) * 10;
 
         let mut writer = self
             .writer
             .take()
             .ok_or_else(|| "Recording file is already closed".to_string())?;
-        writer
-            .finalize()
-            .map_err(|e| format!("Failed to finalize WAV: {}", e))?;
+        // A file that can't be closed properly still holds the audio; keep
+        // it and say what went wrong instead of losing the recording
+        if let Err(e) = writer.finalize() {
+            let message = format!("Kayıt dosyası düzgün kapatılamadı: {}", e);
+            error!("{}", message);
+            self.quality.finalize_error = Some(message);
+        }
         let (sample_rate, _, duration_seconds) = writer.get_metadata();
-        if let Some(e) = &self.write_error {
+        if let Some(e) = &self.quality.write_error {
             warn!("Recording finished after a write error: {}", e);
         }
         Ok(Finished {
             sample_rate,
             duration_seconds,
-            write_error: self.write_error.clone(),
+            quality: self.quality.clone(),
         })
     }
 
@@ -598,7 +777,7 @@ impl Worker {
     }
 
     fn write(&mut self, samples: &[f32]) {
-        if samples.is_empty() || self.write_error.is_some() {
+        if samples.is_empty() || self.quality.write_error.is_some() {
             return;
         }
         let Some(writer) = self.writer.as_mut() else {
@@ -607,9 +786,26 @@ impl Worker {
         if let Err(e) = writer.write_samples_f32(samples) {
             let message = format!("Kayıt diske yazılamıyor: {}", e);
             error!("{}", message);
-            (self.on_warning)(message.clone());
-            self.write_error = Some(message);
+            self.quality.write_error = Some(message.clone());
+            self.fail_capture(message);
         }
+    }
+
+    /// Nothing more can be saved (disk full, file size limit): stop
+    /// capturing, so the app doesn't keep showing a recording that saves
+    /// nothing, and tell the frontend to stop the recording.
+    fn fail_capture(&mut self, message: String) {
+        self.capture_failed = true;
+        self.shared.accepting.store(false, Ordering::Release);
+        let now = self.now_secs();
+        for index in 0..self.sources.len() {
+            self.sources[index].stream = None;
+            self.end_outage(index, now);
+        }
+        (self.on_warning)(Warning {
+            message: format!("{} Kayıt durduruldu; o ana kadar kaydedilen ses saklanıyor.", message),
+            fatal: true,
+        });
     }
 
     fn report_dropped_blocks(&mut self) {
@@ -622,12 +818,96 @@ impl Worker {
             .map_or(true, |at| at.elapsed() >= DROPPED_REPORT_INTERVAL);
         if due {
             let lost = dropped - self.reported_dropped;
-            (self.on_warning)(format!(
+            (self.on_warning)(Warning::notice(format!(
                 "Bilgisayar yetişemediği için kayıttan yaklaşık {} ms ses atlandı.",
                 lost * 10
-            ));
+            )));
             self.reported_dropped = dropped;
             self.last_dropped_report = Some(Instant::now());
+        }
+    }
+
+    /// Seconds since the recording started, or 0 before it has.
+    fn now_secs(&self) -> f64 {
+        self.shared
+            .start
+            .get()
+            .map_or(0.0, |start| start.elapsed().as_secs_f64())
+    }
+
+    fn active_outputs(&self) -> usize {
+        self.sources
+            .iter()
+            .filter(|s| matches!(s.input, MixInput::Output(_)) && s.state == SourceState::Active)
+            .count()
+    }
+
+    fn add_output(&mut self, device: Device) -> usize {
+        let label = device.name().unwrap_or_else(|_| "çıkış cihazı".to_string());
+        let input = MixInput::Output(self.next_output);
+        self.next_output = self.next_output.wrapping_add(1);
+        self.sources.push(SourceSlot {
+            input,
+            label,
+            device: Some(device),
+            generation: 0,
+            stream: None,
+            state: SourceState::Failed,
+            last_attempt: Instant::now(),
+            outage_from: None,
+        });
+        self.sources.len() - 1
+    }
+
+    /// A source that should record and can't: start its outage and tell the
+    /// user once; it is retried from `tick`.
+    fn mark_failed(&mut self, index: usize, reason: &str) {
+        let now = self.now_secs();
+        let source = &mut self.sources[index];
+        source.stream = None;
+        source.last_attempt = Instant::now();
+        let already_failing = source.state == SourceState::Failed && source.outage_from.is_some();
+        source.state = SourceState::Failed;
+        if already_failing || self.capture_failed {
+            return;
+        }
+        source.outage_from = Some(now);
+        let warning = match source.input {
+            MixInput::Microphone => format!(
+                "Mikrofon bağlantısı kesildi ({}). Yeniden bağlanmaya çalışılıyor.",
+                source.label
+            ),
+            MixInput::Output(_) => format!(
+                "Bilgisayar sesi {} üzerinden kaydedilemiyor ({}). Yeniden deneniyor.",
+                source.label, reason
+            ),
+        };
+        (self.on_warning)(Warning::notice(warning));
+    }
+
+    /// Records the end of a source's outage, if it had one.
+    fn end_outage(&mut self, index: usize, at_secs: f64) {
+        let source = &mut self.sources[index];
+        if let Some(from_secs) = source.outage_from.take() {
+            self.quality.outages.push(Outage {
+                source: source.kind(),
+                device: source.label.clone(),
+                from_secs,
+                to_secs: at_secs.max(from_secs),
+            });
+        }
+    }
+
+    fn close_outages(&mut self, stop_secs: f64) {
+        for index in 0..self.sources.len() {
+            self.end_outage(index, stop_secs);
+        }
+    }
+
+    fn warn_no_outputs(&mut self, message: &str) {
+        if !self.warned_no_outputs && !self.capture_failed {
+            self.warned_no_outputs = true;
+            (self.on_warning)(Warning::notice(message));
         }
     }
 
@@ -635,81 +915,140 @@ impl Worker {
         let Some(index) = self.sources.iter().position(|s| s.input == input) else {
             return;
         };
-        let source = &mut self.sources[index];
+        let source = &self.sources[index];
         if source.generation != generation || source.stream.is_none() {
             return;
         }
-        error!("{:?} stream failed: {}", input, message);
+        error!("{:?} stream ({}) failed: {}", input, source.label, message);
+        // An output that disappeared took its stream with it; that is the
+        // device leaving, not a failure
+        if source.device.is_some() && !self.output_present(index).unwrap_or(true) {
+            self.output_gone(index);
+            return;
+        }
+        self.mark_failed(index, message);
+    }
+
+    /// Whether a source's output device is still listed; None if the list
+    /// itself can't be read.
+    fn output_present(&self, index: usize) -> Option<bool> {
+        let device = self.sources[index].device.as_ref()?;
+        let mut devices = self.host.output_devices().ok()?;
+        Some(devices.any(|listed| same_device(&listed, device)))
+    }
+
+    fn output_gone(&mut self, index: usize) {
+        let now = self.now_secs();
+        self.end_outage(index, now);
+        let source = &mut self.sources[index];
         source.stream = None;
-        source.failed_at = Some(Instant::now());
-        source.last_attempt = Instant::now();
-        let warning = match input {
-            MixInput::Microphone => format!(
-                "Mikrofon bağlantısı kesildi ({}). Yeniden bağlanmaya çalışılıyor.",
-                source.device_name
-            ),
-            MixInput::System => {
-                "Sistem sesi kaydı kesildi. Yeniden bağlanmaya çalışılıyor.".to_string()
-            }
-        };
-        (self.on_warning)(warning);
+        source.state = SourceState::Gone;
+        info!("Output '{}' went away", source.label);
+        self.quality.devices_left.push(DeviceLeft {
+            device: source.label.clone(),
+            at_secs: now,
+        });
+        if self.active_outputs() == 0 {
+            self.warn_no_outputs(
+                "Hiçbir ses çıkış cihazı kalmadı; bilgisayar sesi kaydedilmiyor.",
+            );
+        }
     }
 
     fn reopen(&mut self, index: usize) {
         self.sources[index].last_attempt = Instant::now();
+        if self.capture_failed || self.writer.is_none() {
+            return;
+        }
         match self.open_source(index) {
-            Ok(()) => {
-                let source = &mut self.sources[index];
-                source.failed_at = None;
-                (self.on_warning)(match source.input {
-                    MixInput::Microphone => {
-                        format!("Mikrofon yeniden bağlandı ({}).", source.device_name)
-                    }
-                    MixInput::System => format!(
-                        "Sistem sesi yeniden bağlandı ({}).",
-                        source.device_name
-                    ),
-                });
-            }
-            Err(e) => info!("Reopening {:?} failed: {}", self.sources[index].input, e),
+            Ok(()) => self.source_recovered(index),
+            Err(e) => info!("Reopening {} failed: {}", self.sources[index].label, e),
         }
     }
 
-    /// Moves system audio to the new default output when it changes, so
-    /// switching between headphones and speakers keeps both sides recorded.
-    fn follow_default_output(&mut self) {
-        let Some(index) = self
-            .sources
-            .iter()
-            .position(|s| s.input == MixInput::System && s.stream.is_some())
-        else {
-            return;
+    fn source_recovered(&mut self, index: usize) {
+        let now = self.now_secs();
+        // A device seen for the first time starts out failed but has no
+        // outage; only a real one is worth a "reconnected" message
+        let had_outage = self.sources[index].outage_from.is_some();
+        self.end_outage(index, now);
+        let no_outputs_before = self.active_outputs() == 0;
+        self.sources[index].state = SourceState::Active;
+        let source = &self.sources[index];
+        let message = match source.input {
+            MixInput::Microphone => Some(format!("Mikrofon yeniden bağlandı ({}).", source.label)),
+            MixInput::Output(_) if no_outputs_before && self.warned_no_outputs => {
+                Some(format!("Bilgisayar sesi {} üzerinden kaydediliyor.", source.label))
+            }
+            MixInput::Output(_) if had_outage => {
+                Some(format!("Bilgisayar sesi yeniden kaydediliyor ({}).", source.label))
+            }
+            MixInput::Output(_) => None,
         };
-        let Some(current) = self
-            .host
-            .default_output_device()
-            .and_then(|device| device.name().ok())
-        else {
-            return;
-        };
-        if current == self.sources[index].device_name {
+        if matches!(source.input, MixInput::Output(_)) {
+            self.warned_no_outputs = false;
+        }
+        if let Some(message) = message {
+            (self.on_warning)(Warning::notice(message));
+        }
+    }
+
+    /// Brings the output streams in line with the active output devices:
+    /// new devices are captured, devices that left are closed, devices that
+    /// came back are reopened.
+    fn refresh_outputs(&mut self) {
+        self.last_device_poll = Instant::now();
+        // After stop or a failed write nothing is captured any more, so a
+        // late device notice must not open streams again
+        if !self.spec.system_audio || self.capture_failed || self.writer.is_none() {
             return;
         }
-        info!(
-            "Default output changed from '{}' to '{}'",
-            self.sources[index].device_name, current
-        );
-        match self.open_source(index) {
-            Ok(()) => (self.on_warning)(format!(
-                "Sistem sesi artık {} üzerinden kaydediliyor.",
-                self.sources[index].device_name
-            )),
+        // If the list can't be read, keep every stream as it is
+        let devices: Vec<Device> = match self.host.output_devices() {
+            Ok(devices) => devices.collect(),
             Err(e) => {
-                warn!("Could not follow the default output: {}", e);
-                let source = &mut self.sources[index];
-                source.stream = None;
-                source.failed_at = Some(Instant::now());
-                source.last_attempt = Instant::now();
+                warn!("Could not list output devices: {}", e);
+                return;
+            }
+        };
+
+        for index in 0..self.sources.len() {
+            let Some(device) = self.sources[index].device.as_ref() else {
+                continue;
+            };
+            let listed = devices.iter().find(|listed| same_device(listed, device)).cloned();
+            let present = listed.is_some();
+            match (self.sources[index].state, present) {
+                (SourceState::Gone, true) => {
+                    // Same endpoint, but open it through the fresh handle:
+                    // the old one belongs to the device before it left
+                    self.sources[index].device = listed;
+                    match self.open_source(index) {
+                        Ok(()) => {
+                            info!("Output '{}' is back", self.sources[index].label);
+                            self.source_recovered(index);
+                        }
+                        Err(e) => self.mark_failed(index, &e),
+                    }
+                }
+                (SourceState::Active | SourceState::Failed, false) => self.output_gone(index),
+                _ => {}
+            }
+        }
+
+        for device in devices {
+            let known = self
+                .sources
+                .iter()
+                .any(|source| source.device.as_ref().is_some_and(|d| same_device(d, &device)));
+            if known {
+                continue;
+            }
+            let index = self.add_output(device);
+            info!("New output '{}'", self.sources[index].label);
+            match self.open_source(index) {
+                Ok(()) => self.source_recovered(index),
+                Err(e) => self.mark_failed(index, &e),
             }
         }
     }
@@ -717,24 +1056,20 @@ impl Worker {
     /// Opens (or reopens) a source as a new generation and starts it.
     fn open_source(&mut self, index: usize) -> Result<(), String> {
         let input = self.sources[index].input;
-        let (device, config) = match input {
-            MixInput::Microphone => {
-                let device = find_microphone(&self.host, &self.sources[index].device_name)?;
+        let (device, config) = match &self.sources[index].device {
+            None => {
+                let device = find_microphone(&self.host, &self.sources[index].label)?;
                 let config = device
                     .default_input_config()
                     .map_err(|e| format!("Failed to read microphone format: {}", e))?;
                 (device, config)
             }
-            MixInput::System => {
-                let device = self
-                    .host
-                    .default_output_device()
-                    .ok_or_else(|| "No default output device for system audio".to_string())?;
+            Some(device) => {
                 // Loopback has to use the output's own mix format
                 let config = device
                     .default_output_config()
                     .map_err(|e| format!("Failed to read output device format: {}", e))?;
-                (device, config)
+                (device.clone(), config)
             }
         };
 
@@ -747,11 +1082,10 @@ impl Worker {
             .play()
             .map_err(|e| format!("Failed to start {:?} stream: {}", input, e))?;
 
-        let name = device.name().unwrap_or_default();
         info!(
             "{:?} capture from '{}' ({} Hz, {} ch, {:?}), generation {}",
             input,
-            name,
+            source.label,
             config.sample_rate().0,
             config.channels(),
             config.sample_format(),
@@ -759,11 +1093,25 @@ impl Worker {
         );
         source.generation = generation;
         source.stream = Some(stream);
-        if input == MixInput::System {
-            source.device_name = name;
-        }
         Ok(())
     }
+}
+
+/// Whether two devices are the same endpoint. WASAPI compares endpoint IDs,
+/// so two outputs with the same name stay apart; other hosts fall back to
+/// the name.
+// Without the ASIO feature WASAPI is the only Windows host, so the match
+// below can never fail there
+#[allow(irrefutable_let_patterns)]
+fn same_device(a: &Device, b: &Device) -> bool {
+    #[cfg(windows)]
+    {
+        use cpal::platform::DeviceInner;
+        if let (DeviceInner::Wasapi(a), DeviceInner::Wasapi(b)) = (a.as_inner(), b.as_inner()) {
+            return a == b;
+        }
+    }
+    matches!((a.name(), b.name()), (Ok(a), Ok(b)) if a == b)
 }
 
 fn find_microphone(host: &cpal::Host, name: &str) -> Result<Device, String> {

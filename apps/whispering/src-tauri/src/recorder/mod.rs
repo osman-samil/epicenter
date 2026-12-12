@@ -1,4 +1,5 @@
 pub mod commands;
+mod device_watch;
 mod engine;
 mod mix_core;
 pub mod recorder;

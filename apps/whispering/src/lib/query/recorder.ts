@@ -41,6 +41,11 @@ export function isCapturingSystemAudio(): boolean {
 	return currentRecording?.capturesSystemAudio ?? false;
 }
 
+/** ID of the recording in progress in this window, if any. */
+export function currentRecordingId(): string | undefined {
+	return currentRecording?.id;
+}
+
 /** The method a recording would start with now: the setting, or the
  * browser recorder outside the desktop app. */
 function currentMethod(): RecordingMethod {

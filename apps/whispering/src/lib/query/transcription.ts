@@ -55,7 +55,16 @@ export type SkippedTranscription =
 	| { kind: 'skipped'; reason: 'empty-source' }
 	/** Compression failed and the recording was too long, or of unknown
 	 * length, to send untrimmed without asking */
-	| { kind: 'skipped'; reason: 'compression-failed'; message: string };
+	| { kind: 'skipped'; reason: 'compression-failed'; message: string }
+	/** Recording stopped early or its file could not be closed properly
+	 * (e.g. the disk filled up); what was saved waits for the user */
+	| {
+			kind: 'skipped';
+			reason: 'damaged-recording';
+			message: string;
+			/** Whether the saved file holds any audio */
+			hasAudio: boolean;
+	  };
 
 /**
  * Notification text for a skipped transcription, and whether sending the
@@ -87,6 +96,14 @@ export function describeSkippedTranscription(skipped: SkippedTranscription): {
 				description: `${skipped.message}. Without it, silence isn't removed, so this recording wasn't sent automatically.`,
 				canSendAsIs: true,
 			};
+		case 'damaged-recording':
+			return {
+				title: '⚠️ Recording incomplete',
+				description: skipped.hasAudio
+					? `${skipped.message} What was saved wasn't sent automatically.`
+					: `${skipped.message} No audio was saved, so nothing was sent.`,
+				canSendAsIs: skipped.hasAudio,
+			};
 	}
 }
 
@@ -95,7 +112,34 @@ export function describeSkippedTranscription(skipped: SkippedTranscription): {
  * chunk is empty and nothing follows it (a header that was never finalized
  * still has bytes after it). Anything else counts as not empty.
  */
-async function isEmptyWav(blob: Blob): Promise<boolean> {
+/**
+ * Bytes actually present after a WAV file's data chunk header, whatever the
+ * header claims (a file that wasn't closed properly may claim more or less).
+ * Null when the blob isn't a WAV file with a data chunk in its first 512 bytes.
+ */
+export async function wavDataBytesOnDisk(blob: Blob): Promise<number | null> {
+	const header = new DataView(await blob.slice(0, 512).arrayBuffer());
+	const tag = (offset: number) =>
+		String.fromCharCode(
+			header.getUint8(offset),
+			header.getUint8(offset + 1),
+			header.getUint8(offset + 2),
+			header.getUint8(offset + 3),
+		);
+	if (header.byteLength < 12 || tag(0) !== 'RIFF' || tag(8) !== 'WAVE') {
+		return null;
+	}
+	let offset = 12;
+	while (offset + 8 <= header.byteLength) {
+		const size = header.getUint32(offset + 4, true);
+		if (tag(offset) === 'data') return Math.max(0, blob.size - (offset + 8));
+		// Chunks are padded to an even size
+		offset += 8 + size + (size % 2);
+	}
+	return null;
+}
+
+export async function isEmptyWav(blob: Blob): Promise<boolean> {
 	const header = new DataView(await blob.slice(0, 512).arrayBuffer());
 	const tag = (offset: number) =>
 		String.fromCharCode(

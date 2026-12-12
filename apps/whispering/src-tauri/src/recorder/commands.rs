@@ -1,4 +1,4 @@
-use crate::recorder::engine::WarningSink;
+use crate::recorder::engine::{Warning, WarningSink};
 use crate::recorder::recorder::{AudioRecording, RecorderState, Result};
 use log::{debug, error, info};
 use serde::Serialize;
@@ -16,6 +16,9 @@ pub const RECORDER_WARNING_EVENT: &str = "recorder-warning";
 struct RecorderWarning {
     recording_id: String,
     message: String,
+    /// Capture has stopped because nothing more can be saved; the frontend
+    /// stops the recording so what was saved is kept
+    fatal: bool,
 }
 
 /// Application state containing the recorder
@@ -75,10 +78,11 @@ pub async fn init_recording_session(
     // Problems during the recording (a device dropping out, a failed disk
     // write) reach the frontend as events; it shows them as notifications
     let warning_recording_id = recording_id.clone();
-    let on_warning: WarningSink = Box::new(move |message: String| {
+    let on_warning: WarningSink = Box::new(move |Warning { message, fatal }: Warning| {
         let warning = RecorderWarning {
             recording_id: warning_recording_id.clone(),
             message,
+            fatal,
         };
         if let Err(e) = app_handle.emit(RECORDER_WARNING_EVENT, &warning) {
             error!("Failed to send recorder warning '{}': {}", warning.message, e);

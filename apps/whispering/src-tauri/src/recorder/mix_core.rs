@@ -33,18 +33,19 @@ const CHUNK_SECONDS: f64 = 0.01;
 /// Mixed samples above this level are compressed instead of clipped
 const LIMITER_KNEE: f32 = 0.9;
 
-/// Which stream a block came from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Which stream a block came from: the microphone, or the loopback of one
+/// output device (numbered by the engine, one number per device).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum MixInput {
     Microphone,
-    System,
+    Output(u16),
 }
 
 impl MixInput {
     fn index(self) -> usize {
         match self {
             MixInput::Microphone => 0,
-            MixInput::System => 1,
+            MixInput::Output(n) => n as usize + 1,
         }
     }
 }
@@ -227,10 +228,13 @@ impl SourceTrack {
     }
 }
 
-/// Mono timeline for one recording.
+/// Mono timeline for one recording. Sources are summed as they are, so a
+/// source that is silent or gone neither lowers the others nor holds up
+/// writing: time advances with the clock, not with any one source.
 pub struct Timeline {
     output_rate: u32,
-    tracks: [Option<SourceTrack>; 2],
+    /// Indexed by `MixInput::index`, grown as sources appear
+    tracks: Vec<Option<SourceTrack>>,
     mix: MixBuffer,
     overlap_frames: u64,
     gaps_filled: u64,
@@ -241,7 +245,7 @@ impl Timeline {
     pub fn new(output_rate: u32) -> Self {
         Self {
             output_rate,
-            tracks: [None, None],
+            tracks: Vec::new(),
             mix: MixBuffer {
                 samples: VecDeque::new(),
                 written: 0,
@@ -264,7 +268,11 @@ impl Timeline {
     /// Adds one callback buffer of interleaved samples.
     pub fn push(&mut self, info: BlockInfo, interleaved: &[f32]) -> Result<(), String> {
         let output_rate = self.output_rate as f64;
-        let slot = &mut self.tracks[info.input.index()];
+        let index = info.input.index();
+        if index >= self.tracks.len() {
+            self.tracks.resize_with(index + 1, || None);
+        }
+        let slot = &mut self.tracks[index];
 
         let is_stale = slot
             .as_ref()
@@ -434,10 +442,10 @@ mod tests {
     #[test]
     fn flushes_a_quiet_source_before_writing_past_it() {
         let mut timeline = Timeline::new(RATE);
-        push_constant(&mut timeline, MixInput::System, 0.0, 0.2, RATE, 1, 0.5);
+        push_constant(&mut timeline, MixInput::Output(0), 0.0, 0.2, RATE, 1, 0.5);
         // A last 5 ms block leaves half a chunk waiting
         timeline
-            .push(info(MixInput::System, 0.2, RATE, 1), &[0.5; 80])
+            .push(info(MixInput::Output(0), 0.2, RATE, 1), &[0.5; 80])
             .unwrap();
         // Loopback goes quiet. The writer first stops inside the audio that
         // is still buffered (between the last produced sample and the next
@@ -450,7 +458,7 @@ mod tests {
         assert_eq!(out.len(), 16_000);
         assert!((mean(&out[3_100..3_250]) - 0.5).abs() < 0.02);
         // Sound resumes later without anything counted as late
-        push_constant(&mut timeline, MixInput::System, 1.2, 0.1, RATE, 1, 0.5);
+        push_constant(&mut timeline, MixInput::Output(0), 1.2, 0.1, RATE, 1, 0.5);
         timeline.finish(1.5).unwrap();
         assert_eq!(timeline.stats().late_samples, 0);
     }
@@ -488,7 +496,7 @@ mod tests {
         let mut timeline = Timeline::new(RATE);
         push_constant(&mut timeline, MixInput::Microphone, 0.0, 1.0, RATE, 1, 0.1);
         // System audio starts half a second in, as WASAPI loopback does
-        push_constant(&mut timeline, MixInput::System, 0.5, 0.5, 48_000, 2, 0.2);
+        push_constant(&mut timeline, MixInput::Output(0), 0.5, 0.5, 48_000, 2, 0.2);
         let out = timeline.finish(1.0).unwrap();
         assert!((mean(&out[1_000..7_500]) - 0.1).abs() < 0.005);
         assert!((mean(&out[8_500..15_000]) - 0.3).abs() < 0.005);
@@ -497,8 +505,8 @@ mod tests {
     #[test]
     fn fills_gaps_with_silence() {
         let mut timeline = Timeline::new(RATE);
-        push_constant(&mut timeline, MixInput::System, 0.0, 0.2, RATE, 1, 0.5);
-        push_constant(&mut timeline, MixInput::System, 0.6, 0.2, RATE, 1, 0.5);
+        push_constant(&mut timeline, MixInput::Output(0), 0.0, 0.2, RATE, 1, 0.5);
+        push_constant(&mut timeline, MixInput::Output(0), 0.6, 0.2, RATE, 1, 0.5);
         let out = timeline.finish(1.0).unwrap();
         assert_eq!(out.len(), 16_000);
         assert!(mean(&out[4_000..9_000]).abs() < 1e-4);
@@ -533,14 +541,67 @@ mod tests {
     #[test]
     fn ignores_blocks_from_a_replaced_stream() {
         let mut timeline = Timeline::new(RATE);
-        let mut new_stream = info(MixInput::System, 0.0, RATE, 1);
+        let mut new_stream = info(MixInput::Output(0), 0.0, RATE, 1);
         new_stream.generation = 1;
         timeline.push(new_stream, &[0.5; 160]).unwrap();
         timeline
-            .push(info(MixInput::System, 0.0, RATE, 1), &[0.9; 16_000])
+            .push(info(MixInput::Output(0), 0.0, RATE, 1), &[0.9; 16_000])
             .unwrap();
         let out = timeline.finish(1.0).unwrap();
         assert!(out.iter().all(|&s| s < 0.6));
+    }
+
+    #[test]
+    fn sums_the_microphone_and_several_outputs() {
+        let mut timeline = Timeline::new(RATE);
+        push_constant(&mut timeline, MixInput::Microphone, 0.0, 1.0, RATE, 1, 0.1);
+        push_constant(&mut timeline, MixInput::Output(0), 0.0, 1.0, 48_000, 2, 0.2);
+        // A second output (say the headphones a call app picked) plays only
+        // in the second half
+        push_constant(&mut timeline, MixInput::Output(3), 0.5, 0.5, 44_100, 2, 0.3);
+        let out = timeline.finish(1.0).unwrap();
+        assert_eq!(out.len(), 16_000);
+        assert!((mean(&out[1_000..7_500]) - 0.3).abs() < 0.005);
+        assert!((mean(&out[8_500..15_000]) - 0.6).abs() < 0.005);
+    }
+
+    #[test]
+    fn a_silent_or_missing_output_changes_nothing_else() {
+        let mut alone = Timeline::new(RATE);
+        push_constant(&mut alone, MixInput::Microphone, 0.0, 1.0, RATE, 1, 0.25);
+        let alone = alone.finish(1.0).unwrap();
+
+        let mut with_outputs = Timeline::new(RATE);
+        push_constant(&mut with_outputs, MixInput::Microphone, 0.0, 1.0, RATE, 1, 0.25);
+        // One output sends digital silence, another sends a little and then
+        // disappears for good
+        push_constant(&mut with_outputs, MixInput::Output(0), 0.0, 1.0, 48_000, 2, 0.0);
+        push_constant(&mut with_outputs, MixInput::Output(1), 0.0, 0.05, 48_000, 2, 0.0);
+        // Writing goes on with the clock while Output(1) sends nothing
+        let mut out = with_outputs.drain_until(0.9).unwrap();
+        assert_eq!(out.len(), 14_400);
+        out.extend(with_outputs.finish(1.0).unwrap());
+        assert_eq!(alone, out);
+    }
+
+    #[test]
+    fn a_reconnected_output_drops_only_its_own_old_blocks() {
+        let mut timeline = Timeline::new(RATE);
+        push_constant(&mut timeline, MixInput::Output(0), 0.0, 0.5, RATE, 1, 0.1);
+        push_constant(&mut timeline, MixInput::Output(1), 0.0, 0.5, RATE, 1, 0.2);
+        // Output(1) is reopened as generation 1; a late block from its old
+        // stream must not mix in, while Output(0) carries on untouched
+        let mut reopened = info(MixInput::Output(1), 0.5, RATE, 1);
+        reopened.generation = 1;
+        timeline.push(reopened, &[0.2; 8_000]).unwrap();
+        timeline
+            .push(info(MixInput::Output(1), 0.6, RATE, 1), &[0.9; 1_600])
+            .unwrap();
+        push_constant(&mut timeline, MixInput::Output(0), 0.5, 0.5, RATE, 1, 0.1);
+        let out = timeline.finish(1.0).unwrap();
+        assert!((mean(&out[1_000..7_000]) - 0.3).abs() < 0.005);
+        assert!((mean(&out[9_000..15_000]) - 0.3).abs() < 0.005);
+        assert!(out.iter().all(|&s| s < 0.35));
     }
 
     #[test]

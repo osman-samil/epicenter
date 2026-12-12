@@ -8,6 +8,7 @@ import { FsServiceLive } from '$lib/services/desktop/fs';
 import {
 	type CpalRecordingParams,
 	RecorderError,
+	type RecordingQuality,
 	type RecorderService,
 	type StoppedRecording,
 } from '$lib/services/recorder/types';
@@ -30,6 +31,7 @@ type AudioRecording = {
 	filePath?: string | null;
 	/** A problem during recording that left the file usable but incomplete */
 	warning?: string | null;
+	quality: RecordingQuality;
 };
 
 /**
@@ -277,6 +279,7 @@ export const CpalRecorderServiceLive: RecorderService = {
 			durationSeconds: audioRecording.durationSeconds,
 			filePath,
 			warning: audioRecording.warning ?? undefined,
+			quality: audioRecording.quality,
 		});
 	},
 

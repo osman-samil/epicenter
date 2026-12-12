@@ -5,6 +5,11 @@ import { rpc } from '$lib/query';
 import { defineMutation } from '$lib/query/client';
 import { WhisperingErr } from '$lib/result';
 import { services } from '$lib/services';
+import {
+	hasQualityNotes,
+	isDamagedRecording,
+	type RecordingQuality,
+} from '$lib/services/recorder/types';
 import { deviceConfig } from '$lib/state/device-config.svelte';
 import { recordings } from '$lib/state/recordings.svelte';
 import { settings } from '$lib/state/settings.svelte';
@@ -20,13 +25,15 @@ const ImportError = defineErrors({
 
 import { delivery } from './delivery';
 import { notify } from './notify';
-import { recorder } from './recorder';
+import { currentRecordingId, recorder } from './recorder';
 import { sound } from './sound';
 import { text } from './text';
 import {
 	describeSkippedTranscription,
+	type TranscriptionOutcome,
 	transcribeBlob,
 	transcription,
+	wavDataBytesOnDisk,
 } from './transcription';
 import { transformer } from './transformer';
 
@@ -56,6 +63,38 @@ let manualRecordingStartTime: number | null = null;
  */
 let isRecordingOperationBusy = false;
 
+/**
+ * A recording the native recorder gave up on (no more audio could be saved)
+ * while a start, stop or cancel was running; it is stopped once that
+ * finishes, if it is still the recording in progress.
+ */
+let pendingFailureStopId: string | null = null;
+
+/**
+ * Stops a recording the native recorder can no longer save audio for, so
+ * what was saved is kept. Only the named recording: a late notice about an
+ * earlier one never stops a newer recording.
+ */
+export function stopRecordingAfterFailure(recordingId: string) {
+	if (currentRecordingId() !== recordingId) return;
+	if (isRecordingOperationBusy) {
+		pendingFailureStopId = recordingId;
+		return;
+	}
+	void stopManualRecording(undefined);
+}
+
+/** Ends a recording operation, then runs a failure stop that waited for it
+ * if its recording is still in progress; otherwise just forgets it. */
+function releaseRecordingOperation() {
+	isRecordingOperationBusy = false;
+	const pending = pendingFailureStopId;
+	pendingFailureStopId = null;
+	if (pending && pending === currentRecordingId()) {
+		void stopManualRecording(undefined);
+	}
+}
+
 // Internal mutations for manual recording
 const startManualRecording = defineMutation({
 	mutationKey: ['commands', 'startManualRecording'] as const,
@@ -80,7 +119,7 @@ const startManualRecording = defineMutation({
 			await recorder.startRecording({ toastId });
 
 		// Release mutex after the actual start operation completes
-		isRecordingOperationBusy = false;
+		releaseRecordingOperation();
 
 		if (startRecordingError) {
 			notify.error({ id: toastId, ...startRecordingError });
@@ -176,14 +215,15 @@ const stopManualRecording = defineMutation({
 
 		// Release mutex after the actual stop operation completes
 		// This allows new recordings to start while pipeline runs
-		isRecordingOperationBusy = false;
+		releaseRecordingOperation();
 
 		if (stopRecordingError) {
 			notify.error({ id: toastId, ...stopRecordingError });
 			return Ok(undefined);
 		}
 
-		const { blob, recordingId, durationSeconds, warning, filePath } = data;
+		const { blob, recordingId, durationSeconds, warning, filePath, quality } =
+			data;
 
 		// Saving happens in the pipeline, which reports its result
 		notify.success({
@@ -219,6 +259,7 @@ const stopManualRecording = defineMutation({
 			durationSeconds:
 				durationSeconds ?? (duration !== undefined ? duration / 1000 : undefined),
 			sourcePath: filePath,
+			quality,
 			toastId,
 			completionTitle: '✨ Recording Complete!',
 			completionDescription: 'Recording saved and session closed successfully',
@@ -408,7 +449,7 @@ export const actions = {
 				await recorder.cancelRecording({ toastId });
 
 			// Release mutex after the actual cancel operation completes
-			isRecordingOperationBusy = false;
+			releaseRecordingOperation();
 
 			if (cancelRecordingError) {
 				notify.error({ id: toastId, ...cancelRecordingError });
@@ -685,11 +726,28 @@ export const actions = {
  * This flexibility allows different recording methods to control ID generation at the
  * appropriate point in their respective pipelines.
  */
+/** The skip outcome for a damaged recording; the file's own bytes tell
+ * whether any audio was saved before the failure. */
+async function skipDamagedRecording(
+	blob: Blob,
+	quality: RecordingQuality | undefined,
+): Promise<Ok<TranscriptionOutcome>> {
+	const message =
+		quality?.writeError ??
+		quality?.finalizeError ??
+		'The recording file is incomplete.';
+	// The recorder writes raw PCM, so any byte after the header is audio,
+	// whatever the header (maybe never updated) claims
+	const hasAudio = ((await wavDataBytesOnDisk(blob)) ?? blob.size) > 0;
+	return Ok({ kind: 'skipped', reason: 'damaged-recording', message, hasAudio });
+}
+
 async function processRecordingPipeline({
 	blob,
 	recordingId,
 	durationSeconds,
 	sourcePath,
+	quality,
 	toastId,
 	completionTitle,
 	completionDescription,
@@ -700,6 +758,8 @@ async function processRecordingPipeline({
 	durationSeconds?: number;
 	/** The file the recorder wrote the blob to, if any */
 	sourcePath?: string;
+	/** What went wrong while recording (native recorder only) */
+	quality?: RecordingQuality;
 	toastId: string;
 	completionTitle: string;
 	completionDescription: string;
@@ -714,6 +774,8 @@ async function processRecordingPipeline({
 		updatedAt: now,
 		transcript: '',
 		duration: durationSeconds,
+		// Kept only when something went wrong, so it can be checked later
+		quality: hasQualityNotes(quality) ? quality : undefined,
 		transcriptionStatus: 'UNPROCESSED',
 	} as const;
 
@@ -730,10 +792,14 @@ async function processRecordingPipeline({
 	const saveAudioPromise = services.blobs.audio.save(recording.id, blob, {
 		sourcePath,
 	});
-	const transcribePromise = transcribeBlob(blob, {
-		durationSeconds,
-		sourcePath,
-	});
+	// A recording that stopped early or wasn't closed properly is kept but
+	// not sent on its own: the user decides whether what was saved is worth it
+	const transcribePromise = isDamagedRecording(quality)
+		? skipDamagedRecording(blob, quality)
+		: transcribeBlob(blob, {
+				durationSeconds,
+				sourcePath,
+			});
 
 	// Await transcription first (latency-critical path)
 	const { data: outcome, error: transcribeError } = await transcribePromise;

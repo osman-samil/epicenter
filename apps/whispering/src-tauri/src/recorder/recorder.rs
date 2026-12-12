@@ -1,4 +1,4 @@
-use crate::recorder::engine::{Engine, WarningSink};
+use crate::recorder::engine::{Engine, RecordingQuality, WarningSink};
 use crate::recorder::system_audio;
 use crate::recorder::wav_writer::WavWriter;
 use cpal::traits::{DeviceTrait, HostTrait};
@@ -22,9 +22,11 @@ pub struct AudioRecording {
     pub channels: u16,
     pub duration_seconds: f32,
     pub file_path: Option<String>, // Path to the WAV file
-    /// Something went wrong while recording but the file is usable, e.g. a
+    /// Something went wrong while recording but the file is kept, e.g. a
     /// failed disk write that left the recording shorter
     pub warning: Option<String>,
+    /// Source outages, lost audio and file errors, to keep with the recording
+    pub quality: RecordingQuality,
 }
 
 /// One recording session at a time. The engine is single-use: stop, cancel
@@ -132,13 +134,19 @@ impl RecorderState {
             finished.duration_seconds, file_path
         );
 
+        let warning = finished
+            .quality
+            .write_error
+            .clone()
+            .or_else(|| finished.quality.finalize_error.clone());
         Ok(AudioRecording {
             audio_data: Vec::new(),
             sample_rate: finished.sample_rate,
             channels: 1,
             duration_seconds: finished.duration_seconds,
             file_path,
-            warning: finished.write_error,
+            warning,
+            quality: finished.quality,
         })
     }
 

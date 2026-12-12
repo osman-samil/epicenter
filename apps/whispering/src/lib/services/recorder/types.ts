@@ -117,6 +117,51 @@ export type StartRecordingParams =
 	| FfmpegRecordingParams;
 
 /**
+ * What went wrong while the native recorder captured a recording; mirrors
+ * `RecordingQuality` in src-tauri/src/recorder/engine.rs. Times are seconds
+ * from the start of the recording.
+ */
+export type RecordingQuality = {
+	/** Stretches in which a source captured nothing because it had failed */
+	outages: {
+		source: 'microphone' | 'output';
+		device: string;
+		fromSecs: number;
+		toSecs: number;
+	}[];
+	/** Output devices that went away (what played on them may have moved on) */
+	devicesLeft: { device: string; atSecs: number }[];
+	/** Audio lost because the recorder fell behind the devices */
+	droppedMs: number;
+	/** Audio that arrived after its place in the file was written */
+	lateMs: number;
+	/** Audio dropped because a device delivered more than the elapsed time */
+	overlapMs: number;
+	/** The first failed write; nothing after it was saved */
+	writeError: string | null;
+	/** The file could not be closed properly; it may still be readable */
+	finalizeError: string | null;
+};
+
+/** Whether the file may be missing audio or be damaged. */
+export function isDamagedRecording(quality: RecordingQuality | undefined) {
+	return !!quality && (!!quality.writeError || !!quality.finalizeError);
+}
+
+/** Whether anything worth keeping with the recording happened. */
+export function hasQualityNotes(quality: RecordingQuality | undefined) {
+	return (
+		!!quality &&
+		(quality.outages.length > 0 ||
+			quality.devicesLeft.length > 0 ||
+			quality.droppedMs > 0 ||
+			quality.lateMs > 0 ||
+			quality.overlapMs > 0 ||
+			isDamagedRecording(quality))
+	);
+}
+
+/**
  * What a stopped recording returns. Only the audio is always there; the
  * native (CPAL) recorder also reports what it measured and wrote.
  */
@@ -128,6 +173,8 @@ export type StoppedRecording = {
 	filePath?: string;
 	/** A problem during recording that left the audio usable but incomplete */
 	warning?: string;
+	/** What went wrong while recording (native recorder only) */
+	quality?: RecordingQuality;
 };
 
 /**
