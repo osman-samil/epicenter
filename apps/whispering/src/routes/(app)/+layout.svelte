@@ -8,6 +8,7 @@
 	import { migrateDeviceNames } from '$lib/migration/migrate-device-names';
 	import { migrateOldSettings } from '$lib/migration/migrate-settings';
 	import { rpc } from '$lib/query';
+	import { restoreManualRecording } from '$lib/query/actions';
 	import { services } from '$lib/services';
 	import AppLayout from './_components/AppLayout.svelte';
 	import BottomNav from './_components/BottomNav.svelte';
@@ -35,8 +36,9 @@
 	});
 
 	// Recorder warnings for the whole app life, not AppLayout's (which is
-	// rebuilt when the window crosses the narrow breakpoint)
-	$effect(() => registerRecorderWarnings());
+	// rebuilt when the window crosses the narrow breakpoint). Once they are
+	// heard, a recording a reload lost track of is picked up again.
+	$effect(() => registerRecorderWarnings(restoreManualRecording));
 
 	// The clipboard transformation window has no recording state, so this
 	// window plays its completion sound (silent during system audio capture)

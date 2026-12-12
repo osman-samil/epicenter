@@ -15,8 +15,9 @@ const AUTOSTART_FLAG: &str = "--flag-launched-as-startup";
 
 pub mod recorder;
 use recorder::commands::{
-    cancel_recording, close_recording_session, enumerate_recording_devices,
-    get_current_recording_id, init_recording_session, start_recording, stop_recording, AppData,
+    cancel_recording, discard_unstarted_session, enumerate_recording_devices,
+    get_current_recording, get_current_recording_id, init_recording_session, start_recording,
+    stop_recording, AppData,
 };
 
 pub mod transcription;
@@ -174,9 +175,10 @@ pub async fn run() {
         simulate_enter_keystroke,
         // Audio recorder commands
         get_current_recording_id,
+        get_current_recording,
         enumerate_recording_devices,
         init_recording_session,
-        close_recording_session,
+        discard_unstarted_session,
         start_recording,
         stop_recording,
         cancel_recording,

@@ -114,9 +114,11 @@ export const NavigatorRecorderServiceLive: RecorderService = {
 		return Ok(deviceOutcome);
 	},
 
-	stopRecording: async ({
-		sendStatus,
-	}): Promise<Result<StoppedRecording, RecorderError>> => {
+	// One recording at a time lives in this window, so the ID is not needed
+	stopRecording: async (
+		_params,
+		{ sendStatus },
+	): Promise<Result<StoppedRecording, RecorderError>> => {
 		if (!activeRecording) {
 			return RecorderError.NotRecording({
 				message:
@@ -156,12 +158,15 @@ export const NavigatorRecorderServiceLive: RecorderService = {
 			title: '✅ Recording Saved',
 			description: 'Your recording is ready for transcription!',
 		});
-		return Ok({ blob });
+		// This call's own blob (narrowed to Blob here), whatever starts after
+		const recordedBlob = blob;
+		return Ok({ loadBlob: async () => Ok(recordedBlob) });
 	},
 
-	cancelRecording: async ({
-		sendStatus,
-	}): Promise<Result<CancelRecordingResult, RecorderError>> => {
+	cancelRecording: async (
+		_params,
+		{ sendStatus },
+	): Promise<Result<CancelRecordingResult, RecorderError>> => {
 		if (!activeRecording) {
 			return Ok({ status: 'no-recording' });
 		}

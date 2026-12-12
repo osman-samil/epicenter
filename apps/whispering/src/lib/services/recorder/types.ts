@@ -162,11 +162,27 @@ export function hasQualityNotes(quality: RecordingQuality | undefined) {
 }
 
 /**
+ * How a recording started: the device it uses and, for a native recording
+ * whose start reply was lost, whether a failure (e.g. a full disk) had
+ * already stopped its capture by the time it was found recording. Such a
+ * recording is only waiting to be stopped; its fatal warning may never have
+ * reached the window.
+ */
+export type StartedRecording = DeviceAcquisitionOutcome & {
+	captureStopped?: boolean;
+};
+
+/**
  * What a stopped recording returns. Only the audio is always there; the
  * native (CPAL) recorder also reports what it measured and wrote.
  */
 export type StoppedRecording = {
-	blob: Blob;
+	/**
+	 * Reads the recorded audio. The recorder is already free when this is
+	 * called: a native recording is read from its file only now, so a long
+	 * one doesn't hold up the next recording. On failure the file stays.
+	 */
+	loadBlob: () => Promise<Result<Blob, RecorderError>>;
 	/** Length of the recorded audio in seconds, as written */
 	durationSeconds?: number;
 	/** Where the recorder wrote the audio, if it wrote a file */
@@ -200,20 +216,28 @@ export type RecorderService = {
 		callbacks: {
 			sendStatus: UpdateStatusMessageFn;
 		},
-	): Promise<Result<DeviceAcquisitionOutcome, RecorderError>>;
+	): Promise<Result<StartedRecording, RecorderError>>;
 
 	/**
-	 * Stop the current recording and return the audio with what is known
-	 * about it
+	 * Stop the current recording and return what is known about it, with a
+	 * way to read its audio. `recordingId` names the recording meant: the
+	 * native recorder refuses to stop another one.
 	 */
-	stopRecording(callbacks: {
-		sendStatus: UpdateStatusMessageFn;
-	}): Promise<Result<StoppedRecording, RecorderError>>;
+	stopRecording(
+		params: { recordingId: string },
+		callbacks: {
+			sendStatus: UpdateStatusMessageFn;
+		},
+	): Promise<Result<StoppedRecording, RecorderError>>;
 
 	/**
-	 * Cancel the current recording without saving
+	 * Cancel the current recording without saving. `recordingId` names the
+	 * recording meant: the native recorder refuses to cancel another one.
 	 */
-	cancelRecording(callbacks: {
-		sendStatus: UpdateStatusMessageFn;
-	}): Promise<Result<CancelRecordingResult, RecorderError>>;
+	cancelRecording(
+		params: { recordingId: string },
+		callbacks: {
+			sendStatus: UpdateStatusMessageFn;
+		},
+	): Promise<Result<CancelRecordingResult, RecorderError>>;
 };

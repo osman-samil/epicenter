@@ -5,6 +5,7 @@ import { rpc } from '$lib/query';
 import { defineMutation } from '$lib/query/client';
 import { WhisperingErr } from '$lib/result';
 import { services } from '$lib/services';
+import { currentNativeRecording } from '$lib/services/desktop/recorder/cpal';
 import {
 	hasQualityNotes,
 	isDamagedRecording,
@@ -25,7 +26,7 @@ const ImportError = defineErrors({
 
 import { delivery } from './delivery';
 import { notify } from './notify';
-import { currentRecordingId, recorder } from './recorder';
+import { currentRecordingId, recorder, restoreRecording } from './recorder';
 import { sound } from './sound';
 import { text } from './text';
 import {
@@ -50,153 +51,592 @@ import { transformer } from './transformer';
 let manualRecordingStartTime: number | null = null;
 
 /**
- * Mutex flag to prevent concurrent recording operations.
- *
- * This flag guards against a race condition where rapid toggle calls (e.g., push-to-talk)
- * can both see 'IDLE' state before the recorder has fully started. Without this guard:
- * 1. Call 1 checks recorder state → IDLE (during setup, is_recording not yet true)
- * 2. Call 2 checks recorder state → IDLE (Call 1's recording hasn't fully started)
- * 3. Both calls try to start recording, causing state desync
- *
- * The flag is set synchronously at the start of any recording operation and cleared
- * when the core operation completes (after the recorder service call returns).
+ * The manual recording operation running, if any. A request arriving
+ * meanwhile is kept in `followUp` and run as soon as the operation ends,
+ * instead of being dropped: a quick second press of the toggle while a
+ * recording starts, or starting the next part while the previous one is
+ * being stopped. Taken synchronously by the `run*` functions, which the
+ * requests and follow-ups call directly (a mutation runs its function only
+ * a few microtasks after being called).
  */
-let isRecordingOperationBusy = false;
+let operation: 'start' | 'stop' | 'cancel' | null = null;
+
+/**
+ * What to do once the running operation ends; only the latest request
+ * counts. After a start, 'stop' or 'cancel' ends the recording it started;
+ * after a stop or cancel, 'start' begins a new one.
+ */
+let followUp: 'start' | 'stop' | 'cancel' | null = null;
 
 /**
  * A recording the native recorder gave up on (no more audio could be saved)
- * while a start, stop or cancel was running; it is stopped once that
- * finishes, if it is still the recording in progress.
+ * while an operation was running; it is stopped once that ends, if it is
+ * still the recording in progress.
  */
 let pendingFailureStopId: string | null = null;
 
-/**
- * Stops a recording the native recorder can no longer save audio for, so
- * what was saved is kept. Only the named recording: a late notice about an
- * earlier one never stops a newer recording.
- */
-export function stopRecordingAfterFailure(recordingId: string) {
-	if (currentRecordingId() !== recordingId) return;
-	if (isRecordingOperationBusy) {
-		pendingFailureStopId = recordingId;
-		return;
-	}
-	void stopManualRecording(undefined);
-}
+/** The last recording whose failure was shown: the same failure can be seen
+ * more than once (its event, a check after a reload, a reconciled start),
+ * and only one recording is ever in progress. */
+let lastFailureShownId: string | null = null;
 
-/** Ends a recording operation, then runs a failure stop that waited for it
- * if its recording is still in progress; otherwise just forgets it. Returns
- * whether that stop was started. */
-function releaseRecordingOperation(): boolean {
-	isRecordingOperationBusy = false;
-	const pending = pendingFailureStopId;
-	pendingFailureStopId = null;
-	if (!pending || pending !== currentRecordingId()) return false;
-	void stopManualRecording(undefined);
+const RECORDING_FAILURE_MESSAGE =
+	'The recording stopped saving audio (e.g. the disk is full). What was saved is kept.';
+
+/**
+ * A recording the native recorder gave up on (no more audio can be saved):
+ * says so once, in a notification that stays until dismissed, and stops it
+ * so what was saved is kept. Only the recording in progress: returns false
+ * for a late notice about an earlier one, which never stops a newer one.
+ */
+export function handleRecordingFailure(
+	recordingId: string,
+	message: string = RECORDING_FAILURE_MESSAGE,
+): boolean {
+	if (currentRecordingId() !== recordingId) return false;
+	if (lastFailureShownId !== recordingId) {
+		lastFailureShownId = recordingId;
+		// The recording ended without the user
+		notify.error({
+			title: '❌ Recording stopped',
+			description: message,
+			persist: true,
+			requireInteraction: true,
+		});
+	}
+	stopRecordingAfterFailure(recordingId);
 	return true;
 }
 
-// Internal mutations for manual recording
-const startManualRecording = defineMutation({
-	mutationKey: ['commands', 'startManualRecording'] as const,
-	mutationFn: async () => {
-		// Prevent concurrent recording operations
-		if (isRecordingOperationBusy) {
-			console.info('Recording operation already in progress, ignoring start');
-			return Ok(undefined);
+/** Stops the recording in progress after a failure, once the running
+ * operation (if any) ends. */
+function stopRecordingAfterFailure(recordingId: string) {
+	if (currentRecordingId() !== recordingId) return;
+	if (operation) {
+		pendingFailureStopId = recordingId;
+		return;
+	}
+	inBackground(runStop());
+}
+
+/**
+ * Ends the running operation and starts what waited for it: after a start,
+ * a failure stop of its recording, else a requested cancel or stop; after a
+ * stop or cancel, a requested start. Returns whether the recording a start
+ * produced is already being ended, so that start isn't announced.
+ */
+function releaseRecordingOperation(): boolean {
+	const ended = operation;
+	const next = followUp;
+	const failed = pendingFailureStopId;
+	operation = null;
+	followUp = null;
+	pendingFailureStopId = null;
+	const recordingId = currentRecordingId();
+	if (failed && failed === recordingId) {
+		inBackground(runStop());
+		return true;
+	}
+	if (ended === 'start') {
+		// A start that failed left nothing to end
+		if (!recordingId) return false;
+		if (next === 'cancel') {
+			inBackground(runCancel());
+			return true;
 		}
-		isRecordingOperationBusy = true;
+		if (next === 'stop') {
+			inBackground(runStop());
+			return true;
+		}
+		return false;
+	}
+	if (next === 'start') inBackground(runStart());
+	return false;
+}
 
-		settings.set('recording.mode', 'manual');
+/** Runs an operation nobody awaits (a follow-up), logging what it throws */
+function inBackground(operation: Promise<unknown>) {
+	operation.catch((error) =>
+		console.error('Recording operation failed:', error),
+	);
+}
 
-		const toastId = nanoid();
-		notify.loading({
-			id: toastId,
-			title: '🎙️ Preparing to record...',
-			description: 'Setting up your recording environment...',
+/**
+ * Runs an operation holding the mutex. The body releases it as soon as the
+ * recorder is done (see releaseRecordingOperation); if the body throws first,
+ * it is released anyway, so it can't block every later request.
+ */
+async function holdingOperation<T>(
+	kind: 'start' | 'stop' | 'cancel',
+	body: (release: () => boolean) => Promise<T>,
+): Promise<T | undefined> {
+	if (operation) return undefined;
+	operation = kind;
+	let released = false;
+	const release = () => {
+		released = true;
+		return releaseRecordingOperation();
+	};
+	try {
+		return await body(release);
+	} finally {
+		if (!released) releaseRecordingOperation();
+	}
+}
+
+/**
+ * Waits until a recording kept through a window reload is known, so a
+ * request decides on the real state. False (after saying why) when the
+ * native recorder couldn't be asked, or the request was taken up by
+ * stopping a picked-up recording that can no longer save audio.
+ */
+async function recorderKnown(): Promise<boolean> {
+	const { data: picked, error } = await restoreRecording();
+	if (error) {
+		notify.error({
+			title: '❌ Recorder unavailable',
+			description: "Couldn't check whether a recording is already in progress.",
+			action: { type: 'more-details', error },
 		});
+		return false;
+	}
+	// A picked-up recording whose capture a failure stopped (also when the
+	// startup check couldn't run) is stopped now, and the request that found
+	// it ends here: a toggle meant to stop it mustn't queue a new start
+	if (picked?.captureStopped && handleRecordingFailure(picked.recordingId)) {
+		return false;
+	}
+	return true;
+}
 
-		const { data: deviceAcquisitionOutcome, error: startRecordingError } =
-			await recorder.startRecording({ toastId });
+/** A start request: keeps a recording being started; during a stop or
+ * cancel, starts a new one once it ends. */
+async function requestStart() {
+	if (!(await recorderKnown())) return;
+	switch (operation) {
+		case null:
+			await runStart();
+			return;
+		case 'start':
+			followUp = null;
+			return;
+		default:
+			followUp = 'start';
+	}
+}
 
-		if (startRecordingError) {
-			// Release mutex after the actual start operation completes
-			releaseRecordingOperation();
-			notify.error({ id: toastId, ...startRecordingError });
-			return Ok(undefined);
+/** A stop request: during a start, stops what it starts; during a stop or
+ * cancel, drops a start waiting for it. */
+async function requestStop() {
+	if (!(await recorderKnown())) return;
+	switch (operation) {
+		case null:
+			await runStop();
+			return;
+		case 'start':
+			followUp = 'stop';
+			return;
+		default:
+			followUp = null;
+	}
+}
+
+/** A cancel request: during a start, cancels what it starts; during a stop
+ * or cancel, drops a start waiting for it. */
+async function requestCancel() {
+	if (!(await recorderKnown())) return;
+	switch (operation) {
+		case null:
+			await runCancel();
+			return;
+		case 'start':
+			followUp = 'cancel';
+			return;
+		default:
+			followUp = null;
+	}
+}
+
+/** A toggle: each press flips what the recording will end up doing, also
+ * while an operation is running. */
+async function requestToggle() {
+	if (!(await recorderKnown())) return;
+	switch (operation) {
+		case null:
+			if (currentRecordingId()) await runStop();
+			else await runStart();
+			return;
+		case 'start':
+			followUp = followUp ? null : 'stop';
+			return;
+		default:
+			followUp = followUp === 'start' ? null : 'start';
+	}
+}
+
+/**
+ * Starts a manual recording. Returns its ID once it is announced; undefined
+ * when it didn't start, or is already being ended (a failure, or a stop or
+ * cancel requested while it started).
+ */
+function runStart(): Promise<string | undefined> {
+	return holdingOperation('start', startHolding);
+}
+
+async function startHolding(
+	release: () => boolean,
+): Promise<string | undefined> {
+	settings.set('recording.mode', 'manual');
+
+	const toastId = nanoid();
+	const preparing = notify.loading({
+		id: toastId,
+		title: '🎙️ Preparing to record...',
+		description: 'Setting up your recording environment...',
+	});
+
+	const { data: deviceAcquisitionOutcome, error: startRecordingError } =
+		await recorder.startRecording({ toastId });
+
+	if (startRecordingError) {
+		// Release mutex after the actual start operation completes
+		release();
+		notify.error({ id: toastId, ...startRecordingError });
+		return undefined;
+	}
+
+	const recordingId = currentRecordingId();
+	// Track start time for duration calculation, before the mutex is
+	// released, so a stop that waited for this start measures from here
+	manualRecordingStartTime = Date.now();
+	// Found recording only after its start reply was lost, with capture a
+	// failure had already stopped: its fatal warning may never have arrived
+	if (deviceAcquisitionOutcome.captureStopped && recordingId) {
+		handleRecordingFailure(recordingId);
+	}
+	// Release mutex after the actual start operation completes. If this
+	// recording is already being ended (a failure, or a stop or cancel asked
+	// for while it started), nothing is announced or kept (not even a
+	// fallback device as the selection).
+	if (release()) {
+		// Closed once it was shown (showing it is asynchronous)
+		await preparing;
+		notify.dismiss(toastId);
+		console.info('Recording started, but is already being ended');
+		return undefined;
+	}
+
+	switch (deviceAcquisitionOutcome.outcome) {
+		case 'success': {
+			notify.success({
+				id: toastId,
+				title: '🎙️ Whispering is recording...',
+				description: 'Speak now and stop recording when done',
+			});
+			break;
 		}
-
-		// Track start time for duration calculation, before the mutex is
-		// released, so a stop that waited for this start measures from here
-		manualRecordingStartTime = Date.now();
-		// Release mutex after the actual start operation completes. If the
-		// recorder gave up on this recording meanwhile, it is being stopped now
-		// and the warning listener has said so: nothing to announce or keep
-		// (not even a fallback device as the selection).
-		if (releaseRecordingOperation()) {
-			notify.dismiss(toastId);
-			console.info('Recording started, but is already being stopped');
-			return Ok(undefined);
-		}
-
-		switch (deviceAcquisitionOutcome.outcome) {
-			case 'success': {
-				notify.success({
-					id: toastId,
-					title: '🎙️ Whispering is recording...',
-					description: 'Speak now and stop recording when done',
-				});
-				break;
-			}
-			case 'fallback': {
-				// The method the recording actually started with
-				const { method } = deviceAcquisitionOutcome;
-				switch (deviceAcquisitionOutcome.reason) {
-					case 'no-device-selected': {
-						// Nothing to keep, so the device found becomes the selection,
-						// unless one was chosen meanwhile
-						const deviceKey = `recording.${method}.deviceId` as const;
-						if (!deviceConfig.get(deviceKey)) {
-							deviceConfig.set(deviceKey, deviceAcquisitionOutcome.deviceId);
-						}
-						notify.info({
-							id: toastId,
-							title: '🎙️ Switched to available microphone',
-							description:
-								'No microphone was selected, so we automatically connected to an available one. You can update your selection in settings.',
-							action: {
-								type: 'link',
-								label: 'Open Settings',
-								href: '/settings/recording',
-							},
-						});
-						break;
+		case 'fallback': {
+			// The method the recording actually started with
+			const { method } = deviceAcquisitionOutcome;
+			switch (deviceAcquisitionOutcome.reason) {
+				case 'no-device-selected': {
+					// Nothing to keep, so the device found becomes the selection,
+					// unless one was chosen meanwhile
+					const deviceKey = `recording.${method}.deviceId` as const;
+					if (!deviceConfig.get(deviceKey)) {
+						deviceConfig.set(deviceKey, deviceAcquisitionOutcome.deviceId);
 					}
-					case 'preferred-device-unavailable': {
-						// The selection is kept, so the preferred device is used
-						// again once it's back. Only CPAL IDs are readable names
-						// (browser device IDs are opaque).
-						const usedDevice =
-							method === 'cpal'
-								? `"${deviceAcquisitionOutcome.deviceId}"`
-								: 'an available one';
-						notify.info({
-							id: toastId,
-							title: '🎙️ Switched to different microphone',
-							description: `Your selected device wasn't found, so this recording uses ${usedDevice}. Your selection is kept for next time.`,
-							action: {
-								type: 'link',
-								label: 'Open Settings',
-								href: '/settings/recording',
-							},
-						});
-						break;
-					}
+					notify.info({
+						id: toastId,
+						title: '🎙️ Switched to available microphone',
+						description:
+							'No microphone was selected, so we automatically connected to an available one. You can update your selection in settings.',
+						action: {
+							type: 'link',
+							label: 'Open Settings',
+							href: '/settings/recording',
+						},
+					});
+					break;
+				}
+				case 'preferred-device-unavailable': {
+					// The selection is kept, so the preferred device is used
+					// again once it's back. Only CPAL IDs are readable names
+					// (browser device IDs are opaque).
+					const usedDevice =
+						method === 'cpal'
+							? `"${deviceAcquisitionOutcome.deviceId}"`
+							: 'an available one';
+					notify.info({
+						id: toastId,
+						title: '🎙️ Switched to different microphone',
+						description: `Your selected device wasn't found, so this recording uses ${usedDevice}. Your selection is kept for next time.`,
+						action: {
+							type: 'link',
+							label: 'Open Settings',
+							href: '/settings/recording',
+						},
+					});
+					break;
 				}
 			}
 		}
-		console.info('Recording started');
-		sound.playSoundIfEnabled('manual-start');
+	}
+	console.info('Recording started');
+	sound.playSoundIfEnabled('manual-start');
+	return recordingId;
+}
+
+/**
+ * Stops the manual recording, then reads and processes it. The recorder is
+ * free as soon as the recording is closed: a start waiting for this stop
+ * begins then, while this recording is read from disk and transcribed.
+ */
+async function runStop(): Promise<void> {
+	await holdingOperation('stop', stopHolding);
+}
+
+async function stopHolding(release: () => boolean): Promise<void> {
+	const toastId = nanoid();
+	notify.loading({
+		id: toastId,
+		title: '⏸️ Stopping recording...',
+		description: 'Finalizing your audio capture...',
+	});
+
+	// Wall-clock end, taken before the recording is read from disk
+	const stoppedAt = Date.now();
+	// This recording's start, taken and cleared before the mutex is released,
+	// so a start waiting for this stop can't be measured from it
+	const startedAt = manualRecordingStartTime;
+	manualRecordingStartTime = null;
+	const { data, error: stopRecordingError } = await recorder.stopRecording({
+		toastId,
+	});
+
+	if (stopRecordingError) {
+		release();
+		notify.error({ id: toastId, ...stopRecordingError });
+		return;
+	}
+
+	const {
+		loadBlob,
+		recordingId,
+		method,
+		durationSeconds,
+		warning,
+		filePath,
+		quality,
+	} = data;
+
+	// Announced before the mutex is released, so a start waiting for this
+	// stop is heard after it. Saving happens in the pipeline, which reports
+	// its result.
+	notify.success({
+		id: toastId,
+		title: '🎙️ Recording stopped',
+		description: 'Audio capture has ended.',
+	});
+	// Not already shown as an event during the recording
+	if (warning) {
+		notify.warning({ title: '⚠️ Recording warning', description: warning });
+	}
+	console.info('Recording stopped');
+	sound.playSoundIfEnabled('manual-stop');
+
+	// The recorder is free: a start waiting for this stop begins now
+	release();
+
+	// A native recording is read from disk only now (the others return their
+	// audio at once), with its own toast, closed when done
+	const readToastId = nanoid();
+	const reading =
+		method === 'cpal'
+			? notify.loading({
+					id: readToastId,
+					title: '📁 Reading recording...',
+					description: 'Loading your recording from disk...',
+				})
+			: undefined;
+	const { data: blob, error: loadBlobError } = await loadBlob();
+	// Shown before it is replaced or closed, however fast the reading was
+	await reading;
+	if (loadBlobError) {
+		// The file stays where the recorder wrote it
+		notify.error({
+			id: reading ? readToastId : toastId,
+			title: '❌ Recording could not be read',
+			description: filePath
+				? `It is saved at ${filePath}, but couldn't be loaded for transcription.`
+				: "It couldn't be loaded for transcription.",
+			action: { type: 'more-details', error: loadBlobError },
+			persist: true,
+		});
+		return;
+	}
+	if (reading) notify.dismiss(readToastId);
+
+	// Log manual recording completion
+	const duration = startedAt !== null ? stoppedAt - startedAt : undefined;
+	rpc.analytics.logEvent({
+		type: 'manual_recording_completed',
+		blob_size: blob.size,
+		duration,
+	});
+
+	// Pipeline runs after mutex is released - new recordings can start
+	// while transcription/transformation are in progress
+	await processRecordingPipeline({
+		blob,
+		recordingId,
+		// What the recorder wrote; otherwise the wall-clock length
+		durationSeconds:
+			durationSeconds ?? (duration !== undefined ? duration / 1000 : undefined),
+		sourcePath: filePath,
+		quality,
+		toastId,
+		completionTitle: '✨ Recording Complete!',
+		completionDescription: 'Recording saved and session closed successfully',
+	});
+}
+
+/** Cancels the manual recording: its audio is discarded. */
+async function runCancel(): Promise<void> {
+	await holdingOperation('cancel', cancelHolding);
+}
+
+async function cancelHolding(release: () => boolean): Promise<void> {
+	const toastId = nanoid();
+	notify.loading({
+		id: toastId,
+		title: '⏸️ Canceling recording...',
+		description: 'Cleaning up recording session...',
+	});
+	// Cleared before the mutex is released (see runStop)
+	manualRecordingStartTime = null;
+	const { data: cancelRecordingResult, error: cancelRecordingError } =
+		await recorder.cancelRecording({ toastId });
+
+	if (cancelRecordingError) {
+		release();
+		notify.error({ id: toastId, ...cancelRecordingError });
+		return;
+	}
+	// Announced before the mutex is released (see runStop)
+	switch (cancelRecordingResult.status) {
+		case 'no-recording': {
+			notify.info({
+				id: toastId,
+				title: 'No active recording',
+				description: 'There is no recording in progress to cancel.',
+			});
+			break;
+		}
+		case 'cancelled': {
+			notify.success({
+				id: toastId,
+				title: '✅ All Done!',
+				description: 'Recording cancelled successfully',
+			});
+			sound.playSoundIfEnabled('manual-cancel');
+			console.info('Recording cancelled');
+			break;
+		}
+	}
+	release();
+}
+
+/** Whether the push-to-talk key is held down, whatever its press did: a key
+ * repeat is never a new press. */
+let pushToTalkHeld = false;
+
+/** The push-to-talk press that started a recording, until its release:
+ * that release stops only this recording. A press that was refused (a
+ * recording or operation was already running) has none. */
+let pushToTalkPress: { recordingId?: string; released: boolean } | null =
+	null;
+
+async function pushToTalkPressed() {
+	if (pushToTalkHeld) return;
+	pushToTalkHeld = true;
+	if (!(await recorderKnown())) return;
+	// Released while waiting
+	if (!pushToTalkHeld || pushToTalkPress) return;
+	if (operation || currentRecordingId()) {
+		console.info('Push to talk ignored: a recording is already in progress');
+		return;
+	}
+	const press: { recordingId?: string; released: boolean } = {
+		released: false,
+	};
+	pushToTalkPress = press;
+	const recordingId = await runStart();
+	if (!recordingId) {
+		if (pushToTalkPress === press) pushToTalkPress = null;
+		return;
+	}
+	press.recordingId = recordingId;
+	// Released after its start ended but before its ID was known
+	if (press.released) stopIfInProgress(recordingId);
+}
+
+function pushToTalkReleased() {
+	pushToTalkHeld = false;
+	const press = pushToTalkPress;
+	if (!press) return;
+	pushToTalkPress = null;
+	press.released = true;
+	if (press.recordingId) {
+		stopIfInProgress(press.recordingId);
+		return;
+	}
+	// Its start is still running: stop what it starts. (If the start just
+	// ended, the press stops its recording once it has the ID.)
+	if (operation === 'start') followUp = 'stop';
+}
+
+/** Stops this recording if it is still the one in progress and nothing is
+ * ending it already. */
+function stopIfInProgress(recordingId: string) {
+	if (currentRecordingId() !== recordingId || operation) return;
+	inBackground(runStop());
+}
+
+/** Whether the startup check below has run (it may be asked for again) */
+let restoreChecked = false;
+
+/**
+ * At startup, once recorder warnings are heard: picks up a recording this
+ * window lost track of (a reload), and stops one whose capture a failure
+ * already stopped, keeping what was saved. The native recorder is asked
+ * again here, since a failure before warnings were heard only shows there.
+ */
+export async function restoreManualRecording(): Promise<void> {
+	if (restoreChecked) return;
+	restoreChecked = true;
+	const { data: picked, error } = await restoreRecording();
+	if (error) {
+		// The next request asks again; so may a later check
+		restoreChecked = false;
+		return;
+	}
+	const recordingId = currentRecordingId();
+	if (!recordingId) return;
+	const { data: now } = await currentNativeRecording();
+	// Either answer is enough: a failed second question doesn't undo the first
+	const captureStopped =
+		(picked?.recordingId === recordingId && picked.captureStopped) ||
+		(now?.recordingId === recordingId && now.captureStopped);
+	if (captureStopped) handleRecordingFailure(recordingId);
+}
+
+// Mutations for manual recording: each request is decided against the
+// running operation (see `operation`)
+const startManualRecording = defineMutation({
+	mutationKey: ['commands', 'startManualRecording'] as const,
+	mutationFn: async () => {
+		await requestStart();
 		return Ok(undefined);
 	},
 });
@@ -204,78 +644,7 @@ const startManualRecording = defineMutation({
 const stopManualRecording = defineMutation({
 	mutationKey: ['commands', 'stopManualRecording'] as const,
 	mutationFn: async () => {
-		// Prevent concurrent recording operations
-		if (isRecordingOperationBusy) {
-			console.info('Recording operation already in progress, ignoring stop');
-			return Ok(undefined);
-		}
-		isRecordingOperationBusy = true;
-
-		const toastId = nanoid();
-		notify.loading({
-			id: toastId,
-			title: '⏸️ Stopping recording...',
-			description: 'Finalizing your audio capture...',
-		});
-
-		// Wall-clock end, taken before the recording is read from disk
-		const stoppedAt = Date.now();
-		const { data, error: stopRecordingError } = await recorder.stopRecording({
-			toastId,
-		});
-
-		// Release mutex after the actual stop operation completes
-		// This allows new recordings to start while pipeline runs
-		releaseRecordingOperation();
-
-		if (stopRecordingError) {
-			notify.error({ id: toastId, ...stopRecordingError });
-			return Ok(undefined);
-		}
-
-		const { blob, recordingId, durationSeconds, warning, filePath, quality } =
-			data;
-
-		// Saving happens in the pipeline, which reports its result
-		notify.success({
-			id: toastId,
-			title: '🎙️ Recording stopped',
-			description: 'Audio capture has ended.',
-		});
-		// Not already shown as an event during the recording
-		if (warning) {
-			notify.warning({ title: '⚠️ Recording warning', description: warning });
-		}
-		console.info('Recording stopped');
-		sound.playSoundIfEnabled('manual-stop');
-
-		// Log manual recording completion
-		let duration: number | undefined;
-		if (manualRecordingStartTime) {
-			duration = stoppedAt - manualRecordingStartTime;
-			manualRecordingStartTime = null; // Reset for next recording
-		}
-		rpc.analytics.logEvent({
-			type: 'manual_recording_completed',
-			blob_size: blob.size,
-			duration,
-		});
-
-		// Pipeline runs after mutex is released - new recordings can start
-		// while transcription/transformation are in progress
-		await processRecordingPipeline({
-			blob,
-			recordingId,
-			// What the recorder wrote; otherwise the wall-clock length
-			durationSeconds:
-				durationSeconds ?? (duration !== undefined ? duration / 1000 : undefined),
-			sourcePath: filePath,
-			quality,
-			toastId,
-			completionTitle: '✨ Recording Complete!',
-			completionDescription: 'Recording saved and session closed successfully',
-		});
-
+		await requestStop();
 		return Ok(undefined);
 	},
 });
@@ -424,16 +793,8 @@ export const actions = {
 	toggleManualRecording: defineMutation({
 		mutationKey: ['commands', 'toggleManualRecording'] as const,
 		mutationFn: async () => {
-			const { data: recorderState, error: getRecorderStateError } =
-				await recorder.getRecorderState.fetch();
-			if (getRecorderStateError) {
-				notify.error(getRecorderStateError);
-				return Ok(undefined);
-			}
-			if (recorderState === 'RECORDING') {
-				return await stopManualRecording(undefined);
-			}
-			return await startManualRecording(undefined);
+			await requestToggle();
+			return Ok(undefined);
 		},
 	}),
 
@@ -441,54 +802,18 @@ export const actions = {
 	cancelManualRecording: defineMutation({
 		mutationKey: ['commands', 'cancelManualRecording'] as const,
 		mutationFn: async () => {
-			// Prevent concurrent recording operations
-			if (isRecordingOperationBusy) {
-				console.info(
-					'Recording operation already in progress, ignoring cancel',
-				);
-				return Ok(undefined);
-			}
-			isRecordingOperationBusy = true;
+			await requestCancel();
+			return Ok(undefined);
+		},
+	}),
 
-			const toastId = nanoid();
-			notify.loading({
-				id: toastId,
-				title: '⏸️ Canceling recording...',
-				description: 'Cleaning up recording session...',
-			});
-			const { data: cancelRecordingResult, error: cancelRecordingError } =
-				await recorder.cancelRecording({ toastId });
-
-			// Release mutex after the actual cancel operation completes
-			releaseRecordingOperation();
-
-			if (cancelRecordingError) {
-				notify.error({ id: toastId, ...cancelRecordingError });
-				return Ok(undefined);
-			}
-			switch (cancelRecordingResult.status) {
-				case 'no-recording': {
-					notify.info({
-						id: toastId,
-						title: 'No active recording',
-						description: 'There is no recording in progress to cancel.',
-					});
-					break;
-				}
-				case 'cancelled': {
-					// Session cleanup is now handled internally by the recorder service
-					// Reset start time if recording was cancelled
-					manualRecordingStartTime = null;
-					notify.success({
-						id: toastId,
-						title: '✅ All Done!',
-						description: 'Recording cancelled successfully',
-					});
-					sound.playSoundIfEnabled('manual-cancel');
-					console.info('Recording cancelled');
-					break;
-				}
-			}
+	// Push to talk: a press starts a recording only when none is running, and
+	// its release stops only the recording that press started
+	pushToTalk: defineMutation({
+		mutationKey: ['commands', 'pushToTalk'] as const,
+		mutationFn: async (state: 'Pressed' | 'Released') => {
+			if (state === 'Pressed') await pushToTalkPressed();
+			else pushToTalkReleased();
 			return Ok(undefined);
 		},
 	}),

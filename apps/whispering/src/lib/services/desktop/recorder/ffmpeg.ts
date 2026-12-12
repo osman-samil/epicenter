@@ -411,9 +411,11 @@ export const FfmpegRecorderServiceLive: RecorderService = {
 		return Ok(deviceOutcome);
 	},
 
-	stopRecording: async ({
-		sendStatus,
-	}): Promise<Result<StoppedRecording, RecorderError>> => {
+	// One FFmpeg recording at a time, so the ID is not needed
+	stopRecording: async (
+		_params,
+		{ sendStatus },
+	): Promise<Result<StoppedRecording, RecorderError>> => {
 		const child = getCurrentChild();
 		const session = sessionState.current;
 		if (!child || !session) {
@@ -517,12 +519,18 @@ export const FfmpegRecorderServiceLive: RecorderService = {
 			return RecorderError.EmptyRecording();
 		}
 
-		return Ok({ blob, filePath: outputPath });
+		// Already read and checked above; not read a second time
+		const recordedBlob = blob;
+		return Ok({
+			loadBlob: async () => Ok(recordedBlob),
+			filePath: outputPath,
+		});
 	},
 
-	cancelRecording: async ({
-		sendStatus,
-	}): Promise<Result<CancelRecordingResult, RecorderError>> => {
+	cancelRecording: async (
+		_params,
+		{ sendStatus },
+	): Promise<Result<CancelRecordingResult, RecorderError>> => {
 		const session = sessionState.current;
 		if (!session) {
 			return Ok({ status: 'no-recording' });

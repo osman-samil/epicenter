@@ -1,13 +1,20 @@
 import { nanoid } from 'nanoid/non-secure';
-import { Ok } from 'wellcrafted/result';
+import { Err, Ok, type Result } from 'wellcrafted/result';
 import type { WhisperingRecordingState } from '$lib/constants/audio';
 import { PATHS } from '$lib/constants/paths';
 import { defineMutation, defineQuery, queryClient } from '$lib/query/client';
 import { WhisperingErr } from '$lib/result';
 import { services } from '$lib/services';
 import { desktopServices } from '$lib/services/desktop';
-import { capturesSystemAudio } from '$lib/services/desktop/recorder/cpal';
-import type { RecorderService } from '$lib/services/recorder/types';
+import {
+	capturesSystemAudio,
+	currentNativeRecording,
+	type NativeRecording,
+} from '$lib/services/desktop/recorder/cpal';
+import type {
+	RecorderError,
+	RecorderService,
+} from '$lib/services/recorder/types';
 import type { DeviceIdentifier } from '$lib/services/types';
 import { asDeviceIdentifier } from '$lib/services/types';
 import { deviceConfig } from '$lib/state/device-config.svelte';
@@ -44,6 +51,58 @@ export function isCapturingSystemAudio(): boolean {
 /** ID of the recording in progress in this window, if any. */
 export function currentRecordingId(): string | undefined {
 	return currentRecording?.id;
+}
+
+/**
+ * Picking up a native recording that outlived a reload of this window (the
+ * native recorder keeps running; this module's memory doesn't). Created by
+ * the first caller, so no command acts before it is known. Cleared again
+ * when the native recorder couldn't be asked, or a stop or cancel failed
+ * (it may still be recording), so the next command asks again.
+ */
+let restored:
+	| Promise<Result<NativeRecording | null, RecorderError>>
+	| undefined;
+
+/**
+ * Takes over the native recording in progress, if this window doesn't know
+ * it (after a reload), and returns it, so the caller can stop one whose
+ * capture a failure already stopped. Every recorder command waits for it,
+ * and fails if the native recorder couldn't be asked: not knowing whether
+ * it records, a command could start a second recording.
+ */
+export function restoreRecording(): Promise<
+	Result<NativeRecording | null, RecorderError>
+> {
+	restored ??= (async () => {
+		if (!window.__TAURI_INTERNALS__ || currentRecording) return Ok(null);
+		const { data: native, error } = await currentNativeRecording();
+		if (error) {
+			console.warn('Could not ask for a recording in progress:', error);
+			restored = undefined;
+			return Err(error);
+		}
+		if (!native || currentRecording) return Ok(null);
+		currentRecording = {
+			id: native.recordingId,
+			method: 'cpal',
+			capturesSystemAudio: native.capturesSystemAudio,
+		};
+		shownRecorderWarnings.set(native.recordingId, new Set());
+		console.info(`Picked up recording ${native.recordingId} in progress`);
+		return Ok(native);
+	})();
+	return restored;
+}
+
+/** The error a recorder command ends with when it couldn't learn whether a
+ * recording is already in progress */
+function restoreFailed(title: string, error: RecorderError) {
+	return WhisperingErr({
+		title,
+		description: "Couldn't check whether a recording is already in progress.",
+		serviceError: error,
+	});
 }
 
 /** The method a recording would start with now: the setting, or the
@@ -124,15 +183,21 @@ function releaseRecording(recordingId: string | undefined) {
 }
 
 /** Runs a recorder call that ends a recording, then releases the recording
- * even if the call throws, so it can't block the next start. */
-async function releasingAfter<T>(
+ * even if the call throws, so it can't block the next start. If the call
+ * failed, the native recorder may still be recording: the next command asks
+ * it again. */
+async function releasingAfter<T extends { error: unknown }>(
 	recordingId: string | undefined,
 	call: () => Promise<T>,
 ): Promise<T> {
+	let failed = true;
 	try {
-		return await call();
+		const result = await call();
+		failed = !!result.error;
+		return result;
 	} finally {
 		releaseRecording(recordingId);
+		if (failed) restored = undefined;
 	}
 }
 
@@ -164,6 +229,11 @@ export const recorder = {
 	getRecorderState: defineQuery({
 		queryKey: recorderKeys.recorderState,
 		queryFn: async () => {
+			// A picked-up recording decides which recorder to ask
+			const { error: restoreError } = await restoreRecording();
+			if (restoreError) {
+				return restoreFailed('❌ Failed to get recorder state', restoreError);
+			}
 			const { data: state, error: getStateError } =
 				await activeRecorderService().getRecorderState();
 			if (getStateError) {
@@ -180,6 +250,10 @@ export const recorder = {
 	startRecording: defineMutation({
 		mutationKey: recorderKeys.startRecording,
 		mutationFn: async ({ toastId }: { toastId: string }) => {
+			const { error: restoreError } = await restoreRecording();
+			if (restoreError) {
+				return restoreFailed('❌ Failed to start recording', restoreError);
+			}
 			// A second start must not take over the recording in progress
 			if (currentRecording) {
 				return WhisperingErr({
@@ -265,7 +339,8 @@ export const recorder = {
 
 				const { data: deviceAcquisitionOutcome, error: startRecordingError } =
 					await serviceFor(method).startRecording(params, {
-						sendStatus: (options) => notify.loading({ id: toastId, ...options }),
+						sendStatus: (options) =>
+							notify.loading({ id: toastId, ...options }),
 					});
 
 				if (startRecordingError) {
@@ -277,7 +352,12 @@ export const recorder = {
 				started = true;
 				return Ok({ ...deviceAcquisitionOutcome, method });
 			} finally {
-				if (!started) releaseRecording(recordingId);
+				if (!started) {
+					releaseRecording(recordingId);
+					// The native recorder may have started it anyway (a lost reply
+					// it couldn't settle): the next command asks it again
+					restored = undefined;
+				}
 			}
 		},
 		onSettled: invalidateRecorderState,
@@ -286,34 +366,41 @@ export const recorder = {
 	stopRecording: defineMutation({
 		mutationKey: recorderKeys.stopRecording,
 		mutationFn: async ({ toastId }: { toastId: string }) => {
-			// Taken before awaiting, so a recording started while this one is
-			// read from disk can't lend it its ID
+			const { error: restoreError } = await restoreRecording();
+			if (restoreError) {
+				return restoreFailed('❌ Failed to stop recording', restoreError);
+			}
+			// Taken before awaiting the recorder, so a recording started
+			// meanwhile can't lend it its ID; the recorder is told which
+			// recording is meant
 			const recordingId = currentRecording?.id;
-			const service = activeRecorderService();
-			const shownWarnings = recordingId
-				? shownRecorderWarnings.get(recordingId)
-				: undefined;
+			if (!recordingId) {
+				return WhisperingErr({
+					title: '❌ Failed to stop recording',
+					description: 'No recording is in progress.',
+				});
+			}
+			// The method it started with, whatever the setting says now
+			const method = currentRecording?.method ?? currentMethod();
+			const service = serviceFor(method);
+			const shownWarnings = shownRecorderWarnings.get(recordingId);
 
-			const { data: stopped, error: stopRecordingError } =
-				await releasingAfter(recordingId, () =>
-					service.stopRecording({
-						sendStatus: (options) =>
-							notify.loading({ id: toastId, ...options }),
-					}),
-				);
+			const { data: stopped, error: stopRecordingError } = await releasingAfter(
+				recordingId,
+				() =>
+					service.stopRecording(
+						{ recordingId },
+						{
+							sendStatus: (options) =>
+								notify.loading({ id: toastId, ...options }),
+						},
+					),
+			);
 
 			if (stopRecordingError) {
 				return WhisperingErr({
 					title: '❌ Failed to stop recording',
 					serviceError: stopRecordingError,
-				});
-			}
-
-			if (!recordingId) {
-				return WhisperingErr({
-					title: '❌ Missing recording ID',
-					description:
-						'An internal error occurred: recording ID was not set when stopping the recording.',
 				});
 			}
 
@@ -325,7 +412,7 @@ export const recorder = {
 					: undefined;
 			if (warning) rememberStopResultWarning(recordingId, warning);
 
-			return Ok({ ...stopped, warning, recordingId });
+			return Ok({ ...stopped, warning, recordingId, method });
 		},
 		onSettled: invalidateRecorderState,
 	}),
@@ -333,14 +420,22 @@ export const recorder = {
 	cancelRecording: defineMutation({
 		mutationKey: recorderKeys.cancelRecording,
 		mutationFn: async ({ toastId }: { toastId: string }) => {
+			const { error: restoreError } = await restoreRecording();
+			if (restoreError) {
+				return restoreFailed('❌ Failed to cancel recording', restoreError);
+			}
 			const recordingId = currentRecording?.id;
+			if (!recordingId) return Ok({ status: 'no-recording' as const });
 			const service = activeRecorderService();
 			const { data: cancelResult, error: cancelRecordingError } =
 				await releasingAfter(recordingId, () =>
-					service.cancelRecording({
-						sendStatus: (options) =>
-							notify.loading({ id: toastId, ...options }),
-					}),
+					service.cancelRecording(
+						{ recordingId },
+						{
+							sendStatus: (options) =>
+								notify.loading({ id: toastId, ...options }),
+						},
+					),
 				);
 
 			if (cancelRecordingError) {

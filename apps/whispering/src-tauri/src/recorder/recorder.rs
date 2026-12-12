@@ -21,6 +21,8 @@ pub struct AudioRecording {
     pub sample_rate: u32,
     pub channels: u16,
     pub duration_seconds: f32,
+    /// The recording that was stopped (its file is named after it)
+    pub recording_id: String,
     pub file_path: Option<String>, // Path to the WAV file
     /// Something went wrong while recording but the file is kept, e.g. a
     /// failed disk write that left the recording shorter
@@ -29,19 +31,76 @@ pub struct AudioRecording {
     pub quality: RecordingQuality,
 }
 
-/// One recording session at a time. The engine is single-use: stop, cancel
-/// and close all take it, so a finished session can never be restarted.
+/// The recording in progress, as the frontend can ask for it (e.g. after
+/// its window was reloaded)
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CurrentRecording {
+    pub recording_id: String,
+    pub captures_system_audio: bool,
+    /// A failure (e.g. a full disk) stopped capture: nothing more is saved,
+    /// and the recording only waits to be stopped
+    pub capture_stopped: bool,
+}
+
+/// What `discard_unstarted` found
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum UnstartedOutcome {
+    /// The session never began: it is closed and its file deleted
+    Discarded,
+    /// It did begin (the frontend missed the reply): left recording
+    Recording,
+    /// There was no session
+    None,
+}
+
+/// An initialized session: devices open, file created. It records once
+/// begun; the engine is single-use, so stop and cancel take the session.
+struct Session {
+    engine: Engine,
+    file_path: PathBuf,
+    recording_id: String,
+    captures_system_audio: bool,
+    begun: bool,
+}
+
+/// One recording session at a time. Every call that acts on a session names
+/// the recording it means, checked under the same lock, so a late or
+/// mistaken call never stops, cancels or replaces another recording.
 pub struct RecorderState {
-    engine: Option<Engine>,
-    file_path: Option<PathBuf>,
+    session: Option<Session>,
+}
+
+/// A new session may replace one that never began recording (its start
+/// failed or never came), but never a recording in progress
+fn check_can_init(existing: Option<(&str, bool)>) -> Result<()> {
+    match existing {
+        Some((recording_id, true)) => Err(format!(
+            "A recording is already in progress ({recording_id})"
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// The session must be the recording the caller means
+fn check_expected(current: Option<&str>, expected: &str) -> Result<()> {
+    match current {
+        None => Err("No recording session initialized".to_string()),
+        Some(id) if id != expected => Err(format!(
+            "Recording {expected} is not the one in progress ({id})"
+        )),
+        Some(_) => Ok(()),
+    }
 }
 
 impl RecorderState {
     pub fn new() -> Self {
-        Self {
-            engine: None,
-            file_path: None,
-        }
+        Self { session: None }
+    }
+
+    fn current_id(&self) -> Option<&str> {
+        self.session.as_ref().map(|s| s.recording_id.as_str())
     }
 
     /// List recording devices by name: microphones, then the system audio
@@ -61,7 +120,8 @@ impl RecorderState {
     }
 
     /// Opens the devices and starts capturing (not yet recording). Fails with
-    /// the real reason if a stream cannot be started.
+    /// the real reason if a stream cannot be started, and while another
+    /// recording is in progress.
     pub fn init_session(
         &mut self,
         device_name: String,
@@ -70,14 +130,23 @@ impl RecorderState {
         preferred_sample_rate: Option<u32>,
         on_warning: WarningSink,
     ) -> Result<()> {
-        // Clean up any existing session
-        self.close_session()?;
+        check_can_init(
+            self.session
+                .as_ref()
+                .map(|s| (s.recording_id.as_str(), s.begun)),
+        )?;
+        // A session that never began holds no audio: discard it and its file
+        if let Some(stale) = self.session.take() {
+            warn!("Discarding session {} that never began", stale.recording_id);
+            discard(stale);
+        }
 
         let file_path = output_folder.join(format!("{}.wav", recording_id));
         let spec = system_audio::capture_spec(
             &device_name,
             preferred_sample_rate.unwrap_or(DEFAULT_SAMPLE_RATE),
         );
+        let captures_system_audio = spec.system_audio;
 
         // Fails without touching a file that already exists
         let writer = WavWriter::new(file_path.clone(), spec.output_rate, 1)
@@ -86,8 +155,13 @@ impl RecorderState {
         match Engine::start(spec, writer, on_warning) {
             Ok(engine) => {
                 info!("Recording session initialized: {:?}", file_path);
-                self.engine = Some(engine);
-                self.file_path = Some(file_path);
+                self.session = Some(Session {
+                    engine,
+                    file_path,
+                    recording_id,
+                    captures_system_audio,
+                    begun: false,
+                });
                 Ok(())
             }
             Err(e) => {
@@ -103,31 +177,30 @@ impl RecorderState {
         }
     }
 
-    /// Start recording: audio from this moment on is kept
-    pub fn start_recording(&mut self) -> Result<()> {
-        let engine = self
-            .engine
-            .as_ref()
-            .ok_or_else(|| "No recording session initialized".to_string())?;
-        engine.begin();
+    /// Start recording: audio from this moment on is kept. Starting again
+    /// does nothing, so capture stopped by a failure stays stopped.
+    pub fn start_recording(&mut self, recording_id: &str) -> Result<()> {
+        check_expected(self.current_id(), recording_id)?;
+        let session = self.session.as_mut().expect("checked above");
+        if session.begun {
+            warn!("Recording {recording_id} already started");
+            return Ok(());
+        }
+        session.engine.begin();
+        session.begun = true;
         Ok(())
     }
 
     /// Stop recording - writes the rest of the audio and returns file info
-    pub fn stop_recording(&mut self) -> Result<AudioRecording> {
-        let engine = self
-            .engine
-            .take()
-            .ok_or_else(|| "No recording session initialized".to_string())?;
-        let finished = engine.stop();
-        // Dropping joins the worker, so the file is closed before it is read
-        drop(engine);
+    pub fn stop_recording(&mut self, recording_id: &str) -> Result<AudioRecording> {
+        check_expected(self.current_id(), recording_id)?;
         // Taken, so a cancel arriving after this can't delete the finished
         // recording
-        let file_path = self
-            .file_path
-            .take()
-            .map(|p| p.to_string_lossy().to_string());
+        let session = self.session.take().expect("checked above");
+        let finished = session.engine.stop();
+        // Dropping joins the worker, so the file is closed before it is read
+        drop(session.engine);
+        let file_path = session.file_path.to_string_lossy().to_string();
         let finished = finished?;
         info!(
             "Recording stopped: {:.2}s, file: {:?}",
@@ -144,59 +217,81 @@ impl RecorderState {
             sample_rate: finished.sample_rate,
             channels: 1,
             duration_seconds: finished.duration_seconds,
-            file_path,
+            recording_id: session.recording_id,
+            file_path: Some(file_path),
             warning,
             quality: finished.quality,
         })
     }
 
-    /// Cancel recording - discard the audio and delete the file
-    pub fn cancel_recording(&mut self) -> Result<()> {
-        if let Some(engine) = self.engine.take() {
-            if let Err(e) = engine.cancel() {
-                warn!("Cancelling the recording engine failed: {}", e);
-            }
-            // The file has to be closed before Windows lets us delete it
-            drop(engine);
+    /// Cancel recording - discard the audio and delete the file. Nothing to
+    /// cancel is not an error; another recording than the one meant is.
+    pub fn cancel_recording(&mut self, recording_id: &str) -> Result<()> {
+        if self.session.is_none() {
+            return Ok(());
         }
-
-        if let Some(file_path) = self.file_path.take() {
-            match std::fs::remove_file(&file_path) {
-                Ok(()) => debug!("Deleted recording file: {:?}", file_path),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => return Err(format!("Failed to delete recording: {}", e)),
-            }
+        check_expected(self.current_id(), recording_id)?;
+        let session = self.session.take().expect("checked above");
+        if let Err(e) = session.engine.cancel() {
+            warn!("Cancelling the recording engine failed: {}", e);
+        }
+        // The file has to be closed before Windows lets us delete it
+        drop(session.engine);
+        match std::fs::remove_file(&session.file_path) {
+            Ok(()) => debug!("Deleted recording file: {:?}", session.file_path),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(format!("Failed to delete recording: {}", e)),
         }
         Ok(())
     }
 
-    /// Close the recording session. A recording that was never stopped keeps
-    /// what was captured up to now.
-    pub fn close_session(&mut self) -> Result<()> {
-        if let Some(engine) = self.engine.take() {
-            drop(engine);
+    /// After an init or start the frontend saw fail (maybe only its reply was
+    /// lost): throws the session away only if it is this recording and never
+    /// began. One that did begin is left alone and reported, so the frontend
+    /// can treat it as started instead of losing track of it.
+    pub fn discard_unstarted(&mut self, recording_id: &str) -> Result<UnstartedOutcome> {
+        if self.session.is_none() {
+            return Ok(UnstartedOutcome::None);
         }
-        self.file_path = None;
-        debug!("Recording session closed");
-        Ok(())
+        check_expected(self.current_id(), recording_id)?;
+        if self.session.as_ref().is_some_and(|s| s.begun) {
+            return Ok(UnstartedOutcome::Recording);
+        }
+        discard(self.session.take().expect("checked above"));
+        Ok(UnstartedOutcome::Discarded)
     }
 
-    /// Get current recording ID if actively recording
-    pub fn get_current_recording_id(&self) -> Option<String> {
-        if !self.engine.as_ref().is_some_and(Engine::is_recording) {
-            return None;
-        }
-        self.file_path
+    /// The recording in progress: begun and not yet stopped or cancelled,
+    /// also after a failure stopped its capture (it still has to be stopped
+    /// to keep what was saved)
+    pub fn current_recording(&self) -> Option<CurrentRecording> {
+        self.session
             .as_ref()
-            .and_then(|path| path.file_stem())
-            .and_then(|stem| stem.to_str())
-            .map(|s| s.to_string())
+            .filter(|s| s.begun)
+            .map(|s| CurrentRecording {
+                recording_id: s.recording_id.clone(),
+                captures_system_audio: s.captures_system_audio,
+                capture_stopped: !s.engine.is_recording(),
+            })
+    }
+
+    /// Get current recording ID if a recording is in progress
+    pub fn get_current_recording_id(&self) -> Option<String> {
+        self.current_recording().map(|r| r.recording_id)
     }
 }
 
-impl Drop for RecorderState {
-    fn drop(&mut self) {
-        let _ = self.close_session();
+/// Throws away a session that never began: closes its devices and deletes
+/// the file it created (only a header)
+fn discard(session: Session) {
+    if let Err(e) = session.engine.cancel() {
+        warn!("Cancelling the recording engine failed: {}", e);
+    }
+    drop(session.engine);
+    if let Err(e) = std::fs::remove_file(&session.file_path) {
+        if e.kind() != std::io::ErrorKind::NotFound {
+            warn!("Failed to remove unused {:?}: {}", session.file_path, e);
+        }
     }
 }
 
@@ -235,6 +330,30 @@ mod tests {
         assert!(init(&mut recorder, "default", &folder, "taken").is_err());
         assert_eq!(std::fs::read(&path).unwrap(), b"earlier recording");
         std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn only_a_session_that_never_began_can_be_replaced() {
+        assert!(check_can_init(None).is_ok());
+        assert!(check_can_init(Some(("old", false))).is_ok());
+        let error = check_can_init(Some(("meeting", true))).unwrap_err();
+        assert!(error.contains("meeting"), "{error}");
+    }
+
+    #[test]
+    fn calls_must_name_the_session_in_progress() {
+        assert!(check_expected(Some("a"), "a").is_ok());
+        let error = check_expected(Some("a"), "b").unwrap_err();
+        assert!(error.contains('a') && error.contains('b'), "{error}");
+        assert!(check_expected(None, "a").is_err());
+
+        let mut recorder = RecorderState::new();
+        assert_eq!(recorder.discard_unstarted("a"), Ok(UnstartedOutcome::None));
+        assert!(recorder.start_recording("a").is_err());
+        assert!(recorder.stop_recording("a").is_err());
+        // Nothing to cancel is fine
+        assert!(recorder.cancel_recording("a").is_ok());
+        assert!(recorder.current_recording().is_none());
     }
 
     #[test]

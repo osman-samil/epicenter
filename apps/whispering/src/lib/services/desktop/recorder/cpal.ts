@@ -10,6 +10,7 @@ import {
 	RecorderError,
 	type RecordingQuality,
 	type RecorderService,
+	type StartedRecording,
 	type StoppedRecording,
 } from '$lib/services/recorder/types';
 import {
@@ -27,12 +28,55 @@ type AudioRecording = {
 	sampleRate: number;
 	channels: number;
 	durationSeconds: number;
+	/** The recording that was stopped */
+	recordingId: string;
 	/** Rust `Option` fields arrive as `null` when empty */
 	filePath?: string | null;
 	/** A problem during recording that left the file usable but incomplete */
 	warning?: string | null;
 	quality: RecordingQuality;
 };
+
+/** The native recording in progress (Rust `CurrentRecording`) */
+export type NativeRecording = {
+	recordingId: string;
+	capturesSystemAudio: boolean;
+	/** A failure stopped capture; the recording only waits to be stopped */
+	captureStopped: boolean;
+};
+
+/** The native recording in progress, if any: begun and not yet stopped or
+ * cancelled. Lets a reloaded window pick its recording up again. */
+export async function currentNativeRecording(): Promise<
+	Result<NativeRecording | null, RecorderError>
+> {
+	return invoke<NativeRecording | null>('get_current_recording');
+}
+
+/**
+ * After an init or start that seemed to fail (maybe only its reply was
+ * lost): closes the session if it is this recording and never began, and
+ * tells whether this recording is in fact recording, so it isn't forgotten
+ * while the native recorder keeps it running. Null when it isn't;
+ * `captureStopped` is left out when it couldn't be checked.
+ */
+async function begunAfterFailure(
+	recordingId: string,
+): Promise<{ captureStopped?: boolean } | null> {
+	const { data: outcome } = await invoke<'discarded' | 'recording' | 'none'>(
+		'discard_unstarted_session',
+		{ recordingId },
+	);
+	if (outcome === 'discarded' || outcome === 'none') return null;
+	// It began, or the cleanup itself failed: ask what is recording
+	const { data: current, error: currentError } = await currentNativeRecording();
+	if (currentError) {
+		// Only a clear "it began" counts without a current state
+		return outcome === 'recording' ? {} : null;
+	}
+	if (current?.recordingId !== recordingId) return null;
+	return { captureStopped: current.captureStopped };
+}
 
 /**
  * Enumerates available recording devices from the system.
@@ -200,7 +244,7 @@ export const CpalRecorderServiceLive: RecorderService = {
 			sampleRate,
 		}: CpalRecordingParams,
 		{ sendStatus },
-	): Promise<Result<DeviceAcquisitionOutcome, RecorderError>> => {
+	): Promise<Result<StartedRecording, RecorderError>> => {
 		const { data: devices, error: enumerateError } = await enumerateDevices();
 		if (enumerateError) return Err(enumerateError);
 
@@ -237,62 +281,82 @@ export const CpalRecorderServiceLive: RecorderService = {
 				sampleRate: sampleRateNum,
 			},
 		);
-		if (initRecordingSessionError)
+		if (initRecordingSessionError) {
+			// Closes a session the call may still have opened (its devices
+			// would stay open); nothing can have begun yet
+			await begunAfterFailure(recordingId);
 			return RecorderError.InitFailed({
 				cause: initRecordingSessionError,
 			});
+		}
 
 		sendStatus({
 			title: '🎙️ Starting Recording',
 			description:
 				'Recording session initialized, now starting to capture audio...',
 		});
-		const { error: startRecordingError } =
-			await invoke<void>('start_recording');
-		if (startRecordingError)
-			return RecorderError.StartFailed({ cause: startRecordingError });
+		const { error: startRecordingError } = await invoke<void>(
+			'start_recording',
+			{ recordingId },
+		);
+		if (startRecordingError) {
+			// If the recording began anyway, it counts as started: it has to be
+			// tracked to be stopped, and capture a failure already stopped is
+			// passed on, in case its fatal warning never reached the window
+			const begun = await begunAfterFailure(recordingId);
+			if (!begun) {
+				return RecorderError.StartFailed({ cause: startRecordingError });
+			}
+			return Ok({ ...deviceOutcome, ...begun });
+		}
 
 		return Ok(deviceOutcome);
 	},
 
 	/**
-	 * Stops the current recording and returns the audio with what the native
-	 * recorder measured (duration, file, warnings).
+	 * Stops the recording and returns what the native recorder measured
+	 * (duration, file, warnings); the file is read only when asked, and the
+	 * caller shows that reading (the recorder is free by then).
 	 *
-	 * @param callbacks - Callback functions for status updates
+	 * @param params - The recording meant; the native recorder refuses another
 	 */
-	stopRecording: async ({
-		sendStatus,
-	}): Promise<Result<StoppedRecording, RecorderError>> => {
+	stopRecording: async (
+		{ recordingId },
+		_callbacks,
+	): Promise<Result<StoppedRecording, RecorderError>> => {
 		// Stopping also closes the native session: no separate close call,
 		// which could arrive late and close a session started meanwhile
 		const { data: audioRecording, error: stopRecordingError } =
-			await invoke<AudioRecording>('stop_recording');
+			await invoke<AudioRecording>('stop_recording', { recordingId });
 		if (stopRecordingError) {
 			return RecorderError.StopFailed({ cause: stopRecordingError });
 		}
 
 		const filePath = audioRecording.filePath ?? undefined;
+		// The native recorder only stops the recording named, so another one
+		// here means a broken reply; its file is named so it can be found
+		if (audioRecording.recordingId !== recordingId) {
+			return RecorderError.StopFailed({
+				cause: `Expected recording ${recordingId}, but recording ${audioRecording.recordingId} was stopped (file: ${filePath ?? 'unknown'})`,
+			});
+		}
 		// Desktop recorder should always write to a file
 		if (!filePath) {
 			return RecorderError.NoFilePath();
 		}
 
-		sendStatus({
-			title: '📁 Reading Recording',
-			description: 'Loading your recording from disk...',
-		});
-
-		// On failure the WAV file stays where it is
-		const { data: blob, error: readRecordingFileError } =
-			await FsServiceLive.pathToBlob(filePath);
-		if (readRecordingFileError)
-			return RecorderError.ReadFileFailed({
-				cause: readRecordingFileError,
-			});
-
 		return Ok({
-			blob,
+			loadBlob: async () => {
+				// On failure the WAV file stays where it is
+				const { data: blob, error: readRecordingFileError } =
+					await FsServiceLive.pathToBlob(filePath);
+				if (readRecordingFileError) {
+					return RecorderError.ReadFileFailed({
+						cause: readRecordingFileError,
+					});
+				}
+				return Ok(blob);
+			},
 			durationSeconds: audioRecording.durationSeconds,
 			filePath,
 			warning: audioRecording.warning ?? undefined,
@@ -304,22 +368,23 @@ export const CpalRecorderServiceLive: RecorderService = {
 	 * Cancels the current recording: the native recorder discards the audio,
 	 * closes the session and deletes the file.
 	 *
+	 * @param params - The recording meant; the native recorder refuses another
 	 * @param callbacks - Callback functions for status updates
 	 */
-	cancelRecording: async ({
-		sendStatus,
-	}): Promise<Result<CancelRecordingResult, RecorderError>> => {
+	cancelRecording: async (
+		{ recordingId },
+		{ sendStatus },
+	): Promise<Result<CancelRecordingResult, RecorderError>> => {
 		// Check current state first
-		const { data: recordingId, error: getRecordingIdError } = await invoke<
-			string | null
-		>('get_current_recording_id');
-		if (getRecordingIdError) {
+		const { data: current, error: getCurrentRecordingError } =
+			await currentNativeRecording();
+		if (getCurrentRecordingError) {
 			return RecorderError.GetStateFailed({
-				cause: getRecordingIdError,
+				cause: getCurrentRecordingError,
 			});
 		}
 
-		if (!recordingId) {
+		if (!current) {
 			return Ok({ status: 'no-recording' });
 		}
 
@@ -329,8 +394,11 @@ export const CpalRecorderServiceLive: RecorderService = {
 				'Safely stopping your recording and cleaning up resources...',
 		});
 
-		// Fails if the recording file could not be deleted
-		const { error: cancelError } = await invoke<void>('cancel_recording');
+		// Fails if the recording file could not be deleted, or if another
+		// recording than the one meant is in progress
+		const { error: cancelError } = await invoke<void>('cancel_recording', {
+			recordingId,
+		});
 		if (cancelError) return Err(cancelError);
 
 		return Ok({ status: 'cancelled' });

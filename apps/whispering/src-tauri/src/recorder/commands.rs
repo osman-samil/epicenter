@@ -1,5 +1,7 @@
 use crate::recorder::engine::{Warning, WarningSink};
-use crate::recorder::recorder::{AudioRecording, RecorderState, Result};
+use crate::recorder::recorder::{
+    AudioRecording, CurrentRecording, RecorderState, Result, UnstartedOutcome,
+};
 use log::{debug, error, info};
 use serde::Serialize;
 use std::path::PathBuf;
@@ -103,44 +105,65 @@ pub async fn init_recording_session(
     )
 }
 
+// Start, stop and cancel name the recording they mean; the recorder checks
+// it under the same lock, so a late call can't act on another recording
+
 #[tauri::command]
-pub async fn start_recording(state: State<'_, AppData>) -> Result<()> {
-    info!("Starting recording");
+pub async fn start_recording(recording_id: String, state: State<'_, AppData>) -> Result<()> {
+    info!("Starting recording {}", recording_id);
     let mut recorder = state
         .recorder
         .lock()
         .map_err(|e| format!("Failed to lock recorder: {}", e))?;
-    recorder.start_recording()
+    recorder.start_recording(&recording_id)
 }
 
 #[tauri::command]
-pub async fn stop_recording(state: State<'_, AppData>) -> Result<AudioRecording> {
-    info!("Stopping recording");
+pub async fn stop_recording(
+    recording_id: String,
+    state: State<'_, AppData>,
+) -> Result<AudioRecording> {
+    info!("Stopping recording {}", recording_id);
     let mut recorder = state
         .recorder
         .lock()
         .map_err(|e| format!("Failed to lock recorder: {}", e))?;
-    recorder.stop_recording()
+    recorder.stop_recording(&recording_id)
 }
 
 #[tauri::command]
-pub async fn cancel_recording(state: State<'_, AppData>) -> Result<()> {
-    info!("Cancelling recording");
+pub async fn cancel_recording(recording_id: String, state: State<'_, AppData>) -> Result<()> {
+    info!("Cancelling recording {}", recording_id);
     let mut recorder = state
         .recorder
         .lock()
         .map_err(|e| format!("Failed to lock recorder: {}", e))?;
-    recorder.cancel_recording()
+    recorder.cancel_recording(&recording_id)
 }
 
+/// After an init or start the frontend saw fail: closes the session only if
+/// it is this recording and never began (see `discard_unstarted`)
 #[tauri::command]
-pub async fn close_recording_session(state: State<'_, AppData>) -> Result<()> {
-    info!("Closing recording session");
+pub async fn discard_unstarted_session(
+    recording_id: String,
+    state: State<'_, AppData>,
+) -> Result<UnstartedOutcome> {
+    info!("Discarding unstarted session {}", recording_id);
     let mut recorder = state
         .recorder
         .lock()
         .map_err(|e| format!("Failed to lock recorder: {}", e))?;
-    recorder.close_session()
+    recorder.discard_unstarted(&recording_id)
+}
+
+/// The recording in progress, so a reloaded window can pick it up again
+#[tauri::command]
+pub async fn get_current_recording(state: State<'_, AppData>) -> Result<Option<CurrentRecording>> {
+    let recorder = state
+        .recorder
+        .lock()
+        .map_err(|e| format!("Failed to lock recorder: {}", e))?;
+    Ok(recorder.current_recording())
 }
 
 #[tauri::command]

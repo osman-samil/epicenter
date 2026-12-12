@@ -33,11 +33,11 @@ export const commands = [
 		id: 'pushToTalk',
 		title: 'Push to talk',
 		on: ['Pressed', 'Released'],
+		// A press starts a recording only when none is running; its release
+		// stops only the recording that press started
 		callback: (state?: ShortcutEventState) => {
-			if (state === 'Pressed') {
-				rpc.actions.startManualRecording(undefined);
-			} else if (state === 'Released') {
-				rpc.actions.stopManualRecording(undefined);
+			if (state === 'Pressed' || state === 'Released') {
+				rpc.actions.pushToTalk(state);
 			}
 		},
 	},
