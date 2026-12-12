@@ -8,8 +8,9 @@ import { FsServiceLive } from '$lib/services/desktop/fs';
 import {
 	type CpalRecordingParams,
 	RecorderError,
-	type RecordingQuality,
 	type RecorderService,
+	type RecordingQuality,
+	type SpeechStats,
 	type StartedRecording,
 	type StoppedRecording,
 } from '$lib/services/recorder/types';
@@ -35,6 +36,8 @@ type AudioRecording = {
 	/** A problem during recording that left the file usable but incomplete */
 	warning?: string | null;
 	quality: RecordingQuality;
+	/** Null when the speech detector didn't run */
+	speech?: SpeechStats | null;
 };
 
 /** The native recording in progress (Rust `CurrentRecording`) */
@@ -361,6 +364,7 @@ export const CpalRecorderServiceLive: RecorderService = {
 			filePath,
 			warning: audioRecording.warning ?? undefined,
 			quality: audioRecording.quality,
+			speech: audioRecording.speech ?? undefined,
 		});
 	},
 

@@ -143,6 +143,24 @@ export type RecordingQuality = {
 	finalizeError: string | null;
 };
 
+/**
+ * What the native recorder's speech detector (Silero VAD) found in a
+ * recording; mirrors `SpeechStats` in src-tauri/src/recorder/vad.rs. The
+ * microphone and the system audio are measured apart, window by window.
+ */
+export type SpeechStats = {
+	/** Audio analysed, in seconds */
+	analyzedSeconds: number;
+	/** Seconds in which any source speaks */
+	speechSeconds: number;
+	micSpeechSeconds: number;
+	systemSpeechSeconds: number;
+	/** Seconds in which the microphone speaks and the system audio doesn't */
+	micOnlySpeechSeconds: number;
+	/** False when part of the recording wasn't analysed */
+	complete: boolean;
+};
+
 /** Whether the file may be missing audio or be damaged. */
 export function isDamagedRecording(quality: RecordingQuality | undefined) {
 	return !!quality && (!!quality.writeError || !!quality.finalizeError);
@@ -191,6 +209,9 @@ export type StoppedRecording = {
 	warning?: string;
 	/** What went wrong while recording (native recorder only) */
 	quality?: RecordingQuality;
+	/** Speech found in the recording (native recorder, when its speech
+	 * detector ran) */
+	speech?: SpeechStats;
 };
 
 /**

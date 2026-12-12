@@ -14,6 +14,7 @@ import {
 import { services } from '$lib/services';
 import { desktopServices } from '$lib/services/desktop';
 import { trimsSilence } from '$lib/services/desktop/recorder/ffmpeg';
+import type { SpeechStats } from '$lib/services/recorder/types';
 import { deviceConfig } from '$lib/state/device-config.svelte';
 import { recordings } from '$lib/state/recordings.svelte';
 import { settings } from '$lib/state/settings.svelte';
@@ -24,13 +25,6 @@ import { elevenlabsErrorToWhisperingErr } from './transcription-errors/elevenlab
 import { groqErrorToWhisperingErr } from './transcription-errors/groq';
 import { mistralErrorToWhisperingErr } from './transcription-errors/mistral';
 import { openaiErrorToWhisperingErr } from './transcription-errors/openai';
-
-/**
- * If compression fails, the original audio (no silence removed) goes out on
- * its own only up to this length; a longer recording waits for the user, so
- * a long meeting isn't billed untrimmed by surprise.
- */
-const AUTO_SEND_UNCOMPRESSED_MAX_SECONDS = 120;
 
 /**
  * What a transcription attempt did: produced text, or sent nothing (not a
@@ -63,16 +57,156 @@ export type SkippedTranscription =
 	/** Another transcription of this recording is already under way */
 	| { kind: 'skipped'; reason: 'already-transcribing' }
 	/** Silence was removed, but whether any audio is left couldn't be told */
-	| { kind: 'skipped'; reason: 'trim-unverified' };
+	| { kind: 'skipped'; reason: 'trim-unverified' }
+	/** Not sent without the user's OK (see `autoSendDecision`); the numbers
+	 * say what would be sent */
+	| ({
+			kind: 'skipped';
+			reason: 'awaiting-confirmation';
+			/** Length of the recording, when known */
+			originalSeconds?: number;
+			/** Audio that would be sent after removing silence, when measured */
+			sendSeconds?: number;
+			/** The settings the numbers were measured with: an OK given for them
+			 * doesn't carry over to others */
+			settings: string;
+			/** Where it would be sent */
+			provider: string;
+			/** Whether silence would be removed first */
+			removesSilence: boolean;
+	  } & AskReason);
+
+/** Why a recording waits for the user's OK before it is sent */
+export type AskReason =
+	/** Speech in only this share of a recording of up to 15 minutes */
+	| { why: 'little-speech'; speechShare: number }
+	/** Longer than 15 minutes without enough speech heard only by the
+	 * microphone (undefined: speech wasn't measured) */
+	| { why: 'long-recording'; ownSpeechSeconds?: number }
+	/** Its length isn't known, so it isn't taken for a short one */
+	| { why: 'unknown-length' };
 
 /**
- * Notification text for a skipped transcription, and whether sending the
- * original audio could still produce something.
+ * When a recording goes out on its own. Thresholds to be tuned on real
+ * recordings.
+ */
+export const AUTO_SEND = {
+	/** Up to this length, a recording is sent unless speech was measured and
+	 * found in less than `minSpeechShare` of it */
+	longRecordingSeconds: 15 * 60,
+	minSpeechShare: 0.05,
+	/** A longer one is sent only with at least this much speech heard only by
+	 * the microphone (the user, people in the room), not just played audio */
+	minOwnSpeechSeconds: 120,
+	/** If compression fails, the original (nothing removed) goes out on its
+	 * own only up to this length, and only with enough measured speech */
+	uncompressedMaxSeconds: 120,
+} as const;
+
+/**
+ * A speech measurement that can be relied on: complete, something analysed,
+ * and counts that make sense together; anything else is no measurement.
+ */
+export function usableSpeech(
+	speech: SpeechStats | undefined,
+): SpeechStats | undefined {
+	if (!speech?.complete) return undefined;
+	const {
+		analyzedSeconds,
+		speechSeconds,
+		micSpeechSeconds,
+		systemSpeechSeconds,
+		micOnlySpeechSeconds,
+	} = speech;
+	const counts = [
+		analyzedSeconds,
+		speechSeconds,
+		micSpeechSeconds,
+		systemSpeechSeconds,
+		micOnlySpeechSeconds,
+	];
+	if (!counts.every((n) => Number.isFinite(n) && n >= 0)) return undefined;
+	// Window counts turned into seconds: equal up to rounding
+	const slack = 1e-3;
+	const consistent =
+		analyzedSeconds > 0 &&
+		speechSeconds <= analyzedSeconds + slack &&
+		micSpeechSeconds <= speechSeconds + slack &&
+		systemSpeechSeconds <= speechSeconds + slack &&
+		micOnlySpeechSeconds <= micSpeechSeconds + slack &&
+		// Speech anywhere is the system audio's plus the microphone's alone
+		Math.abs(speechSeconds - (systemSpeechSeconds + micOnlySpeechSeconds)) <=
+			slack;
+	return consistent ? speech : undefined;
+}
+
+/** Share of the analysed audio with speech in it, when measured */
+function speechShare(speech: SpeechStats | undefined): number | undefined {
+	const measured = usableSpeech(speech);
+	return measured && measured.speechSeconds / measured.analyzedSeconds;
+}
+
+/**
+ * Whether a finished recording goes out for transcription on its own, or
+ * waits for the user's OK. Only for the automatic send after recording; a
+ * send the user asks for is never held.
+ * - Length unknown: waits (not taken for a short one).
+ * - Up to 15 minutes: sent, unless speech was measured and is under 5%.
+ * - Longer: sent only with 2+ minutes of speech heard only by the
+ *   microphone; without a measurement it waits.
+ */
+export function autoSendDecision({
+	durationSeconds,
+	speech,
+}: {
+	durationSeconds: number | undefined;
+	speech: SpeechStats | undefined;
+}): { send: true } | ({ send: false } & AskReason) {
+	if (
+		durationSeconds === undefined ||
+		!Number.isFinite(durationSeconds) ||
+		durationSeconds < 0
+	) {
+		return { send: false, why: 'unknown-length' };
+	}
+	const measured = usableSpeech(speech);
+	if (durationSeconds <= AUTO_SEND.longRecordingSeconds) {
+		const share = speechShare(measured);
+		return share !== undefined && share < AUTO_SEND.minSpeechShare
+			? { send: false, why: 'little-speech', speechShare: share }
+			: { send: true };
+	}
+	if (
+		measured &&
+		measured.micOnlySpeechSeconds >= AUTO_SEND.minOwnSpeechSeconds
+	) {
+		return { send: true };
+	}
+	return {
+		send: false,
+		why: 'long-recording',
+		ownSpeechSeconds: measured?.micOnlySpeechSeconds,
+	};
+}
+
+/** `m:ss`, or `h:mm:ss` from an hour */
+function formatDuration(seconds: number): string {
+	const total = Math.max(0, Math.round(seconds));
+	const h = Math.floor(total / 3600);
+	const m = Math.floor((total % 3600) / 60);
+	const s = String(total % 60).padStart(2, '0');
+	return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
+}
+
+/**
+ * Notification text for a skipped transcription, and what the user can do:
+ * send the original audio as is (`as-is`), give the OK to send it the usual
+ * way (`confirm`), or nothing.
  */
 export function describeSkippedTranscription(skipped: SkippedTranscription): {
 	title: string;
 	description: string;
-	canSendAsIs: boolean;
+	retry: 'as-is' | 'confirm' | null;
 } {
 	switch (skipped.reason) {
 		case 'empty-audio':
@@ -80,20 +214,20 @@ export function describeSkippedTranscription(skipped: SkippedTranscription): {
 				title: '🔇 No audio left after trimming',
 				description:
 					'Nothing was left after removing silence, so nothing was sent for transcription.',
-				canSendAsIs: true,
+				retry: 'as-is',
 			};
 		case 'empty-source':
 			return {
 				title: '🔇 Recording is empty',
 				description:
 					'The recording holds no audio, so nothing was sent for transcription.',
-				canSendAsIs: false,
+				retry: null,
 			};
 		case 'compression-failed':
 			return {
 				title: '⚠️ Audio compression failed',
 				description: `${skipped.message}. Without it, silence isn't removed, so this recording wasn't sent automatically.`,
-				canSendAsIs: true,
+				retry: 'as-is',
 			};
 		case 'damaged-recording':
 			return {
@@ -103,29 +237,58 @@ export function describeSkippedTranscription(skipped: SkippedTranscription): {
 					none: `${skipped.message} No audio was saved, so nothing was sent.`,
 					unreadable: `${skipped.message} We couldn't tell whether any audio was saved, so nothing was sent.`,
 				}[skipped.savedAudio],
-				canSendAsIs: skipped.savedAudio === 'some',
+				retry: skipped.savedAudio === 'some' ? 'as-is' : null,
 			};
 		case 'recording-deleted':
 			return {
 				title: '🗑️ Recording deleted',
 				description:
 					'The recording was deleted before its audio was sent, so nothing was sent for transcription.',
-				canSendAsIs: false,
+				retry: null,
 			};
 		case 'trim-unverified':
 			return {
 				title: '⚠️ Trimmed audio not checked',
 				description:
 					"We couldn't tell whether any audio was left after removing silence, so nothing was sent.",
-				canSendAsIs: true,
+				retry: 'as-is',
 			};
 		case 'already-transcribing':
 			return {
 				title: '⏳ Already transcribing',
 				description:
 					'This recording is already being transcribed, so it was not sent a second time.',
-				canSendAsIs: false,
+				retry: null,
 			};
+		case 'awaiting-confirmation': {
+			const length =
+				skipped.originalSeconds === undefined
+					? 'This recording'
+					: `This ${formatDuration(skipped.originalSeconds)} recording`;
+			const why = {
+				'little-speech':
+					skipped.why === 'little-speech'
+						? `has speech in only ${Math.round(skipped.speechShare * 100)}% of it`
+						: '',
+				'long-recording':
+					skipped.why === 'long-recording'
+						? skipped.ownSpeechSeconds === undefined
+							? "is long and couldn't be checked for speech"
+							: `is long and has ${formatDuration(skipped.ownSpeechSeconds)} of speech heard only by the microphone`
+						: '',
+				'unknown-length': 'is of unknown length',
+			}[skipped.why];
+			const trimmed = skipped.removesSilence ? ' after removing silence' : '';
+			const send =
+				skipped.sendSeconds === undefined
+					? ` It would be sent to ${skipped.provider}${trimmed}.`
+					: ` ${formatDuration(skipped.sendSeconds)} would be sent to ${skipped.provider}${trimmed}.`;
+			return {
+				title: '✋ Waiting for your OK',
+				description: `${length} ${why}, so it wasn't sent automatically.${send}`,
+				retry: 'confirm',
+			};
+		}
 	}
 }
 
@@ -267,10 +430,13 @@ export const transcription = {
 		mutationFn: async ({
 			recordingId,
 			useOriginalAudio = false,
+			approved,
 		}: {
 			recordingId: string;
 			/** Send the recording as is: no silence removal, no compression */
 			useOriginalAudio?: boolean;
+			/** The user's OK to a recording that waited for it */
+			approved?: { settings: string; ask: AskReason };
 		}): Promise<Result<TranscriptionOutcome, WhisperingError>> => {
 			if (!transcriptionInFlight.claim(recordingId)) {
 				return Ok({ kind: 'skipped', reason: 'already-transcribing' });
@@ -278,6 +444,7 @@ export const transcription = {
 			try {
 				return await transcribeAndUpdateRecording(recordingId, {
 					useOriginalAudio,
+					approved,
 				});
 			} finally {
 				transcriptionInFlight.release(recordingId);
@@ -357,7 +524,13 @@ async function transcribeInTurn(recordingIds: string[]) {
  */
 async function transcribeAndUpdateRecording(
 	recordingId: string,
-	{ useOriginalAudio = false }: { useOriginalAudio?: boolean } = {},
+	{
+		useOriginalAudio = false,
+		approved,
+	}: {
+		useOriginalAudio?: boolean;
+		approved?: { settings: string; ask: AskReason };
+	} = {},
 ): Promise<Result<TranscriptionOutcome, WhisperingError>> {
 	// Gone, or being deleted (its row goes once its audio is deleted): not
 	// wanted any more, so not even read
@@ -404,6 +577,8 @@ async function transcribeAndUpdateRecording(
 			useOriginalAudio,
 			durationSeconds: current.duration,
 			stillWanted: isWanted,
+			speech: current.speech,
+			approved,
 		});
 	} catch (error) {
 		// Not left looking like it is still transcribing
@@ -463,14 +638,38 @@ export async function transcribeBlob(
 		durationSeconds,
 		sourcePath,
 		stillWanted,
+		speech,
+		ask,
+		approved,
 	}: {
 		useOriginalAudio?: boolean;
 		durationSeconds?: number;
 		sourcePath?: string;
 		stillWanted?: () => boolean;
+		/** What the speech detector found; decides whether a failed
+		 * compression may fall back to the original on its own */
+		speech?: SpeechStats;
+		/** Ask before sending: compress, then return what would be sent
+		 * instead of sending it */
+		ask?: AskReason;
+		/** The user's OK to a recording that was waiting: it holds for the
+		 * settings it was given for; with others it is asked again */
+		approved?: { settings: string; ask: AskReason };
 	} = {},
 ): Promise<Result<TranscriptionOutcome, WhisperingError>> {
 	const selectedService = settings.get('transcription.service');
+	const compressing =
+		!useOriginalAudio && settings.get('transcription.compressionEnabled');
+	const compressionOptions = settings.get('transcription.compressionOptions');
+	// What decides what goes out and where: the provider and how the audio
+	// is compressed
+	const sendSettings = JSON.stringify([
+		selectedService,
+		compressing ? compressionOptions.trim() : null,
+	]);
+	const mustAsk =
+		ask ??
+		(approved && approved.settings !== sendSettings ? approved.ask : undefined);
 
 	// Log transcription request
 	const startTime = Date.now();
@@ -487,11 +686,11 @@ export async function transcribeBlob(
 
 	// Compress audio if enabled, else pass through original blob
 	let audioToTranscribe = blob;
-	if (!useOriginalAudio && settings.get('transcription.compressionEnabled')) {
+	// Length of what would be sent, when known
+	let sendSeconds = durationSeconds;
+	if (compressing) {
 		// A stored legacy preset was upgraded once at startup
 		// (migrate-compression-settings)
-		const compressionOptions = settings.get('transcription.compressionOptions');
-
 		const { data: compressed, error: compressionError } =
 			await desktopServices.ffmpeg.compressAudioBlob(blob, compressionOptions, {
 				inputPath: sourcePath,
@@ -514,15 +713,18 @@ export async function transcribeBlob(
 				provider: selectedService,
 				error_message: failure,
 			});
-			// The original has no silence removed: only a recording known to be
-			// short goes out on its own; a longer one, or one of unknown or
-			// invalid length, waits
+			// The original has no silence removed: it goes out on its own only
+			// if known to be short and measured to hold enough speech; anything
+			// else (longer, unknown length, no usable measurement) waits
 			const isKnownShort =
 				durationSeconds !== undefined &&
 				Number.isFinite(durationSeconds) &&
 				durationSeconds >= 0 &&
-				durationSeconds <= AUTO_SEND_UNCOMPRESSED_MAX_SECONDS;
-			if (!isKnownShort) {
+				durationSeconds <= AUTO_SEND.uncompressedMaxSeconds;
+			const share = speechShare(speech);
+			const hasSpeech =
+				share !== undefined && share >= AUTO_SEND.minSpeechShare;
+			if (!isKnownShort || !hasSpeech) {
 				return Ok({
 					kind: 'skipped',
 					reason: 'compression-failed',
@@ -544,6 +746,8 @@ export async function transcribeBlob(
 			// Use compressed blob and notify user of success
 			const compressedBlob = compressed.blob;
 			audioToTranscribe = compressedBlob;
+			sendSeconds =
+				compressed.audio.kind === 'some' ? compressed.audio.seconds : undefined;
 			const compressionRatio = Math.round(
 				(1 - compressedBlob.size / blob.size) * 100,
 			);
@@ -559,6 +763,22 @@ export async function transcribeBlob(
 				compression_ratio: compressionRatio,
 			});
 		}
+	}
+
+	if (mustAsk) {
+		return Ok({
+			kind: 'skipped',
+			reason: 'awaiting-confirmation',
+			...mustAsk,
+			originalSeconds: durationSeconds,
+			sendSeconds,
+			settings: sendSettings,
+			provider: selectedService,
+			removesSilence:
+				compressing &&
+				trimsSilence(compressionOptions) &&
+				audioToTranscribe !== blob,
+		});
 	}
 
 	if (stillWanted && !stillWanted()) {

@@ -33,6 +33,16 @@ const recordingQuality = type({
 	finalizeError: 'string | null',
 });
 
+/** Mirrors `SpeechStats` in services/recorder/types.ts. */
+const speechStats = type({
+	analyzedSeconds: 'number',
+	speechSeconds: 'number',
+	micSpeechSeconds: 'number',
+	systemSpeechSeconds: 'number',
+	micOnlySpeechSeconds: 'number',
+	complete: 'boolean',
+});
+
 /** Audio recordings captured by the user. One row per recording session. */
 const recordings = defineTable(
 	type({
@@ -59,6 +69,10 @@ const recordings = defineTable(
 		// errors); only kept when something did. Added within version 2:
 		// optional, and builds that don't know it ignore it
 		'quality?': recordingQuality.or('undefined'),
+		// What the speech detector found while recording (native recorder);
+		// decides whether it is sent without asking. Added within version 2
+		// the same way
+		'speech?': speechStats.or('undefined'),
 		_v: '2',
 	}),
 ).migrate((row) => {

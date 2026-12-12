@@ -10,6 +10,7 @@ import {
 	hasQualityNotes,
 	isDamagedRecording,
 	type RecordingQuality,
+	type SpeechStats,
 } from '$lib/services/recorder/types';
 import { deviceConfig } from '$lib/state/device-config.svelte';
 import { recordings } from '$lib/state/recordings.svelte';
@@ -31,6 +32,8 @@ import { isBeingDeleted, trackAudioSave } from './recording-deletion';
 import { sound } from './sound';
 import { text } from './text';
 import {
+	type AskReason,
+	autoSendDecision,
 	describeSkippedTranscription,
 	type SkippedTranscription,
 	type TranscriptionOutcome,
@@ -431,6 +434,7 @@ async function stopHolding(release: () => boolean): Promise<void> {
 		warning,
 		filePath,
 		quality,
+		speech,
 	} = data;
 
 	// Announced before the mutex is released, so a start waiting for this
@@ -498,6 +502,8 @@ async function stopHolding(release: () => boolean): Promise<void> {
 			durationSeconds ?? (duration !== undefined ? duration / 1000 : undefined),
 		sourcePath: filePath,
 		quality,
+		speech,
+		origin: 'manual',
 		toastId,
 		completionTitle: '✨ Recording Complete!',
 		completionDescription: 'Recording saved and session closed successfully',
@@ -691,6 +697,7 @@ const startVadRecording = defineMutation({
 
 					await processRecordingPipeline({
 						blob,
+						origin: 'vad',
 						toastId,
 						completionTitle: '✨ Voice activated capture complete!',
 						completionDescription:
@@ -847,9 +854,12 @@ export const actions = {
 		mutationFn: async ({
 			recordingId,
 			useOriginalAudio = false,
+			approved,
 		}: {
 			recordingId: string;
 			useOriginalAudio?: boolean;
+			/** The user's OK to a recording that waited for it */
+			approved?: { settings: string; ask: AskReason };
 		}) => {
 			const toastId = nanoid();
 			if (!recordings.get(recordingId)) {
@@ -872,6 +882,7 @@ export const actions = {
 				await transcription.transcribeRecording({
 					recordingId,
 					useOriginalAudio,
+					approved,
 				});
 			if (transcribeError) {
 				notifyTranscriptionError(toastId, transcribeError, {
@@ -883,25 +894,14 @@ export const actions = {
 			if (outcome.kind === 'skipped') {
 				// Nothing was sent. Sent as is, only an empty recording is
 				// skipped, and sending again wouldn't change that.
-				const { title, description, canSendAsIs } =
-					describeSkippedTranscription(outcome);
+				const { title, description } = describeSkippedTranscription(outcome);
 				notify.info({
 					id: toastId,
 					title,
 					description,
-					action:
-						!useOriginalAudio && canSendAsIs
-							? {
-									type: 'button',
-									label: 'Transcribe anyway',
-									onClick: () => {
-										void actions.transcribeSavedRecording({
-											recordingId,
-											useOriginalAudio: true,
-										});
-									},
-								}
-							: undefined,
+					action: retryButton(recordingId, outcome, {
+						sentAsIs: useOriginalAudio,
+					}),
 				});
 				return Ok(undefined);
 			}
@@ -1039,6 +1039,7 @@ export const actions = {
 					const toastId = nanoid();
 					await processRecordingPipeline({
 						blob: audioBlob,
+						origin: 'upload',
 						toastId,
 						completionTitle: '📁 File uploaded successfully!',
 						completionDescription: file.name,
@@ -1175,7 +1176,59 @@ const BULK_SKIP_LABELS: Record<SkippedTranscription['reason'], string> = {
 	'recording-deleted': 'deleted before sending',
 	'already-transcribing': 'already being transcribed',
 	'trim-unverified': 'unchecked after trimming',
+	'awaiting-confirmation': 'waiting for your OK',
 };
+
+/** An ask reason without the decision it came with */
+function askReasonOf(reason: AskReason): AskReason {
+	switch (reason.why) {
+		case 'little-speech':
+			return { why: 'little-speech', speechShare: reason.speechShare };
+		case 'long-recording':
+			return {
+				why: 'long-recording',
+				ownSpeechSeconds: reason.ownSpeechSeconds,
+			};
+		case 'unknown-length':
+			return { why: 'unknown-length' };
+	}
+}
+
+/**
+ * The button a skipped transcription's notice offers: the OK to send a
+ * recording that waited for it (good for the settings it was measured
+ * with), or sending the original as is; none after an as-is send.
+ */
+function retryButton(
+	recordingId: string,
+	skipped: SkippedTranscription,
+	{ sentAsIs = false }: { sentAsIs?: boolean } = {},
+) {
+	const { retry } = describeSkippedTranscription(skipped);
+	if (retry === 'confirm' && skipped.reason === 'awaiting-confirmation') {
+		const approved = { settings: skipped.settings, ask: askReasonOf(skipped) };
+		return {
+			type: 'button',
+			label: 'Transcribe',
+			onClick: () => {
+				void actions.transcribeSavedRecording({ recordingId, approved });
+			},
+		} as const;
+	}
+	if (retry === 'as-is' && !sentAsIs) {
+		return {
+			type: 'button',
+			label: 'Transcribe anyway',
+			onClick: () => {
+				void actions.transcribeSavedRecording({
+					recordingId,
+					useOriginalAudio: true,
+				});
+			},
+		} as const;
+	}
+	return undefined;
+}
 
 /** Shows a transcription error in the given toast: our own errors as they
  * are (a warning stays a warning), anything else as the fallback with its
@@ -1238,11 +1291,19 @@ async function processRecordingPipeline({
 	durationSeconds,
 	sourcePath,
 	quality,
+	speech,
+	origin,
 	toastId,
 	completionTitle,
 	completionDescription,
 }: {
 	blob: Blob;
+	/** Where the audio came from: a recording started by hand (any method;
+	 * only the native one measures speech), a voice-activated capture, or an
+	 * uploaded file */
+	origin: 'manual' | 'vad' | 'upload';
+	/** Speech the native recorder's detector found, when it ran */
+	speech?: SpeechStats;
 	recordingId?: string;
 	/** Length of the audio in seconds, when known */
 	durationSeconds?: number;
@@ -1266,6 +1327,8 @@ async function processRecordingPipeline({
 		duration: durationSeconds,
 		// Kept only when something went wrong, so it can be checked later
 		quality: hasQualityNotes(quality) ? quality : undefined,
+		// Kept, so a later send can apply the same rules
+		speech,
 		transcriptionStatus: 'UNPROCESSED',
 	} as const;
 
@@ -1287,6 +1350,14 @@ async function processRecordingPipeline({
 	/** Gone, or being deleted (its row stays until its audio is gone) */
 	const isWanted = () =>
 		!isBeingDeleted(recording.id) && recordings.get(recording.id) !== undefined;
+	// Rules B and C hold back only the automatic send after a recording
+	// started by hand; voice-activated captures and uploads go as before, and
+	// a send the user asks for later is never held
+	const decision =
+		origin === 'manual'
+			? autoSendDecision({ durationSeconds, speech })
+			: ({ send: true } as const);
+	const ask = decision.send ? undefined : askReasonOf(decision);
 	// Held while this recording is sent, so a row's button or a bulk run
 	// doesn't send it a second time meanwhile. The ID is new, so it is free;
 	// if it somehow isn't, nothing is sent and the holder's claim stays.
@@ -1305,6 +1376,8 @@ async function processRecordingPipeline({
 						sourcePath,
 						// Deleted while being compressed: not sent
 						stillWanted: isWanted,
+						speech,
+						ask,
 					});
 
 		// Await transcription first (latency-critical path)
@@ -1344,10 +1417,10 @@ async function processRecordingPipeline({
 		if (outcome.kind === 'skipped') {
 			// Nothing was sent: no delivery or transformation. The recording stays
 			// unprocessed and, once its audio is saved, can be sent as is.
-			const { title, description, canSendAsIs } =
+			const { title, description, retry } =
 				describeSkippedTranscription(outcome);
-			// Only a recording that can be sent as is is known to hold audio
-			const saved = canSendAsIs ? 'The audio' : 'The recording file';
+			// Only a recording that can still be sent is known to hold audio
+			const saved = retry ? 'The audio' : 'The recording file';
 			const { error: saveAudioError } = await saveAudioPromise;
 			// Deleted meanwhile: nothing is kept to point to or send
 			if (!isWanted()) {
@@ -1366,19 +1439,8 @@ async function processRecordingPipeline({
 			notify.info({
 				id: transcribeToastId,
 				title,
-				description: `${description} ${saved} is ${canSendAsIs ? 'saved' : 'kept'} in Recordings.`,
-				action: canSendAsIs
-					? {
-							type: 'button',
-							label: 'Transcribe anyway',
-							onClick: () => {
-								void actions.transcribeSavedRecording({
-									recordingId: recording.id,
-									useOriginalAudio: true,
-								});
-							},
-						}
-					: undefined,
+				description: `${description} ${saved} is ${retry ? 'saved' : 'kept'} in Recordings.`,
+				action: retryButton(recording.id, outcome),
 			});
 			return;
 		}
