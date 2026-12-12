@@ -1,7 +1,10 @@
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { stopRecordingAfterFailure } from '$lib/query/actions';
 import { notify } from '$lib/query/notify';
-import { shouldShowRecorderWarning } from '$lib/query/recorder';
+import {
+	currentRecordingId,
+	shouldShowRecorderWarning,
+} from '$lib/query/recorder';
 
 /** Must match RECORDER_WARNING_EVENT in src-tauri/src/recorder/commands.rs */
 const RECORDER_WARNING_EVENT = 'recorder-warning';
@@ -30,6 +33,14 @@ export function registerRecorderWarnings() {
 		// An event can still arrive after cleanup, before unlisten has run
 		if (disposed) return;
 		if (fatal) {
+			// A late notice about a recording that has already ended (stopped or
+			// cancelled): a newer one may be running, so nothing is shown
+			if (currentRecordingId() !== recordingId) {
+				console.warn(
+					`Recorder gave up on recording ${recordingId}, no longer in progress: ${message}`,
+				);
+				return;
+			}
 			// Stays until dismissed: the recording ended without the user
 			notify.error({
 				title: '❌ Recording stopped',

@@ -1,7 +1,7 @@
 import { Ok } from 'wellcrafted/result';
 // import { extension } from '@epicenter/extension';
 import type { PlaySoundService } from '.';
-import { audioElements } from './assets';
+import { audioElements, stopAllAudioElements } from './assets';
 
 export function createPlaySoundServiceWeb(): PlaySoundService {
 	return {
@@ -12,5 +12,6 @@ export function createPlaySoundServiceWeb(): PlaySoundService {
 			}
 			return Ok(undefined);
 		},
+		stopAll: stopAllAudioElements,
 	};
 }

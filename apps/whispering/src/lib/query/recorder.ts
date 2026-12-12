@@ -215,6 +215,11 @@ export const recorder = {
 			// next start
 			let started = false;
 			try {
+				// New app sounds stay silent from here on (isCapturingSystemAudio);
+				// one still playing is cut off before capture opens, so it isn't
+				// recorded
+				if (currentRecording.capturesSystemAudio) services.sound.stopAll();
+
 				// Prepare recording parameters based on which method we're using
 				const baseParams = {
 					recordingId,

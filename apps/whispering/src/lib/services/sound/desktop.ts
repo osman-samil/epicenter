@@ -1,6 +1,6 @@
 import { tryAsync } from 'wellcrafted/result';
 import type { PlaySoundService } from '.';
-import { audioElements } from './assets';
+import { audioElements, stopAllAudioElements } from './assets';
 import { SoundError } from './types';
 
 export function createPlaySoundServiceDesktop(): PlaySoundService {
@@ -12,5 +12,6 @@ export function createPlaySoundServiceDesktop(): PlaySoundService {
 				},
 				catch: (error) => SoundError.Play({ cause: error }),
 			}),
+		stopAll: stopAllAudioElements,
 	};
 }

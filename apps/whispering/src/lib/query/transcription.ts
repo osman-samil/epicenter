@@ -62,8 +62,9 @@ export type SkippedTranscription =
 			kind: 'skipped';
 			reason: 'damaged-recording';
 			message: string;
-			/** Whether the saved file holds any audio */
-			hasAudio: boolean;
+			/** Whether the saved file holds at least one complete audio frame;
+			 * `unreadable` when its header couldn't be parsed, so it's unknown */
+			savedAudio: 'some' | 'none' | 'unreadable';
 	  };
 
 /**
@@ -99,25 +100,26 @@ export function describeSkippedTranscription(skipped: SkippedTranscription): {
 		case 'damaged-recording':
 			return {
 				title: '⚠️ Recording incomplete',
-				description: skipped.hasAudio
-					? `${skipped.message} What was saved wasn't sent automatically.`
-					: `${skipped.message} No audio was saved, so nothing was sent.`,
-				canSendAsIs: skipped.hasAudio,
+				description: {
+					some: `${skipped.message} What was saved wasn't sent automatically.`,
+					none: `${skipped.message} No audio was saved, so nothing was sent.`,
+					unreadable: `${skipped.message} We couldn't tell whether any audio was saved, so nothing was sent.`,
+				}[skipped.savedAudio],
+				canSendAsIs: skipped.savedAudio === 'some',
 			};
 	}
 }
 
 /**
- * Whether a blob is a WAV file with no audio frames: its header says the data
- * chunk is empty and nothing follows it (a header that was never finalized
- * still has bytes after it). Anything else counts as not empty.
+ * Complete audio frames actually present after a WAV file's data chunk
+ * header, whatever the header claims (a file that wasn't closed properly may
+ * claim more or less); a trailing partial frame doesn't count. Null when the
+ * blob isn't a WAV file with a valid `fmt ` chunk followed by a `data` chunk
+ * in its first 512 bytes.
  */
-/**
- * Bytes actually present after a WAV file's data chunk header, whatever the
- * header claims (a file that wasn't closed properly may claim more or less).
- * Null when the blob isn't a WAV file with a data chunk in its first 512 bytes.
- */
-export async function wavDataBytesOnDisk(blob: Blob): Promise<number | null> {
+export async function wavAudioOnDisk(
+	blob: Blob,
+): Promise<{ frames: number; seconds: number } | null> {
 	const header = new DataView(await blob.slice(0, 512).arrayBuffer());
 	const tag = (offset: number) =>
 		String.fromCharCode(
@@ -129,16 +131,37 @@ export async function wavDataBytesOnDisk(blob: Blob): Promise<number | null> {
 	if (header.byteLength < 12 || tag(0) !== 'RIFF' || tag(8) !== 'WAVE') {
 		return null;
 	}
+	let format: { sampleRate: number; blockAlign: number } | null = null;
 	let offset = 12;
 	while (offset + 8 <= header.byteLength) {
 		const size = header.getUint32(offset + 4, true);
-		if (tag(offset) === 'data') return Math.max(0, blob.size - (offset + 8));
+		const body = offset + 8;
+		if (tag(offset) === 'fmt ') {
+			// sampleRate at +4 and blockAlign at +12 of the chunk body
+			if (size < 16 || body + 16 > header.byteLength) return null;
+			format = {
+				sampleRate: header.getUint32(body + 4, true),
+				blockAlign: header.getUint16(body + 12, true),
+			};
+			if (format.sampleRate === 0 || format.blockAlign === 0) return null;
+		} else if (tag(offset) === 'data') {
+			if (!format) return null;
+			const frames = Math.floor(
+				Math.max(0, blob.size - body) / format.blockAlign,
+			);
+			return { frames, seconds: frames / format.sampleRate };
+		}
 		// Chunks are padded to an even size
-		offset += 8 + size + (size % 2);
+		offset = body + size + (size % 2);
 	}
 	return null;
 }
 
+/**
+ * Whether a blob is a WAV file with no audio frames: its header says the data
+ * chunk is empty and nothing follows it (a header that was never finalized
+ * still has bytes after it). Anything else counts as not empty.
+ */
 export async function isEmptyWav(blob: Blob): Promise<boolean> {
 	const header = new DataView(await blob.slice(0, 512).arrayBuffer());
 	const tag = (offset: number) =>

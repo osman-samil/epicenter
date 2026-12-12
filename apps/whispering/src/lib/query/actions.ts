@@ -1,6 +1,6 @@
 import { nanoid } from 'nanoid/non-secure';
 import { defineErrors } from 'wellcrafted/error';
-import { Ok } from 'wellcrafted/result';
+import { Ok, tryAsync } from 'wellcrafted/result';
 import { rpc } from '$lib/query';
 import { defineMutation } from '$lib/query/client';
 import { WhisperingErr } from '$lib/result';
@@ -33,7 +33,7 @@ import {
 	type TranscriptionOutcome,
 	transcribeBlob,
 	transcription,
-	wavDataBytesOnDisk,
+	wavAudioOnDisk,
 } from './transcription';
 import { transformer } from './transformer';
 
@@ -85,14 +85,15 @@ export function stopRecordingAfterFailure(recordingId: string) {
 }
 
 /** Ends a recording operation, then runs a failure stop that waited for it
- * if its recording is still in progress; otherwise just forgets it. */
-function releaseRecordingOperation() {
+ * if its recording is still in progress; otherwise just forgets it. Returns
+ * whether that stop was started. */
+function releaseRecordingOperation(): boolean {
 	isRecordingOperationBusy = false;
 	const pending = pendingFailureStopId;
 	pendingFailureStopId = null;
-	if (pending && pending === currentRecordingId()) {
-		void stopManualRecording(undefined);
-	}
+	if (!pending || pending !== currentRecordingId()) return false;
+	void stopManualRecording(undefined);
+	return true;
 }
 
 // Internal mutations for manual recording
@@ -118,11 +119,23 @@ const startManualRecording = defineMutation({
 		const { data: deviceAcquisitionOutcome, error: startRecordingError } =
 			await recorder.startRecording({ toastId });
 
-		// Release mutex after the actual start operation completes
-		releaseRecordingOperation();
-
 		if (startRecordingError) {
+			// Release mutex after the actual start operation completes
+			releaseRecordingOperation();
 			notify.error({ id: toastId, ...startRecordingError });
+			return Ok(undefined);
+		}
+
+		// Track start time for duration calculation, before the mutex is
+		// released, so a stop that waited for this start measures from here
+		manualRecordingStartTime = Date.now();
+		// Release mutex after the actual start operation completes. If the
+		// recorder gave up on this recording meanwhile, it is being stopped now
+		// and the warning listener has said so: nothing to announce or keep
+		// (not even a fallback device as the selection).
+		if (releaseRecordingOperation()) {
+			notify.dismiss(toastId);
+			console.info('Recording started, but is already being stopped');
 			return Ok(undefined);
 		}
 
@@ -182,8 +195,6 @@ const startManualRecording = defineMutation({
 				}
 			}
 		}
-		// Track start time for duration calculation
-		manualRecordingStartTime = Date.now();
 		console.info('Recording started');
 		sound.playSoundIfEnabled('manual-start');
 		return Ok(undefined);
@@ -736,10 +747,21 @@ async function skipDamagedRecording(
 		quality?.writeError ??
 		quality?.finalizeError ??
 		'The recording file is incomplete.';
-	// The recorder writes raw PCM, so any byte after the header is audio,
-	// whatever the header (maybe never updated) claims
-	const hasAudio = ((await wavDataBytesOnDisk(blob)) ?? blob.size) > 0;
-	return Ok({ kind: 'skipped', reason: 'damaged-recording', message, hasAudio });
+	// The recorder writes raw PCM, so every complete frame after the header is
+	// audio, whatever the header (maybe never updated) claims. A header that
+	// can't be parsed, or a file that can't be read, leaves it unknown.
+	const { data: saved } = await tryAsync({
+		try: () => wavAudioOnDisk(blob),
+		catch: () => Ok(null),
+	});
+	const savedAudio =
+		saved == null ? 'unreadable' : saved.frames > 0 ? 'some' : 'none';
+	return Ok({
+		kind: 'skipped',
+		reason: 'damaged-recording',
+		message,
+		savedAudio,
+	});
 }
 
 async function processRecordingPipeline({
@@ -835,12 +857,14 @@ async function processRecordingPipeline({
 		// unprocessed and, once its audio is saved, can be sent as is.
 		const { title, description, canSendAsIs } =
 			describeSkippedTranscription(outcome);
+		// Only a recording that can be sent as is is known to hold audio
+		const saved = canSendAsIs ? 'The audio' : 'The recording file';
 		const { error: saveAudioError } = await saveAudioPromise;
 		if (saveAudioError) {
 			notify.warning({
 				id: transcribeToastId,
 				title,
-				description: `${description} The audio could not be saved either.`,
+				description: `${description} ${saved} could not be saved either.`,
 				action: { type: 'more-details', error: saveAudioError },
 			});
 			return;
@@ -848,7 +872,7 @@ async function processRecordingPipeline({
 		notify.info({
 			id: transcribeToastId,
 			title,
-			description: `${description} The audio is saved in Recordings.`,
+			description: `${description} ${saved} is ${canSendAsIs ? 'saved' : 'kept'} in Recordings.`,
 			action: canSendAsIs
 				? {
 						type: 'button',

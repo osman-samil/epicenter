@@ -7,8 +7,12 @@
 
 use crate::recorder::engine::CaptureSpec;
 
-/// Device entry that records only the default output (headphones or speakers)
-pub const SYSTEM_AUDIO_DEVICE: &str = "Sistem sesi (varsayılan çıkış)";
+/// Device entry that records only system audio: every active output
+pub const SYSTEM_AUDIO_DEVICE: &str = "Sistem sesi (tüm çıkışlar)";
+
+/// What the first system audio build called that entry; selections saved
+/// then keep working
+const LEGACY_SYSTEM_AUDIO_DEVICE: &str = "Sistem sesi (varsayılan çıkış)";
 
 /// Appended to a microphone's name for the entry that mixes it with system audio
 pub const SYSTEM_AUDIO_MIX_SUFFIX: &str = " + sistem sesi";
@@ -31,7 +35,9 @@ pub fn extra_device_names(microphones: &[String]) -> Vec<String> {
 /// What a selected device name records. Plain names (including "default")
 /// are microphones.
 pub fn capture_spec(device_name: &str, output_rate: u32) -> CaptureSpec {
-    let (microphone, system_audio) = if device_name == SYSTEM_AUDIO_DEVICE {
+    let (microphone, system_audio) = if device_name == SYSTEM_AUDIO_DEVICE
+        || device_name == LEGACY_SYSTEM_AUDIO_DEVICE
+    {
         (None, true)
     } else if let Some(microphone) = device_name.strip_suffix(SYSTEM_AUDIO_MIX_SUFFIX) {
         (Some(microphone.to_string()), true)
@@ -93,7 +99,7 @@ mod tests {
         assert_eq!(
             extra,
             vec![
-                "Sistem sesi (varsayılan çıkış)",
+                "Sistem sesi (tüm çıkışlar)",
                 "Mikrofon Dizisi (Senary Audio) + sistem sesi",
                 "Kulaklık (WH-1000XM6) + sistem sesi",
             ]

@@ -1,3 +1,4 @@
+import { Ok, trySync } from 'wellcrafted/result';
 import type { WhisperingSoundNames } from '$lib/constants/sounds';
 import {
 	default as captureVadSoundSrc,
@@ -20,3 +21,22 @@ export const audioElements = {
 	transcriptionComplete: new Audio(transcriptionCompleteSoundSrc),
 	transformationComplete: new Audio(transformationCompleteSoundSrc),
 } satisfies Record<WhisperingSoundNames, HTMLAudioElement>;
+
+/**
+ * Pauses and rewinds every app sound. Never throws: one that can't be
+ * stopped is logged and the others are still stopped.
+ */
+export function stopAllAudioElements(): void {
+	for (const [name, element] of Object.entries(audioElements)) {
+		trySync({
+			try: () => {
+				element.pause();
+				element.currentTime = 0;
+			},
+			catch: (error) => {
+				console.warn(`Could not stop sound "${name}":`, error);
+				return Ok(undefined);
+			},
+		});
+	}
+}

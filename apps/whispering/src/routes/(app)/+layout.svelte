@@ -5,6 +5,7 @@
 	import { MediaQuery } from 'svelte/reactivity';
 	import { goto } from '$app/navigation';
 	import { migrateCompressionSettings } from '$lib/migration/migrate-compression-settings';
+	import { migrateDeviceNames } from '$lib/migration/migrate-device-names';
 	import { migrateOldSettings } from '$lib/migration/migrate-settings';
 	import { rpc } from '$lib/query';
 	import { services } from '$lib/services';
@@ -14,8 +15,11 @@
 	import { registerRecorderWarnings } from './_layout-utils/register-recorder-warnings';
 
 	// Migrate old monolithic settings blob to per-key stores (one-time, idempotent),
-	// then upgrade a stored legacy compression preset (one-time)
-	migrateOldSettings().then(migrateCompressionSettings);
+	// then rename a saved device entry listed under a new name (every start,
+	// idempotent), then upgrade a stored legacy compression preset (one-time)
+	migrateOldSettings()
+		.then(migrateDeviceNames)
+		.then(migrateCompressionSettings);
 
 	let { children } = $props();
 

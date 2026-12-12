@@ -56,17 +56,31 @@ const enumerateDevices = async (): Promise<Result<Device[], RecorderError>> => {
 
 /**
  * Device entries the Rust side adds for recording what the computer plays.
- * Must match SYSTEM_AUDIO_DEVICE and SYSTEM_AUDIO_MIX_SUFFIX in
- * src-tauri/src/recorder/system_audio.rs.
+ * Must match SYSTEM_AUDIO_DEVICE, LEGACY_SYSTEM_AUDIO_DEVICE and
+ * SYSTEM_AUDIO_MIX_SUFFIX in src-tauri/src/recorder/system_audio.rs.
  */
-const SYSTEM_AUDIO_DEVICE = 'Sistem sesi (varsayılan çıkış)';
+const SYSTEM_AUDIO_DEVICE = 'Sistem sesi (tüm çıkışlar)';
+/** What the first system audio build called that entry */
+const LEGACY_SYSTEM_AUDIO_DEVICE = 'Sistem sesi (varsayılan çıkış)';
 const SYSTEM_AUDIO_MIX_SUFFIX = ' + sistem sesi';
+
+/**
+ * The name an entry is listed under today: a selection saved under the
+ * entry's earlier name gets its current one; anything else is unchanged.
+ */
+export function upgradeLegacyDeviceName(deviceId: string): string {
+	return deviceId === LEGACY_SYSTEM_AUDIO_DEVICE
+		? SYSTEM_AUDIO_DEVICE
+		: deviceId;
+}
 
 /** What a device entry records */
 type CaptureMode = 'microphone' | 'microphone-and-system' | 'system';
 
 function captureModeOf(deviceId: string): CaptureMode {
-	if (deviceId === SYSTEM_AUDIO_DEVICE) return 'system';
+	if (upgradeLegacyDeviceName(deviceId) === SYSTEM_AUDIO_DEVICE) {
+		return 'system';
+	}
 	if (deviceId.endsWith(SYSTEM_AUDIO_MIX_SUFFIX)) {
 		return 'microphone-and-system';
 	}
@@ -95,13 +109,16 @@ const NO_FALLBACK_MESSAGES: Record<CaptureMode, string> = {
  */
 function acquireDevice({
 	deviceIds,
-	selectedDeviceId,
+	selectedDeviceId: savedDeviceId,
 	sendStatus,
 }: {
 	deviceIds: DeviceIdentifier[];
 	selectedDeviceId: DeviceIdentifier | null;
 	sendStatus: UpdateStatusMessageFn;
 }): Result<DeviceAcquisitionOutcome, RecorderError> {
+	// A selection saved under an entry's earlier name is that entry
+	const selectedDeviceId =
+		savedDeviceId && asDeviceIdentifier(upgradeLegacyDeviceName(savedDeviceId));
 	if (selectedDeviceId && deviceIds.includes(selectedDeviceId)) {
 		return Ok({ outcome: 'success', deviceId: selectedDeviceId });
 	}
