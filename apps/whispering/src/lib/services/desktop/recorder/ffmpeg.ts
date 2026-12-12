@@ -119,20 +119,61 @@ export const FFMPEG_SMALLEST_COMPRESSION_OPTIONS =
 	FFMPEG_DEFAULT_COMPRESSION_OPTIONS.replace('-b:a 32k', '-b:a 16k');
 
 /**
- * Maps a stored preset from before pause trimming to its current version.
- * Custom options pass through unchanged.
+ * The default preset as an interim build (fde1471d46) stored it: pauses
+ * already capped, but the first 100 ms of a sound still detected away with
+ * nothing kept before it, so short words lost their start.
  */
-export function upgradeLegacyCompressionOptions(options: string): string {
-	if (options === FFMPEG_LEGACY_DEFAULT_COMPRESSION_OPTIONS) {
-		return FFMPEG_DEFAULT_COMPRESSION_OPTIONS;
+const FFMPEG_INTERIM_DEFAULT_COMPRESSION_OPTIONS =
+	'-af silenceremove=start_periods=1:start_duration=0.1:start_threshold=-50dB:stop_periods=-1:stop_duration=0.7:stop_silence=0.3:stop_threshold=-50dB:detection=peak,aformat=sample_fmts=s16:sample_rates=16000:channel_layouts=mono -c:a libopus -b:a 32k -ar 16000 -ac 1 -compression_level 10';
+
+const at16k = (options: string) => options.replace('-b:a 32k', '-b:a 16k');
+
+/** Earlier built-in presets and the current one each becomes. `interim`
+ * marks the ones the first upgrade (migration v1) didn't know. */
+const PRESET_UPGRADES: readonly {
+	old: string;
+	current: string;
+	interim: boolean;
+}[] = [
+	{
+		old: FFMPEG_LEGACY_DEFAULT_COMPRESSION_OPTIONS,
+		current: FFMPEG_DEFAULT_COMPRESSION_OPTIONS,
+		interim: false,
+	},
+	{
+		old: at16k(FFMPEG_LEGACY_DEFAULT_COMPRESSION_OPTIONS),
+		current: FFMPEG_SMALLEST_COMPRESSION_OPTIONS,
+		interim: false,
+	},
+	{
+		old: FFMPEG_INTERIM_DEFAULT_COMPRESSION_OPTIONS,
+		current: FFMPEG_DEFAULT_COMPRESSION_OPTIONS,
+		interim: true,
+	},
+	{
+		old: at16k(FFMPEG_INTERIM_DEFAULT_COMPRESSION_OPTIONS),
+		current: FFMPEG_SMALLEST_COMPRESSION_OPTIONS,
+		interim: true,
+	},
+];
+
+/**
+ * Maps a stored earlier built-in preset (also with surrounding whitespace,
+ * which FFmpeg ignores) to its current version. Custom options pass through
+ * unchanged. `since: '1'` is for a device the first upgrade already ran on:
+ * it upgraded the exact earlier presets, so one still stored exactly was put
+ * back by hand and stays; it missed the interim ones and padded ones.
+ */
+export function upgradeLegacyCompressionOptions(
+	options: string,
+	{ since }: { since?: '1' } = {},
+): string {
+	const upgrade = PRESET_UPGRADES.find(({ old }) => old === options.trim());
+	if (!upgrade) return options;
+	if (since === '1' && !upgrade.interim && options === upgrade.old) {
+		return options;
 	}
-	if (
-		options ===
-		FFMPEG_LEGACY_DEFAULT_COMPRESSION_OPTIONS.replace('-b:a 32k', '-b:a 16k')
-	) {
-		return FFMPEG_SMALLEST_COMPRESSION_OPTIONS;
-	}
-	return options;
+	return upgrade.current;
 }
 
 /**
