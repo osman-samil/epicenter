@@ -12,9 +12,8 @@
 	import RotateCcwIcon from '@lucide/svelte/icons/rotate-ccw';
 	import TrashIcon from '@lucide/svelte/icons/trash-2';
 	import { createMutation } from '@tanstack/svelte-query';
-	import { nanoid } from 'nanoid/non-secure';
 	import { rpc } from '$lib/query';
-	import { describeSkippedTranscription } from '$lib/query/transcription';
+	import { transcriptionInFlight } from '$lib/query/transcription';
 	import { recordings } from '$lib/state/recordings.svelte';
 	import { transformationRuns } from '$lib/state/transformation-runs.svelte';
 	import { createCopyFn } from '$lib/utils/createCopyFn';
@@ -23,10 +22,6 @@
 	import EditRecordingModal from './EditRecordingModal.svelte';
 	import TransformationPicker from './TransformationPicker.svelte';
 	import ViewTransformationRunsDialog from './ViewTransformationRunsDialog.svelte';
-
-	const transcribeRecording = createMutation(
-		() => rpc.transcription.transcribeRecording.options,
-	);
 
 	const downloadRecording = createMutation(
 		() => rpc.download.downloadRecording.options,
@@ -39,6 +34,11 @@
 	);
 
 	const recording = $derived(recordings.get(recordingId));
+
+	/** Being sent right now by any path (this button, bulk, the automatic
+	 * transcription after recording); a status left at TRANSCRIBING by a
+	 * crash isn't, so it can be retried */
+	const inFlight = $derived(transcriptionInFlight.has(recordingId));
 </script>
 
 <div class="flex items-center gap-1">
@@ -50,77 +50,30 @@
 		<Skeleton class="size-8" />
 	{:else}
 		<Button
-			tooltip={recording.transcriptionStatus === 'UNPROCESSED'
-				? 'Start transcribing this recording'
-				: recording.transcriptionStatus === 'TRANSCRIBING'
-					? 'Currently transcribing...'
-					: recording.transcriptionStatus === 'DONE'
-						? 'Retry transcription'
-						: 'Transcription failed - click to try again'}
+			tooltip={inFlight
+				? 'Currently transcribing...'
+				: recording.transcriptionStatus === 'UNPROCESSED'
+					? 'Start transcribing this recording'
+					: recording.transcriptionStatus === 'TRANSCRIBING'
+						? 'Transcription was interrupted - click to try again'
+						: recording.transcriptionStatus === 'DONE'
+							? 'Retry transcription'
+							: 'Transcription failed - click to try again'}
+			disabled={inFlight}
 			onclick={() => {
-				// Fixed now, so a later click on the toast's button sends this
-				// recording even if the row shows another one by then
-				const clickedRecording = recording;
-				const clickedRecordingId = recording.id;
-				const toastId = nanoid();
-				rpc.notify.loading({
-					id: toastId,
-					title: '📋 Transcribing...',
-					description: 'Your recording is being transcribed...',
-				});
-				transcribeRecording.mutate({ recording: clickedRecording }, {
-					onError: (error) => {
-						if (error.name === 'WhisperingError') {
-							rpc.notify.error({ id: toastId, ...error });
-							return;
-						}
-						rpc.notify.error({
-							id: toastId,
-							title: '❌ Failed to transcribe recording',
-							description: 'Your recording could not be transcribed.',
-							action: { type: 'more-details', error: error },
-						});
-					},
-					onSuccess: (outcome) => {
-						if (outcome.kind === 'skipped') {
-							// Nothing was sent; the transcript and status are unchanged
-							const { title, description, canSendAsIs } =
-								describeSkippedTranscription(outcome);
-							rpc.notify.info({
-								id: toastId,
-								title,
-								description,
-								action: canSendAsIs
-									? {
-											type: 'button',
-											label: 'Transcribe anyway',
-											onClick: () => {
-												void rpc.actions.transcribeRecordingAsIs(
-													clickedRecordingId,
-												);
-											},
-										}
-									: undefined,
-							});
-							return;
-						}
-
-						rpc.sound.playSoundIfEnabled('transcriptionComplete');
-
-						rpc.delivery.deliverTranscriptionResult({
-							text: outcome.text,
-							toastId,
-						});
-					},
-				});
+				// The action shows its own notifications: this row unmounts if the
+				// recording is deleted meanwhile
+				void rpc.actions.transcribeSavedRecording({ recordingId: recording.id });
 			}}
 			variant="ghost"
 			size="icon"
 		>
-			{#if recording.transcriptionStatus === 'UNPROCESSED'}
+			{#if inFlight}
+				<EllipsisIcon class="size-4" />
+			{:else if recording.transcriptionStatus === 'UNPROCESSED'}
 				<PlayIcon class="size-4" />
 			{:else if recording.transcriptionStatus === 'TRANSCRIBING'}
-				<EllipsisIcon class="size-4" />
+				<RotateCcwIcon class="size-4" />
 			{:else if recording.transcriptionStatus === 'DONE'}
 				<RepeatIcon class="size-4 text-green-500" />
 			{:else if recording.transcriptionStatus === 'FAILED'}

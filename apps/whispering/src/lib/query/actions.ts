@@ -1,9 +1,9 @@
 import { nanoid } from 'nanoid/non-secure';
 import { defineErrors } from 'wellcrafted/error';
-import { Ok, tryAsync } from 'wellcrafted/result';
+import { Ok, type Result, tryAsync } from 'wellcrafted/result';
 import { rpc } from '$lib/query';
 import { defineMutation } from '$lib/query/client';
-import { WhisperingErr } from '$lib/result';
+import { type WhisperingError, WhisperingErr } from '$lib/result';
 import { services } from '$lib/services';
 import { currentNativeRecording } from '$lib/services/desktop/recorder/cpal';
 import {
@@ -31,9 +31,11 @@ import { sound } from './sound';
 import { text } from './text';
 import {
 	describeSkippedTranscription,
+	type SkippedTranscription,
 	type TranscriptionOutcome,
 	transcribeBlob,
 	transcription,
+	transcriptionInFlight,
 	wavAudioOnDisk,
 } from './transcription';
 import { transformer } from './transformer';
@@ -554,8 +556,7 @@ let pushToTalkHeld = false;
 /** The push-to-talk press that started a recording, until its release:
  * that release stops only this recording. A press that was refused (a
  * recording or operation was already running) has none. */
-let pushToTalkPress: { recordingId?: string; released: boolean } | null =
-	null;
+let pushToTalkPress: { recordingId?: string; released: boolean } | null = null;
 
 async function pushToTalkPressed() {
 	if (pushToTalkHeld) return;
@@ -833,15 +834,24 @@ export const actions = {
 	}),
 
 	/**
-	 * Sends a saved recording as is (no silence removal, no compression) and
-	 * delivers the text: for a recording that silence removal emptied.
+	 * Transcribes a saved recording (from Recordings) and delivers the text.
+	 * With `useOriginalAudio` it goes as is, no silence removal or
+	 * compression: for a recording that silence removal emptied. The
+	 * notifications live here, not in the row: a row unmounts when its
+	 * recording is deleted, and a component's mutate callbacks never run
+	 * after that.
 	 */
-	transcribeRecordingAsIs: defineMutation({
-		mutationKey: ['commands', 'transcribeRecordingAsIs'] as const,
-		mutationFn: async (recordingId: string) => {
+	transcribeSavedRecording: defineMutation({
+		mutationKey: ['commands', 'transcribeSavedRecording'] as const,
+		mutationFn: async ({
+			recordingId,
+			useOriginalAudio = false,
+		}: {
+			recordingId: string;
+			useOriginalAudio?: boolean;
+		}) => {
 			const toastId = nanoid();
-			const recording = recordings.get(recordingId);
-			if (!recording) {
+			if (!recordings.get(recordingId)) {
 				notify.error({
 					id: toastId,
 					title: '❌ Recording not found',
@@ -853,30 +863,45 @@ export const actions = {
 			notify.loading({
 				id: toastId,
 				title: '📋 Transcribing...',
-				description: 'Sending the recording without removing silence...',
+				description: useOriginalAudio
+					? 'Sending the recording without removing silence...'
+					: 'Your recording is being transcribed...',
 			});
 			const { data: outcome, error: transcribeError } =
 				await transcription.transcribeRecording({
-					recording,
-					useOriginalAudio: true,
+					recordingId,
+					useOriginalAudio,
 				});
 			if (transcribeError) {
-				if (transcribeError.name === 'WhisperingError') {
-					notify.error({ id: toastId, ...transcribeError });
-					return Ok(undefined);
-				}
-				notify.error({
-					id: toastId,
+				notifyTranscriptionError(toastId, transcribeError, {
 					title: '❌ Failed to transcribe recording',
 					description: 'Your recording could not be transcribed.',
-					action: { type: 'more-details', error: transcribeError },
 				});
 				return Ok(undefined);
 			}
 			if (outcome.kind === 'skipped') {
-				// Only an empty recording; sending again wouldn't change that
-				const { title, description } = describeSkippedTranscription(outcome);
-				notify.info({ id: toastId, title, description });
+				// Nothing was sent. Sent as is, only an empty recording is
+				// skipped, and sending again wouldn't change that.
+				const { title, description, canSendAsIs } =
+					describeSkippedTranscription(outcome);
+				notify.info({
+					id: toastId,
+					title,
+					description,
+					action:
+						!useOriginalAudio && canSendAsIs
+							? {
+									type: 'button',
+									label: 'Transcribe anyway',
+									onClick: () => {
+										void actions.transcribeSavedRecording({
+											recordingId,
+											useOriginalAudio: true,
+										});
+									},
+								}
+							: undefined,
+				});
 				return Ok(undefined);
 			}
 
@@ -885,6 +910,84 @@ export const actions = {
 				text: outcome.text,
 				toastId,
 			});
+			return Ok(undefined);
+		},
+	}),
+
+	/**
+	 * Transcribes the selected recordings one at a time and sums up what
+	 * happened. Lives here, not in the Recordings page, so the summary still
+	 * shows if the page is left while it runs.
+	 */
+	transcribeRecordings: defineMutation({
+		mutationKey: ['commands', 'transcribeRecordings'] as const,
+		mutationFn: async (recordingIds: string[]) => {
+			const toastId = nanoid();
+			notify.loading({
+				id: toastId,
+				title: 'Transcribing recordings...',
+				description: 'This may take a while.',
+			});
+			const { data, error } =
+				await transcription.transcribeRecordings(recordingIds);
+			if (error) {
+				notifyTranscriptionError(toastId, error, {
+					title: '❌ Failed to transcribe recordings',
+					description: 'Your recordings could not be transcribed.',
+				});
+				return Ok(undefined);
+			}
+			const { transcribed, skipped, failed } = data;
+			if (skipped.length === 0 && failed.length === 0) {
+				const n = transcribed.length;
+				notify.success({
+					id: toastId,
+					title: `Transcribed ${n} recording${n === 1 ? '' : 's'}!`,
+					description: `Your ${n} recording${n === 1 ? ' has' : 's have'} been transcribed successfully.`,
+				});
+				return Ok(undefined);
+			}
+
+			// Skipped ones weren't sent (not failures); the details list them by
+			// ID so they can be sent one by one
+			const parts = [`${transcribed.length} transcribed`];
+			for (const [reason, label] of Object.entries(BULK_SKIP_LABELS)) {
+				const n = skipped.filter((s) => s.skipped.reason === reason).length;
+				if (n > 0) parts.push(`${n} ${label}`);
+			}
+			if (failed.length > 0) parts.push(`${failed.length} failed`);
+
+			const total = transcribed.length + skipped.length + failed.length;
+			const notice = {
+				id: toastId,
+				title: `Transcribed ${transcribed.length} of ${total} recordings`,
+				description: `${parts.join(', ')}.`,
+				action: {
+					type: 'more-details',
+					error: {
+						skipped: skipped.map(({ recordingId, skipped }) => ({
+							recordingId,
+							reason: skipped.reason,
+						})),
+						failed,
+					},
+				},
+			} as const;
+			if (failed.length === 0) {
+				notify.info(notice);
+			} else if (transcribed.length === 0 && skipped.length === 0) {
+				const n = failed.length;
+				notify.error({
+					...notice,
+					title: `Failed to transcribe ${n} recording${n === 1 ? '' : 's'}`,
+					description:
+						n === 1
+							? 'Your recording could not be transcribed.'
+							: 'None of your recordings could be transcribed.',
+				});
+			} else {
+				notify.warning(notice);
+			}
 			return Ok(undefined);
 		},
 	}),
@@ -1062,6 +1165,44 @@ export const actions = {
  * This flexibility allows different recording methods to control ID generation at the
  * appropriate point in their respective pipelines.
  */
+/** How a bulk run's summary names each reason a recording wasn't sent */
+const BULK_SKIP_LABELS: Record<SkippedTranscription['reason'], string> = {
+	'empty-audio': 'with no audio left after trimming',
+	'empty-source': 'empty',
+	'compression-failed': 'skipped because compression failed',
+	'damaged-recording': 'incomplete',
+	'recording-deleted': 'deleted before sending',
+	'already-transcribing': 'already being transcribed',
+};
+
+/** Shows a transcription error in the given toast: our own errors as they
+ * are (a warning stays a warning), anything else as the fallback with its
+ * details */
+function notifyTranscriptionError(
+	toastId: string,
+	error: unknown,
+	fallback: { title: string; description: string },
+) {
+	if (isWhisperingError(error)) {
+		const show = error.severity === 'warning' ? notify.warning : notify.error;
+		show({ id: toastId, ...error });
+		return;
+	}
+	notify.error({
+		id: toastId,
+		...fallback,
+		action: { type: 'more-details', error },
+	});
+}
+
+function isWhisperingError(error: unknown): error is WhisperingError {
+	return (
+		typeof error === 'object' &&
+		error !== null &&
+		(error as { name?: unknown }).name === 'WhisperingError'
+	);
+}
+
 /** The skip outcome for a damaged recording; the file's own bytes tell
  * whether any audio was saved before the failure. */
 async function skipDamagedRecording(
@@ -1139,108 +1280,144 @@ async function processRecordingPipeline({
 	const saveAudioPromise = services.blobs.audio.save(recording.id, blob, {
 		sourcePath,
 	});
-	// A recording that stopped early or wasn't closed properly is kept but
-	// not sent on its own: the user decides whether what was saved is worth it
-	const transcribePromise = isDamagedRecording(quality)
-		? skipDamagedRecording(blob, quality)
-		: transcribeBlob(blob, {
-				durationSeconds,
-				sourcePath,
-			});
+	// Held while this recording is sent, so a row's button or a bulk run
+	// doesn't send it a second time meanwhile. The ID is new, so it is free;
+	// if it somehow isn't, nothing is sent and the holder's claim stays.
+	const claimed = transcriptionInFlight.claim(recording.id);
+	try {
+		// A recording that stopped early or wasn't closed properly is kept but
+		// not sent on its own: the user decides whether what was saved is worth it
+		const transcribePromise: Promise<
+			Result<TranscriptionOutcome, WhisperingError>
+		> = !claimed
+			? Promise.resolve(Ok({ kind: 'skipped', reason: 'already-transcribing' }))
+			: isDamagedRecording(quality)
+				? skipDamagedRecording(blob, quality)
+				: transcribeBlob(blob, {
+						durationSeconds,
+						sourcePath,
+						// Deleted while being compressed: not sent
+						stillWanted: () => recordings.get(recording.id) !== undefined,
+					});
 
-	// Await transcription first (latency-critical path)
-	const { data: outcome, error: transcribeError } = await transcribePromise;
+		// Await transcription first (latency-critical path)
+		const { data: outcome, error: transcribeError } = await transcribePromise;
 
-	if (transcribeError) {
-		// Transcription failed - update status
-		recordings.update(recording.id, { transcriptionStatus: 'FAILED' });
-		if (transcribeError.name === 'WhisperingError') {
-			notify.error({ id: transcribeToastId, ...transcribeError });
-		} else {
-			notify.error({
-				id: transcribeToastId,
-				title: '\u274C Failed to transcribe recording',
-				description: 'Your recording could not be transcribed.',
-				action: { type: 'more-details', error: transcribeError },
+		if (transcribeError) {
+			// Transcription failed - update status
+			const marked = recordings.update(recording.id, {
+				transcriptionStatus: 'FAILED',
 			});
+			if (marked.status !== 'updated') {
+				console.warn('[pipeline] could not mark the recording FAILED:', marked);
+			}
+			if (transcribeError.name === 'WhisperingError') {
+				notify.error({ id: transcribeToastId, ...transcribeError });
+			} else {
+				notify.error({
+					id: transcribeToastId,
+					title: '\u274C Failed to transcribe recording',
+					description: 'Your recording could not be transcribed.',
+					action: { type: 'more-details', error: transcribeError },
+				});
+			}
+			// The audio may still have been saved, so it can be retried
+			const { error: saveAudioError } = await saveAudioPromise;
+			if (saveAudioError) {
+				notify.warning({
+					id: toastId,
+					title: '\u26A0\uFE0F Audio not saved',
+					description: 'The recording could not be transcribed or saved.',
+					action: { type: 'more-details', error: saveAudioError },
+				});
+			}
+			return;
 		}
-		// The audio may still have been saved, so it can be retried
+
+		if (outcome.kind === 'skipped') {
+			// Nothing was sent: no delivery or transformation. The recording stays
+			// unprocessed and, once its audio is saved, can be sent as is.
+			const { title, description, canSendAsIs } =
+				describeSkippedTranscription(outcome);
+			// Only a recording that can be sent as is is known to hold audio
+			const saved = canSendAsIs ? 'The audio' : 'The recording file';
+			const { error: saveAudioError } = await saveAudioPromise;
+			// Deleted meanwhile: nothing is kept to point to or send
+			if (!recordings.get(recording.id)) {
+				notify.info({ id: transcribeToastId, title, description });
+				return;
+			}
+			if (saveAudioError) {
+				notify.warning({
+					id: transcribeToastId,
+					title,
+					description: `${description} ${saved} could not be saved either.`,
+					action: { type: 'more-details', error: saveAudioError },
+				});
+				return;
+			}
+			notify.info({
+				id: transcribeToastId,
+				title,
+				description: `${description} ${saved} is ${canSendAsIs ? 'saved' : 'kept'} in Recordings.`,
+				action: canSendAsIs
+					? {
+							type: 'button',
+							label: 'Transcribe anyway',
+							onClick: () => {
+								void actions.transcribeSavedRecording({
+									recordingId: recording.id,
+									useOriginalAudio: true,
+								});
+							},
+						}
+					: undefined,
+			});
+			return;
+		}
+		const transcribedText = outcome.text;
+
+		// Transcription succeeded - deliver text immediately
+		sound.playSoundIfEnabled('transcriptionComplete');
+		await delivery.deliverTranscriptionResult({
+			text: transcribedText,
+			toastId: transcribeToastId,
+		});
+
+		// Check audio save result (best-effort). A failure keeps its warning
+		// instead of being replaced by the completion toast.
 		const { error: saveAudioError } = await saveAudioPromise;
 		if (saveAudioError) {
 			notify.warning({
 				id: toastId,
 				title: '\u26A0\uFE0F Audio not saved',
-				description: 'The recording could not be transcribed or saved.',
+				description: 'Transcription delivered but audio blob was not saved.',
 				action: { type: 'more-details', error: saveAudioError },
+			});
+		} else {
+			notify.success({
+				id: toastId,
+				title: completionTitle,
+				description: completionDescription,
 			});
 		}
-		return;
-	}
 
-	if (outcome.kind === 'skipped') {
-		// Nothing was sent: no delivery or transformation. The recording stays
-		// unprocessed and, once its audio is saved, can be sent as is.
-		const { title, description, canSendAsIs } =
-			describeSkippedTranscription(outcome);
-		// Only a recording that can be sent as is is known to hold audio
-		const saved = canSendAsIs ? 'The audio' : 'The recording file';
-		const { error: saveAudioError } = await saveAudioPromise;
-		if (saveAudioError) {
-			notify.warning({
-				id: transcribeToastId,
-				title,
-				description: `${description} ${saved} could not be saved either.`,
-				action: { type: 'more-details', error: saveAudioError },
-			});
+		const stored = recordings.update(recording.id, {
+			transcript: transcribedText,
+			transcriptionStatus: 'DONE',
+		});
+		// The text is delivered either way; a transformation would read the
+		// recording's transcript, which this one isn't
+		if (stored.status !== 'updated') {
+			console.warn(
+				'[pipeline] transcript not stored on the recording:',
+				stored,
+			);
 			return;
 		}
-		notify.info({
-			id: transcribeToastId,
-			title,
-			description: `${description} ${saved} is ${canSendAsIs ? 'saved' : 'kept'} in Recordings.`,
-			action: canSendAsIs
-				? {
-						type: 'button',
-						label: 'Transcribe anyway',
-						onClick: () => {
-							void actions.transcribeRecordingAsIs(recording.id);
-						},
-					}
-				: undefined,
-		});
-		return;
+	} finally {
+		if (claimed) transcriptionInFlight.release(recording.id);
 	}
-	const transcribedText = outcome.text;
-
-	// Transcription succeeded - deliver text immediately
-	sound.playSoundIfEnabled('transcriptionComplete');
-	await delivery.deliverTranscriptionResult({
-		text: transcribedText,
-		toastId: transcribeToastId,
-	});
-
-	// Check audio save result (best-effort). A failure keeps its warning
-	// instead of being replaced by the completion toast.
-	const { error: saveAudioError } = await saveAudioPromise;
-	if (saveAudioError) {
-		notify.warning({
-			id: toastId,
-			title: '\u26A0\uFE0F Audio not saved',
-			description: 'Transcription delivered but audio blob was not saved.',
-			action: { type: 'more-details', error: saveAudioError },
-		});
-	} else {
-		notify.success({
-			id: toastId,
-			title: completionTitle,
-			description: completionDescription,
-		});
-	}
-
-	recordings.update(recording.id, {
-		transcript: transcribedText,
-		transcriptionStatus: 'DONE',
-	});
 
 	// Determine if we need to chain to transformation
 	const transformationId = settings.get('transformation.selectedId');

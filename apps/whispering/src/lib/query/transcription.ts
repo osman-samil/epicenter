@@ -1,3 +1,4 @@
+import { SvelteSet } from 'svelte/reactivity';
 import { Err, Ok, type Result } from 'wellcrafted/result';
 import {
 	SUPPORTED_LANGUAGES,
@@ -5,7 +6,11 @@ import {
 } from '$lib/constants/languages';
 import { rpc } from '$lib/query';
 import { defineMutation, queryClient } from '$lib/query/client';
-import { WhisperingErr, type WhisperingError } from '$lib/result';
+import {
+	WhisperingErr,
+	type WhisperingError,
+	WhisperingWarningErr,
+} from '$lib/result';
 import { services } from '$lib/services';
 import { desktopServices } from '$lib/services/desktop';
 import {
@@ -13,7 +18,6 @@ import {
 	FFMPEG_SMALLEST_COMPRESSION_OPTIONS,
 } from '$lib/services/desktop/recorder/ffmpeg';
 import { deviceConfig } from '$lib/state/device-config.svelte';
-import type { Recording } from '$lib/state/recordings.svelte';
 import { recordings } from '$lib/state/recordings.svelte';
 import { settings } from '$lib/state/settings.svelte';
 import { notify } from './notify';
@@ -65,7 +69,11 @@ export type SkippedTranscription =
 			/** Whether the saved file holds at least one complete audio frame;
 			 * `unreadable` when its header couldn't be parsed, so it's unknown */
 			savedAudio: 'some' | 'none' | 'unreadable';
-	  };
+	  }
+	/** The recording was deleted before its audio was sent */
+	| { kind: 'skipped'; reason: 'recording-deleted' }
+	/** Another transcription of this recording is already under way */
+	| { kind: 'skipped'; reason: 'already-transcribing' };
 
 /**
  * Notification text for a skipped transcription, and whether sending the
@@ -106,6 +114,20 @@ export function describeSkippedTranscription(skipped: SkippedTranscription): {
 					unreadable: `${skipped.message} We couldn't tell whether any audio was saved, so nothing was sent.`,
 				}[skipped.savedAudio],
 				canSendAsIs: skipped.savedAudio === 'some',
+			};
+		case 'recording-deleted':
+			return {
+				title: '🗑️ Recording deleted',
+				description:
+					'The recording was deleted before its audio was sent, so nothing was sent for transcription.',
+				canSendAsIs: false,
+			};
+		case 'already-transcribing':
+			return {
+				title: '⏳ Already transcribing',
+				description:
+					'This recording is already being transcribed, so it was not sent a second time.',
+				canSendAsIs: false,
 			};
 	}
 }
@@ -200,6 +222,41 @@ function getOutputLanguage(): SupportedLanguage {
 	return 'auto';
 }
 
+/**
+ * Recordings whose audio is being transcribed right now, by any path
+ * (automatic after recording, a row's button, bulk, "Transcribe anyway"). A
+ * recording is sent by one of them at a time, so a meeting isn't billed twice.
+ * Kept in memory only: a status left at TRANSCRIBING by a crash doesn't block
+ * a retry.
+ */
+const inFlight = new SvelteSet<string>();
+
+/** Holds `'bulk'` while a bulk transcription runs (kept apart from recording
+ * IDs): only one runs at a time, so a second click can't resend recordings
+ * the first one has already finished and released */
+const bulk = new SvelteSet<'bulk'>();
+
+export const transcriptionInFlight = {
+	/** Reactive: components re-render when the recording is claimed or released */
+	has(recordingId: string): boolean {
+		return inFlight.has(recordingId);
+	},
+	/** Takes the recording for one transcription; false if another holds it */
+	claim(recordingId: string): boolean {
+		if (inFlight.has(recordingId)) return false;
+		inFlight.add(recordingId);
+		return true;
+	},
+	/** Only the holder that claimed the recording releases it */
+	release(recordingId: string): void {
+		inFlight.delete(recordingId);
+	},
+	/** Reactive: whether a bulk transcription is running */
+	batchRunning(): boolean {
+		return bulk.has('bulk');
+	},
+};
+
 export const transcription = {
 	isCurrentlyTranscribing() {
 		return (
@@ -210,55 +267,107 @@ export const transcription = {
 	},
 	transcribeRecording: defineMutation({
 		mutationKey: transcriptionKeys.isTranscribing,
-		mutationFn: ({
-			recording,
+		mutationFn: async ({
+			recordingId,
 			useOriginalAudio = false,
 		}: {
-			recording: Recording;
+			recordingId: string;
 			/** Send the recording as is: no silence removal, no compression */
 			useOriginalAudio?: boolean;
-		}) => transcribeAndUpdateRecording(recording, { useOriginalAudio }),
+		}): Promise<Result<TranscriptionOutcome, WhisperingError>> => {
+			if (!transcriptionInFlight.claim(recordingId)) {
+				return Ok({ kind: 'skipped', reason: 'already-transcribing' });
+			}
+			try {
+				return await transcribeAndUpdateRecording(recordingId, {
+					useOriginalAudio,
+				});
+			} finally {
+				transcriptionInFlight.release(recordingId);
+			}
+		},
 	}),
 
 	transcribeRecordings: defineMutation({
 		mutationKey: transcriptionKeys.isTranscribing,
-		mutationFn: async (selected: Recording[]) => {
-			// One at a time: only one recording's audio is in memory, and paid
-			// requests go out in order
-			const transcribed: string[] = [];
-			const skipped: { recordingId: string; skipped: SkippedTranscription }[] =
-				[];
-			const failed: { recordingId: string; error: unknown }[] = [];
-			for (const recording of selected) {
-				// One recording's unexpected error doesn't stop the rest
-				try {
-					const { data: outcome, error } =
-						await transcribeAndUpdateRecording(recording);
-					if (error) failed.push({ recordingId: recording.id, error });
-					else if (outcome.kind === 'skipped') {
-						skipped.push({ recordingId: recording.id, skipped: outcome });
-					} else transcribed.push(recording.id);
-				} catch (error) {
-					failed.push({ recordingId: recording.id, error });
-				}
+		mutationFn: async (recordingIds: string[]) => {
+			if (bulk.has('bulk')) {
+				return WhisperingWarningErr({
+					title: '⏳ Already transcribing recordings',
+					description: 'Wait for the current bulk transcription to finish.',
+				});
 			}
-			return Ok({ transcribed, skipped, failed });
+			bulk.add('bulk');
+			try {
+				return Ok(await transcribeInTurn(recordingIds));
+			} finally {
+				bulk.delete('bulk');
+			}
 		},
 	}),
 };
 
+/** A bulk transcription's work: the recordings one at a time (only one
+ * recording's audio is in memory, and paid requests go out in order) */
+async function transcribeInTurn(recordingIds: string[]) {
+	const transcribed: string[] = [];
+	const skipped: { recordingId: string; skipped: SkippedTranscription }[] = [];
+	const failed: { recordingId: string; error: unknown }[] = [];
+	// Every queued recording is taken up front, so one sent elsewhere
+	// while it waits here isn't sent again when its turn comes. Only the
+	// ones this batch took and still holds are released by it.
+	const held = new Set<string>();
+	try {
+		for (const recordingId of new Set(recordingIds)) {
+			if (transcriptionInFlight.claim(recordingId)) held.add(recordingId);
+			else {
+				skipped.push({
+					recordingId,
+					skipped: { kind: 'skipped', reason: 'already-transcribing' },
+				});
+			}
+		}
+		for (const recordingId of [...held]) {
+			// One recording's unexpected error doesn't stop the rest
+			try {
+				const { data: outcome, error } =
+					await transcribeAndUpdateRecording(recordingId);
+				if (error) failed.push({ recordingId, error });
+				else if (outcome.kind === 'skipped') {
+					skipped.push({ recordingId, skipped: outcome });
+				} else transcribed.push(recordingId);
+			} catch (error) {
+				failed.push({ recordingId, error });
+			} finally {
+				held.delete(recordingId);
+				transcriptionInFlight.release(recordingId);
+			}
+		}
+	} finally {
+		for (const recordingId of held) {
+			transcriptionInFlight.release(recordingId);
+		}
+	}
+	return { transcribed, skipped, failed };
+}
+
 /**
  * Transcribes a saved recording and writes the result to it: the transcript
  * and DONE, or FAILED on an error. When nothing was sent, the transcript and
- * status it had are kept.
+ * status it had are kept. The recording is read when its turn comes, so one
+ * deleted meanwhile isn't sent; the caller must hold it in
+ * `transcriptionInFlight`.
  */
 async function transcribeAndUpdateRecording(
-	recording: Recording,
+	recordingId: string,
 	{ useOriginalAudio = false }: { useOriginalAudio?: boolean } = {},
 ): Promise<Result<TranscriptionOutcome, WhisperingError>> {
+	const recording = recordings.get(recordingId);
+	if (!recording) return Ok({ kind: 'skipped', reason: 'recording-deleted' });
+
 	// Fetch audio blob by ID
 	const { data: audioBlob, error: getAudioBlobError } =
-		await services.blobs.audio.getBlob(recording.id);
+		await services.blobs.audio.getBlob(recordingId);
 
 	if (getAudioBlobError) {
 		return WhisperingErr({
@@ -267,36 +376,68 @@ async function transcribeAndUpdateRecording(
 		});
 	}
 
-	// Read before it changes, to restore it if nothing gets sent
-	const previousStatus = recording.transcriptionStatus;
-	recordings.update(recording.id, { transcriptionStatus: 'TRANSCRIBING' });
+	// Read now (loading the audio took a while), to restore it if nothing
+	// gets sent
+	const current = recordings.get(recordingId);
+	if (!current) return Ok({ kind: 'skipped', reason: 'recording-deleted' });
+	const previousStatus = current.transcriptionStatus;
+	const marked = recordings.update(recordingId, {
+		transcriptionStatus: 'TRANSCRIBING',
+	});
+	if (marked.status === 'not_found') {
+		return Ok({ kind: 'skipped', reason: 'recording-deleted' });
+	}
+	if (marked.status !== 'updated') {
+		return WhisperingErr({
+			title: '⚠️ Recording could not be updated',
+			description:
+				'The recording could not be marked as transcribing, so it was not sent.',
+			action: { type: 'more-details', error: marked },
+		});
+	}
+
 	let result: Result<TranscriptionOutcome, WhisperingError>;
 	try {
 		result = await transcribeBlob(audioBlob, {
 			useOriginalAudio,
-			durationSeconds: recording.duration,
+			durationSeconds: current.duration,
+			stillWanted: () => recordings.get(recordingId) !== undefined,
 		});
 	} catch (error) {
 		// Not left looking like it is still transcribing
-		recordings.update(recording.id, { transcriptionStatus: 'FAILED' });
+		recordings.update(recordingId, { transcriptionStatus: 'FAILED' });
 		throw error;
 	}
 	const { data: outcome, error: transcribeError } = result;
 	if (transcribeError) {
-		recordings.update(recording.id, { transcriptionStatus: 'FAILED' });
+		recordings.update(recordingId, { transcriptionStatus: 'FAILED' });
 		return Err(transcribeError);
 	}
 
 	if (outcome.kind === 'skipped') {
 		// Nothing was sent: keep the transcript and status it had
-		recordings.update(recording.id, { transcriptionStatus: previousStatus });
+		recordings.update(recordingId, { transcriptionStatus: previousStatus });
 		return Ok(outcome);
 	}
 
-	recordings.update(recording.id, {
+	const stored = recordings.update(recordingId, {
 		transcript: outcome.text,
 		transcriptionStatus: 'DONE',
 	});
+	if (stored.status !== 'updated') {
+		// Paid for but not kept: the text stays reachable from the error
+		return WhisperingErr({
+			title: '⚠️ Transcript not saved',
+			description:
+				stored.status === 'not_found'
+					? 'The recording was deleted while it was being transcribed, so its transcript was not saved.'
+					: 'The transcript could not be saved to the recording.',
+			action: {
+				type: 'more-details',
+				error: { recordingId, transcript: outcome.text, update: stored },
+			},
+		});
+	}
 	return Ok(outcome);
 }
 
@@ -309,7 +450,9 @@ async function transcribeAndUpdateRecording(
  * removal emptied. `durationSeconds`, when known, decides whether a failed
  * compression may fall back to sending the original on its own.
  * `sourcePath`, the file the blob was read from, lets FFmpeg read it directly
- * instead of a temporary copy.
+ * instead of a temporary copy. `stillWanted` is asked right before the paid
+ * request (compression can take a while): false skips it as
+ * `recording-deleted`.
  */
 export async function transcribeBlob(
 	blob: Blob,
@@ -317,10 +460,12 @@ export async function transcribeBlob(
 		useOriginalAudio = false,
 		durationSeconds,
 		sourcePath,
+		stillWanted,
 	}: {
 		useOriginalAudio?: boolean;
 		durationSeconds?: number;
 		sourcePath?: string;
+		stillWanted?: () => boolean;
 	} = {},
 ): Promise<Result<TranscriptionOutcome, WhisperingError>> {
 	const selectedService = settings.get('transcription.service');
@@ -401,6 +546,10 @@ export async function transcribeBlob(
 				compression_ratio: compressionRatio,
 			});
 		}
+	}
+
+	if (stillWanted && !stillWanted()) {
+		return Ok({ kind: 'skipped', reason: 'recording-deleted' });
 	}
 
 	const transcriptionResult: Result<string, WhisperingError> =

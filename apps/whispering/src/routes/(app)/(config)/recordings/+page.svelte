@@ -26,7 +26,6 @@
 	import RetryTranscriptionIcon from '@lucide/svelte/icons/repeat';
 	import SearchIcon from '@lucide/svelte/icons/search';
 	import TrashIcon from '@lucide/svelte/icons/trash-2';
-	import { createMutation } from '@tanstack/svelte-query';
 	import {
 		createTable as createSvelteTable,
 		FlexRender,
@@ -45,12 +44,12 @@
 	} from '@tanstack/table-core';
 	import { type } from 'arktype';
 	import { format } from 'date-fns';
-	import { nanoid } from 'nanoid/non-secure';
 	import { createRawSnippet } from 'svelte';
 	import TranscriptDialog from '$lib/components/copyable/TranscriptDialog.svelte';
 	import OpenFolderButton from '$lib/components/OpenFolderButton.svelte';
 	import { PATHS } from '$lib/constants/paths';
 	import { rpc } from '$lib/query';
+	import { transcriptionInFlight } from '$lib/query/transcription';
 	import { services } from '$lib/services';
 	import { type Recording, recordings } from '$lib/state/recordings.svelte';
 	import { createCopyFn } from '$lib/utils/createCopyFn';
@@ -78,9 +77,6 @@
 		};
 	}
 
-	const transcribeRecordings = createMutation(
-		() => rpc.transcription.transcribeRecordings.options,
-	);
 	const DATE_FORMAT = 'PP p'; // e.g., Aug 13, 2025, 10:00 AM
 
 	const columns = [
@@ -380,92 +376,28 @@
 						tooltip="Transcribe selected recordings"
 						variant="outline"
 						size="icon"
-						disabled={transcribeRecordings.isPending}
+						disabled={transcriptionInFlight.batchRunning() ||
+							selectedRecordingRows.every(({ original }) =>
+								transcriptionInFlight.has(original.id),
+							)}
 						onclick={() => {
-							const toastId = nanoid();
-							rpc.notify.loading({
-								id: toastId,
-								title: 'Transcribing recordings...',
-								description: 'This may take a while.',
-							});
-							transcribeRecordings.mutate(
-								selectedRecordingRows.map(({ original }) => original),
-								{
-									onSuccess: ({ transcribed, skipped, failed }) => {
-										if (skipped.length === 0 && failed.length === 0) {
-											const n = transcribed.length;
-											rpc.notify.success({
-												id: toastId,
-												title: `Transcribed ${n} recording${n === 1 ? '' : 's'}!`,
-												description: `Your ${n} recording${n === 1 ? ' has' : 's have'} been transcribed successfully.`,
-											});
-											return;
-										}
-
-										// Skipped ones weren't sent (not failures); the details list
-										// them by ID so they can be sent one by one
-										const skipLabels = {
-											'empty-audio': 'with no audio left after trimming',
-											'empty-source': 'empty',
-											'compression-failed': 'skipped because compression failed',
-										} as const;
-										const parts = [`${transcribed.length} transcribed`];
-										for (const [reason, label] of Object.entries(skipLabels)) {
-											const n = skipped.filter(
-												(s) => s.skipped.reason === reason,
-											).length;
-											if (n > 0) parts.push(`${n} ${label}`);
-										}
-										if (failed.length > 0) parts.push(`${failed.length} failed`);
-
-										const total =
-											transcribed.length + skipped.length + failed.length;
-										const notice = {
-											id: toastId,
-											title: `Transcribed ${transcribed.length} of ${total} recordings`,
-											description: `${parts.join(', ')}.`,
-											action: {
-												type: 'more-details',
-												error: {
-													skipped: skipped.map(({ recordingId, skipped }) => ({
-														recordingId,
-														reason: skipped.reason,
-													})),
-													failed,
-												},
-											},
-										} as const;
-										if (failed.length === 0) {
-											rpc.notify.info(notice);
-										} else if (transcribed.length === 0 && skipped.length === 0) {
-											const n = failed.length;
-											rpc.notify.error({
-												...notice,
-												title: `Failed to transcribe ${n} recording${n === 1 ? '' : 's'}`,
-												description:
-													n === 1
-														? 'Your recording could not be transcribed.'
-														: 'None of your recordings could be transcribed.',
-											});
-										} else {
-											rpc.notify.warning(notice);
-										}
-									},
-								},
+							// The action shows its own summary, also if this page is
+							// left while it runs
+							void rpc.actions.transcribeRecordings(
+								selectedRecordingRows.map(({ original }) => original.id),
 							);
 						}}
 					>
-						{#if transcribeRecordings.isPending}
+						{#if transcriptionInFlight.batchRunning()}
 							<EllipsisIcon class="size-4" />
-						{:else if selectedRecordingRows.some(({ id }) => {
-							const currentRow = recordings.get(id);
-							return currentRow?.transcriptionStatus === 'TRANSCRIBING';
-						})}
+						{:else if selectedRecordingRows.some(({ original }) =>
+							transcriptionInFlight.has(original.id),
+						)}
 							<LoadingTranscriptionIcon class="size-4" />
-						{:else if selectedRecordingRows.some(({ id }) => {
-							const currentRow = recordings.get(id);
-							return currentRow?.transcriptionStatus === 'DONE';
-						})}
+						{:else if selectedRecordingRows.some(
+							({ original }) =>
+								recordings.get(original.id)?.transcriptionStatus === 'DONE',
+						)}
 							<RetryTranscriptionIcon class="size-4" />
 						{:else}
 							<StartTranscriptionIcon class="size-4" />
