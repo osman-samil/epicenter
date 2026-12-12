@@ -13,7 +13,8 @@
 //! summary.
 
 use crate::recorder::device_watch::DeviceWatch;
-use crate::recorder::mix_core::{BlockInfo, MixInput, Timeline, TimelineStats};
+use crate::recorder::mix_core::{BlockInfo, Drained, MixInput, Timeline, TimelineStats};
+use crate::recorder::vad::{self, SpeechFeed, SpeechStats};
 use crate::recorder::wav_writer::WavWriter;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{
@@ -22,6 +23,7 @@ use cpal::{
 use log::{error, info, warn};
 use serde::Serialize;
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender, TryRecvError};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -34,6 +36,10 @@ const WRITE_DELAY_SECONDS: f64 = 0.5;
 
 /// After stop, how long to wait for blocks captured before the stop moment
 const STOP_GRACE: Duration = Duration::from_millis(250);
+
+/// How long a stop waits for the speech detector's result; past that the
+/// result counts as incomplete
+const SPEECH_WAIT: Duration = Duration::from_secs(3);
 
 /// Buffers waiting for the worker; about 2.5 s of 10 ms blocks per source
 const AUDIO_CHANNEL_BLOCKS: usize = 512;
@@ -76,6 +82,9 @@ pub struct CaptureSpec {
     pub system_audio: bool,
     /// The recording is written as mono at this rate
     pub output_rate: u32,
+    /// The speech detector's model (Silero VAD v5); None, or a rate the
+    /// detector doesn't work at, runs no detector
+    pub speech_model: Option<PathBuf>,
 }
 
 /// A stretch of the recording in which one source captured nothing because
@@ -130,6 +139,8 @@ pub struct Finished {
     pub sample_rate: u32,
     pub duration_seconds: f32,
     pub quality: RecordingQuality,
+    /// Speech found in what was saved; None when no detector ran
+    pub speech: Option<SpeechStats>,
 }
 
 /// Handle to the worker of one recording session.
@@ -401,6 +412,25 @@ impl SourceSlot {
     }
 }
 
+/// The speech detector for a recording, if it has a model and is written at
+/// the rate the detector works at (it is never given audio at another rate)
+fn speech_feed(spec: &CaptureSpec) -> Option<SpeechFeed> {
+    let model = spec.speech_model.clone()?;
+    if spec.output_rate != vad::SAMPLE_RATE {
+        info!(
+            "Speech detector not run: recording at {} Hz, it works at {} Hz",
+            spec.output_rate,
+            vad::SAMPLE_RATE
+        );
+        return None;
+    }
+    Some(SpeechFeed::start(
+        model,
+        spec.microphone.is_some(),
+        spec.system_audio,
+    ))
+}
+
 struct Worker {
     spec: CaptureSpec,
     host: cpal::Host,
@@ -424,6 +454,8 @@ struct Worker {
     last_device_poll: Instant,
     /// Capture time (from recording start) of the newest block per source
     latest_block_end: HashMap<MixInput, f64>,
+    /// Measures speech in what is saved, on its own thread
+    speech: Option<SpeechFeed>,
 }
 
 impl Worker {
@@ -479,6 +511,7 @@ impl Worker {
             last_dropped_report: None,
             last_device_poll: Instant::now(),
             latest_block_end: HashMap::new(),
+            speech: None,
         };
 
         if let Some(name) = worker.spec.microphone.clone() {
@@ -533,6 +566,7 @@ impl Worker {
                 worker.warn_no_outputs("Ses çıkış cihazı bulunamadı; bilgisayar sesi kaydedilmiyor.");
             }
         }
+        worker.speech = speech_feed(&worker.spec);
         Ok(worker)
     }
 
@@ -578,6 +612,7 @@ impl Worker {
             }
             Control::Cancel { reply } => {
                 self.shared.accepting.store(false, Ordering::Release);
+                self.speech = None;
                 self.sources.iter_mut().for_each(|source| source.stream = None);
                 // Dropping the writer closes the file so it can be deleted
                 if let Some(mut writer) = self.writer.take() {
@@ -653,8 +688,8 @@ impl Worker {
         if let (Some(start), true) = (self.shared.start.get(), caught_up) {
             if self.shared.accepting.load(Ordering::Acquire) {
                 let until = start.elapsed().as_secs_f64() - WRITE_DELAY_SECONDS;
-                match self.timeline.drain_until(until) {
-                    Ok(samples) => self.write(&samples),
+                match self.timeline.drain_sources_until(until) {
+                    Ok(drained) => self.write_drained(drained),
                     Err(e) => error!("Failed to mix audio: {}", e),
                 }
             }
@@ -699,8 +734,8 @@ impl Worker {
         }
         self.stop_streams_and_drain(audio);
 
-        let samples = self.timeline.finish(stop_secs)?;
-        self.write(&samples);
+        let drained = self.timeline.finish_sources(stop_secs)?;
+        self.write_drained(drained);
         let stats = self.timeline.stats();
         if stats != TimelineStats::default() {
             info!("Recording timeline: {:?}", stats);
@@ -736,10 +771,12 @@ impl Worker {
         if let Some(e) = &self.quality.write_error {
             warn!("Recording finished after a write error: {}", e);
         }
+        let speech = self.speech.take().and_then(|feed| feed.finish(SPEECH_WAIT));
         Ok(Finished {
             sample_rate,
             duration_seconds,
             quality: self.quality.clone(),
+            speech,
         })
     }
 
@@ -756,6 +793,8 @@ impl Worker {
 
     /// Keeps whatever was recorded when the session closes without a stop.
     fn close_file_at_now(&mut self, audio: &Receiver<AudioBlock>) {
+        // Nobody reads its result
+        self.speech = None;
         let stop_secs = self
             .shared
             .start
@@ -773,6 +812,16 @@ impl Worker {
         }
         if let Some(mut writer) = self.writer.take() {
             let _ = writer.finalize();
+        }
+    }
+
+    /// Writes the mix; what was saved also goes to the speech detector.
+    fn write_drained(&mut self, drained: Drained) {
+        self.write(&drained.mix);
+        if self.quality.write_error.is_none() {
+            if let Some(feed) = self.speech.as_mut() {
+                feed.feed(&drained.microphone, &drained.system);
+            }
         }
     }
 
@@ -1193,4 +1242,29 @@ where
             None,
         )
         .map_err(|e| format!("Failed to build {:?} stream: {}", input, e))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn spec(output_rate: u32, speech_model: Option<&str>) -> CaptureSpec {
+        CaptureSpec {
+            microphone: Some("default".to_string()),
+            system_audio: true,
+            output_rate,
+            speech_model: speech_model.map(PathBuf::from),
+        }
+    }
+
+    #[test]
+    fn the_speech_detector_runs_only_at_its_own_rate_with_a_model() {
+        assert!(speech_feed(&spec(16_000, None)).is_none());
+        assert!(speech_feed(&spec(48_000, Some("C:/model.onnx"))).is_none());
+        assert!(speech_feed(&spec(44_100, Some("C:/model.onnx"))).is_none());
+        // A model file that doesn't load still starts the feed; its result
+        // is then None
+        let feed = speech_feed(&spec(16_000, Some("C:/nowhere/model.onnx"))).unwrap();
+        assert_eq!(feed.finish(Duration::from_secs(5)), None);
+    }
 }

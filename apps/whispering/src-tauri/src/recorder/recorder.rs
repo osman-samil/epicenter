@@ -1,5 +1,6 @@
 use crate::recorder::engine::{Engine, RecordingQuality, WarningSink};
 use crate::recorder::system_audio;
+use crate::recorder::vad::SpeechStats;
 use crate::recorder::wav_writer::WavWriter;
 use cpal::traits::{DeviceTrait, HostTrait};
 use log::{debug, info, warn};
@@ -29,6 +30,8 @@ pub struct AudioRecording {
     pub warning: Option<String>,
     /// Source outages, lost audio and file errors, to keep with the recording
     pub quality: RecordingQuality,
+    /// Speech found in the recording; None when the detector didn't run
+    pub speech: Option<SpeechStats>,
 }
 
 /// The recording in progress, as the frontend can ask for it (e.g. after
@@ -128,6 +131,7 @@ impl RecorderState {
         output_folder: PathBuf,
         recording_id: String,
         preferred_sample_rate: Option<u32>,
+        speech_model: Option<PathBuf>,
         on_warning: WarningSink,
     ) -> Result<()> {
         check_can_init(
@@ -142,10 +146,11 @@ impl RecorderState {
         }
 
         let file_path = output_folder.join(format!("{}.wav", recording_id));
-        let spec = system_audio::capture_spec(
+        let mut spec = system_audio::capture_spec(
             &device_name,
             preferred_sample_rate.unwrap_or(DEFAULT_SAMPLE_RATE),
         );
+        spec.speech_model = speech_model;
         let captures_system_audio = spec.system_audio;
 
         // Fails without touching a file that already exists
@@ -221,6 +226,7 @@ impl RecorderState {
             file_path: Some(file_path),
             warning,
             quality: finished.quality,
+            speech: finished.speech,
         })
     }
 
@@ -315,6 +321,7 @@ mod tests {
             device.to_string(),
             folder.clone(),
             id.to_string(),
+            None,
             None,
             Box::new(|_| {}),
         )

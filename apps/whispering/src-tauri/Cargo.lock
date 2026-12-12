@@ -7027,6 +7027,7 @@ dependencies = [
  "lazy_static",
  "log",
  "nix 0.29.0",
+ "ort",
  "rayon",
  "regex",
  "rubato",

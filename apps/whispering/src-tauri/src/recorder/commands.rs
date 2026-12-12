@@ -2,11 +2,15 @@ use crate::recorder::engine::{Warning, WarningSink};
 use crate::recorder::recorder::{
     AudioRecording, CurrentRecording, RecorderState, Result, UnstartedOutcome,
 };
-use log::{debug, error, info};
+use log::{debug, error, info, warn};
 use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::Mutex;
-use tauri::{Emitter, State};
+use tauri::path::BaseDirectory;
+use tauri::{Emitter, Manager, State};
+
+/// The speech detector's model, bundled as a resource (tauri.conf.json)
+const SPEECH_MODEL_RESOURCE: &str = "resources/silero_vad_v5.onnx";
 
 /// Event carrying a `RecorderWarning` about a problem during recording
 pub const RECORDER_WARNING_EVENT: &str = "recorder-warning";
@@ -77,6 +81,23 @@ pub async fn init_recording_session(
         ));
     }
 
+    // The speech detector's model ships with the app; without it the
+    // recording goes on and its result says no detector ran
+    let speech_model = match app_handle
+        .path()
+        .resolve(SPEECH_MODEL_RESOURCE, BaseDirectory::Resource)
+    {
+        Ok(path) if path.is_file() => Some(path),
+        Ok(path) => {
+            warn!("Speech detector model not found at {:?}", path);
+            None
+        }
+        Err(e) => {
+            warn!("Could not locate the speech detector model: {}", e);
+            None
+        }
+    };
+
     // Problems during the recording (a device dropping out, a failed disk
     // write) reach the frontend as events; it shows them as notifications
     let warning_recording_id = recording_id.clone();
@@ -101,6 +122,7 @@ pub async fn init_recording_session(
         recordings_dir,
         recording_id,
         sample_rate,
+        speech_model,
         on_warning,
     )
 }

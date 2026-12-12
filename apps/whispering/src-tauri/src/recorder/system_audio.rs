@@ -48,6 +48,7 @@ pub fn capture_spec(device_name: &str, output_rate: u32) -> CaptureSpec {
         microphone,
         system_audio,
         output_rate,
+        speech_model: None,
     }
 }
 

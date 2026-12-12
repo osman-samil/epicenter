@@ -48,6 +48,31 @@ impl MixInput {
             MixInput::Output(n) => n as usize + 1,
         }
     }
+
+    fn part(self) -> Part {
+        match self {
+            MixInput::Microphone => Part::Microphone,
+            MixInput::Output(_) => Part::System,
+        }
+    }
+}
+
+/// Which of the two sums a source adds to: the microphone, or the system
+/// audio (every output device together)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Part {
+    Microphone,
+    System,
+}
+
+/// A stretch of the timeline: the recording's mixed samples, and the
+/// microphone's and system audio's samples they were mixed from (each the
+/// same length, silence where a part had nothing).
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct Drained {
+    pub mix: Vec<f32>,
+    pub microphone: Vec<f32>,
+    pub system: Vec<f32>,
 }
 
 /// Describes one buffer of interleaved samples from a stream callback.
@@ -74,45 +99,67 @@ pub struct TimelineStats {
     pub gaps_filled: u64,
 }
 
-/// Mixed output waiting to be written; index 0 is timeline sample `written`.
+/// Output waiting to be written, kept as two sums (the microphone, the
+/// system audio) until it is mixed; index 0 is timeline sample `written`.
 struct MixBuffer {
-    samples: VecDeque<f32>,
+    microphone: VecDeque<f32>,
+    system: VecDeque<f32>,
     written: i64,
     late_samples: u64,
 }
 
 impl MixBuffer {
-    fn add(&mut self, at: i64, input: &[f32]) {
+    fn add(&mut self, part: Part, at: i64, input: &[f32]) {
         let mut start = 0;
         if at < self.written {
             start = ((self.written - at) as usize).min(input.len());
             self.late_samples += start as u64;
         }
+        let samples = match part {
+            Part::Microphone => &mut self.microphone,
+            Part::System => &mut self.system,
+        };
         for (offset, &sample) in input[start..].iter().enumerate() {
             let index = (at + (start + offset) as i64 - self.written) as usize;
-            if index >= self.samples.len() {
-                self.samples.resize(index + 1, 0.0);
+            if index >= samples.len() {
+                samples.resize(index + 1, 0.0);
             }
-            self.samples[index] += sample;
+            samples[index] += sample;
         }
     }
 
     /// Takes everything before timeline sample `until`, padding with silence.
-    fn take_until(&mut self, until: i64) -> Vec<f32> {
+    fn take_until(&mut self, until: i64) -> Drained {
         if until <= self.written {
-            return Vec::new();
+            return Drained::default();
         }
         let count = (until - self.written) as usize;
-        let from_buffer = count.min(self.samples.len());
-        let mut out: Vec<f32> = self.samples.drain(..from_buffer).map(soft_limit).collect();
-        out.resize(count, 0.0);
+        let take = |samples: &mut VecDeque<f32>| {
+            let from_buffer = count.min(samples.len());
+            let mut out: Vec<f32> = samples.drain(..from_buffer).collect();
+            out.resize(count, 0.0);
+            out
+        };
+        let microphone = take(&mut self.microphone);
+        let system = take(&mut self.system);
+        let mix = microphone
+            .iter()
+            .zip(&system)
+            .map(|(m, s)| soft_limit(m + s))
+            .collect();
         self.written = until;
-        out
+        Drained {
+            mix,
+            microphone,
+            system,
+        }
     }
 }
 
 /// One source's resampler and its position on the timeline.
 struct SourceTrack {
+    /// The sum this source adds to
+    part: Part,
     generation: u32,
     sample_rate: u32,
     channels: usize,
@@ -150,6 +197,7 @@ impl SourceTrack {
         let resampler = SincFixedIn::<f32>::new(base_ratio, 1.1, params, chunk, 1)
             .map_err(|e| format!("Failed to create resampler: {}", e))?;
         Ok(Self {
+            part: info.input.part(),
             dirty: false,
             generation: info.generation,
             sample_rate: info.sample_rate,
@@ -179,7 +227,7 @@ impl SourceTrack {
 
     /// Adds resampler output at `cursor`.
     fn emit(&mut self, mix: &mut MixBuffer, output: &[f32]) {
-        mix.add(self.cursor, output);
+        mix.add(self.part, self.cursor, output);
         self.cursor += output.len() as i64;
     }
 
@@ -247,7 +295,8 @@ impl Timeline {
             output_rate,
             tracks: Vec::new(),
             mix: MixBuffer {
-                samples: VecDeque::new(),
+                microphone: VecDeque::new(),
+                system: VecDeque::new(),
                 written: 0,
                 late_samples: 0,
             },
@@ -352,7 +401,14 @@ impl Timeline {
 
     /// Returns mixed samples up to `until_secs`, filling silence where no
     /// source has audio. Later pushes before that point count as late.
+    #[cfg(test)]
     pub fn drain_until(&mut self, until_secs: f64) -> Result<Vec<f32>, String> {
+        Ok(self.drain_sources_until(until_secs)?.mix)
+    }
+
+    /// Like `drain_until`, with the microphone's and system audio's samples
+    /// the mix was made of.
+    pub fn drain_sources_until(&mut self, until_secs: f64) -> Result<Drained, String> {
         let until = (until_secs * self.output_rate as f64).floor() as i64;
         // A source that went quiet still holds its last few milliseconds in
         // `pending` and the resampler. Flush it as soon as the writer would
@@ -369,12 +425,17 @@ impl Timeline {
     /// Flushes every source and returns the rest of the recording, up to
     /// exactly `stop_secs`.
     pub fn finish(&mut self, stop_secs: f64) -> Result<Vec<f32>, String> {
+        Ok(self.finish_sources(stop_secs)?.mix)
+    }
+
+    /// Like `finish`, with the microphone's and system audio's samples.
+    pub fn finish_sources(&mut self, stop_secs: f64) -> Result<Drained, String> {
         for track in self.tracks.iter_mut().flatten() {
             if track.dirty {
                 track.flush(&mut self.mix)?;
             }
         }
-        self.drain_until(stop_secs)
+        self.drain_sources_until(stop_secs)
     }
 }
 
@@ -512,6 +573,103 @@ mod tests {
         assert!(mean(&out[4_000..9_000]).abs() < 1e-4);
         assert!((mean(&out[10_500..12_000]) - 0.5).abs() < 0.01);
         assert_eq!(timeline.stats().gaps_filled, 1);
+    }
+
+    /// Pushes `secs` of a sine wave as 10 ms blocks starting at `from`.
+    fn push_sine(
+        timeline: &mut Timeline,
+        input: MixInput,
+        generation: u32,
+        (from, secs): (f64, f64),
+        (rate, channels): (u32, u16),
+        (frequency, level): (f32, f32),
+    ) {
+        let frames = (rate / 100) as usize;
+        let blocks = (secs * 100.0).round() as usize;
+        for i in 0..blocks {
+            let first = (from * rate as f64).round() as usize + i * frames;
+            let block: Vec<f32> = (0..frames)
+                .flat_map(|f| {
+                    let t = (first + f) as f32 / rate as f32;
+                    let v = level * (2.0 * std::f32::consts::PI * frequency * t).sin();
+                    std::iter::repeat(v).take(channels as usize)
+                })
+                .collect();
+            let start = from + i as f64 * 0.01;
+            let mut block_info = info(input, start, rate, channels);
+            block_info.generation = generation;
+            timeline.push(block_info, &block).unwrap();
+        }
+    }
+
+    #[test]
+    fn keeps_the_microphone_and_the_system_audio_apart() {
+        // The microphone and two outputs (different rates) all sound at once,
+        // loud enough together for the limiter to bend some peaks
+        let sources = [
+            (MixInput::Microphone, (RATE, 1), (220.0, 0.5)),
+            (MixInput::Output(0), (48_000, 2), (330.0, 0.35)),
+            (MixInput::Output(1), (44_100, 1), (550.0, 0.3)),
+        ];
+        let mut together = Timeline::new(RATE);
+        let mut alone = Vec::new();
+        for &(input, format, tone) in &sources {
+            push_sine(&mut together, input, 0, (0.0, 1.0), format, tone);
+            let mut timeline = Timeline::new(RATE);
+            push_sine(&mut timeline, input, 0, (0.0, 1.0), format, tone);
+            alone.push(timeline.finish(1.0).unwrap());
+        }
+        let drained = together.finish_sources(1.0).unwrap();
+        assert_eq!(drained.mix.len(), 16_000);
+        assert_eq!(drained.microphone.len(), 16_000);
+        assert_eq!(drained.system.len(), 16_000);
+
+        let mut limited = 0;
+        for i in 0..16_000 {
+            // Each part is its sources resampled on their own, summed
+            assert!((drained.microphone[i] - alone[0][i]).abs() < 1e-6);
+            assert!((drained.system[i] - (alone[1][i] + alone[2][i])).abs() < 1e-6);
+            // The mix is what one shared sum gave (only the order of the f32
+            // additions differs)
+            let old = soft_limit(alone[0][i] + alone[1][i] + alone[2][i]);
+            assert!((drained.mix[i] - old).abs() < 1e-5, "sample {}", i);
+            assert_eq!(
+                drained.mix[i],
+                soft_limit(drained.microphone[i] + drained.system[i])
+            );
+            limited += usize::from((alone[0][i] + alone[1][i] + alone[2][i]).abs() > LIMITER_KNEE);
+        }
+        assert!(
+            limited > 100,
+            "the limiter was exercised ({} samples)",
+            limited
+        );
+    }
+
+    #[test]
+    fn a_rebuilt_source_flushes_into_its_own_part() {
+        for (input, own_is_mic) in [(MixInput::Output(0), false), (MixInput::Microphone, true)] {
+            let mut timeline = Timeline::new(RATE);
+            push_constant(&mut timeline, input, 0.0, 0.2, RATE, 1, 0.5);
+            // A last 5 ms block leaves half a chunk and the resampler's delay
+            // waiting; then the stream is rebuilt at another rate, which
+            // flushes the old track
+            timeline
+                .push(info(input, 0.2, RATE, 1), &[0.5; 80])
+                .unwrap();
+            let mut rebuilt = info(input, 0.5, 48_000, 2);
+            rebuilt.generation = 1;
+            timeline.push(rebuilt, &vec![0.0; 960]).unwrap();
+            let drained = timeline.finish_sources(0.6).unwrap();
+            let (own, other) = if own_is_mic {
+                (&drained.microphone, &drained.system)
+            } else {
+                (&drained.system, &drained.microphone)
+            };
+            // The flushed tail (up to 0.205 s) is in its own part only
+            assert!((mean(&own[3_150..3_270]) - 0.5).abs() < 0.02, "{:?}", input);
+            assert!(other.iter().all(|&v| v == 0.0), "{:?}", input);
+        }
     }
 
     #[test]

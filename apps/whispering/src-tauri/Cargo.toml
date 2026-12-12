@@ -53,6 +53,9 @@ regex = "1"
 rayon = "1.10"
 log = "0.4"
 tauri-plugin-log = "2"
+# Speech detector for recordings (Silero VAD). The version transcribe-rs
+# pins, with the same default features, so it is the one ONNX Runtime build
+ort = "=2.0.0-rc.10"
 
 [target.'cfg(unix)'.dependencies]
 nix = { version = "0.29", features = ["signal"] }
