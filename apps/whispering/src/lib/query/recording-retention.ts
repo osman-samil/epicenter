@@ -9,6 +9,7 @@
  * recording being transcribed or deleted is left for a later run.
  */
 
+import { Err, tryAsync } from 'wellcrafted/result';
 import { services } from '$lib/services';
 import { type Recording, recordings } from '$lib/state/recordings.svelte';
 import { settings } from '$lib/state/settings.svelte';
@@ -76,16 +77,22 @@ export async function applyRetention(): Promise<void> {
 		return;
 	}
 	running = true;
-	try {
-		do {
-			runAgain = false;
-			await applyOnce();
-		} while (runAgain);
-	} catch (error) {
-		console.error('Retention: could not apply the limit:', error);
-	} finally {
-		running = false;
-	}
+	do {
+		runAgain = false;
+		// Wrapped, so even a falsy reason counts as a failure
+		const { error } = await tryAsync({
+			try: applyOnce,
+			catch: (cause) => Err({ cause }),
+		});
+		if (error) {
+			// The run ends here; the next call starts afresh
+			console.error('Retention: could not apply the limit:', error.cause);
+			break;
+		}
+		// Checked and released with no wait in between, so a call that comes
+		// as a run ends is either run again here or runs itself
+	} while (runAgain);
+	running = false;
 }
 
 async function applyOnce() {

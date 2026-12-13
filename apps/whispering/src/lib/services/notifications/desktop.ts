@@ -26,20 +26,24 @@ async function showRecordingNotice(
 	options: UnifiedNotificationOptions,
 	recordingId: string,
 ): Promise<boolean> {
-	try {
-		await invoke('show_recording_notice', {
-			title: options.title,
-			body: options.description,
-			recordingId,
-		});
-		return true;
-	} catch (error) {
+	const { error } = await tryAsync({
+		try: () =>
+			invoke('show_recording_notice', {
+				title: options.title,
+				body: options.description,
+				recordingId,
+			}),
+		// Wrapped, so even a falsy reason counts as not shown
+		catch: (cause) => Err({ cause }),
+	});
+	if (error) {
 		console.warn(
 			'[Notification] Recording notice not shown, using the plain one:',
-			error,
+			error.cause,
 		);
 		return false;
 	}
+	return true;
 }
 
 /**

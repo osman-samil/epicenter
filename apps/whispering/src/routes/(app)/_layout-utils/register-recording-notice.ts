@@ -1,4 +1,5 @@
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
+import { Err, tryAsync } from 'wellcrafted/result';
 import { goto } from '$app/navigation';
 
 /** Must match RECORDING_NOTICE_ACTIVATED_EVENT in src-tauri/src/notice.rs */
@@ -40,9 +41,12 @@ export function registerRecordingNotice() {
 }
 
 async function openRecording(recordingId: string) {
-	try {
-		await goto(`/recordings?recording=${encodeURIComponent(recordingId)}`);
-	} catch (error) {
-		console.error('Failed to open the recording from its notice:', error);
+	const { error } = await tryAsync({
+		try: () => goto(`/recordings?recording=${encodeURIComponent(recordingId)}`),
+		// Wrapped, so even a falsy reason counts as a failure
+		catch: (cause) => Err({ cause }),
+	});
+	if (error) {
+		console.error('Failed to open the recording from its notice:', error.cause);
 	}
 }
