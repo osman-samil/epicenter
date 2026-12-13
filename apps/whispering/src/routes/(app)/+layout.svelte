@@ -9,10 +9,12 @@
 	import { migrateOldSettings } from '$lib/migration/migrate-settings';
 	import { rpc } from '$lib/query';
 	import { restoreManualRecording } from '$lib/query/actions';
+	import { syncPendingCard } from '$lib/query/pending-card';
 	import { services } from '$lib/services';
 	import AppLayout from './_components/AppLayout.svelte';
 	import BottomNav from './_components/BottomNav.svelte';
 	import VerticalNav from './_components/VerticalNav.svelte';
+	import { registerPendingCard } from './_layout-utils/register-pending-card';
 	import { registerRecorderWarnings } from './_layout-utils/register-recorder-warnings';
 	import { registerRecordingNotice } from './_layout-utils/register-recording-notice';
 
@@ -43,6 +45,12 @@
 
 	// A clicked notice about a recording (Windows) opens that recording
 	$effect(() => registerRecordingNotice());
+
+	// What the user chooses on the pending card (Windows), and the card and
+	// the tray's dot kept up to date as recordings start or stop waiting. This
+	// never brings the card up: at startup only the dot shows.
+	$effect(() => registerPendingCard());
+	$effect(() => void syncPendingCard());
 
 	// The clipboard transformation window has no recording state, so this
 	// window plays its completion sound (silent during system audio capture)

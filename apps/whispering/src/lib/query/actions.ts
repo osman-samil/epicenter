@@ -28,6 +28,7 @@ const ImportError = defineErrors({
 
 import { delivery } from './delivery';
 import { notify } from './notify';
+import { askOnCard, isWaitingForUser } from './pending-card';
 import { currentRecordingId, recorder, restoreRecording } from './recorder';
 import { isBeingDeleted, trackAudioSave } from './recording-deletion';
 import { holdRecording, holdsForUser } from './recording-hold';
@@ -1433,6 +1434,13 @@ async function processRecordingPipeline({
 	// doesn't send it a second time meanwhile. The ID is new, so it is free;
 	// if it somehow isn't, nothing is sent and the holder's claim stays.
 	const claimed = transcriptionInFlight.claim(recording.id);
+	let holdsClaim = claimed;
+	/** Only once: later, the claim would be another send's */
+	const releaseClaim = () => {
+		if (!holdsClaim) return;
+		holdsClaim = false;
+		transcriptionInFlight.release(recording.id);
+	};
 	try {
 		// A recording that stopped early or wasn't closed properly is kept but
 		// not sent on its own: the user decides whether what was saved is worth it
@@ -1518,7 +1526,18 @@ async function processRecordingPipeline({
 				});
 				return;
 			}
-			holdRecording(recording.id, outcome);
+			if (holdRecording(recording.id, outcome)) {
+				// Nothing is being sent any more, and an answer on the card sends
+				// it right away
+				releaseClaim();
+				const isAsked = await askOnCard(recording.id);
+				// Not shown, but settled meanwhile (from Recordings, say): the
+				// question is no longer one
+				if (isAsked || !isWaitingForUser(recording.id)) {
+					notify.dismiss(transcribeToastId);
+					return;
+				}
+			}
 			notify.info({
 				id: transcribeToastId,
 				title,
@@ -1579,7 +1598,7 @@ async function processRecordingPipeline({
 			return;
 		}
 	} finally {
-		if (claimed) transcriptionInFlight.release(recording.id);
+		releaseClaim();
 	}
 
 	// Being deleted: its text was delivered, but isn't sent on to another

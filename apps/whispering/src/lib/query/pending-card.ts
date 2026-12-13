@@ -52,6 +52,12 @@ function waitingItems() {
 	});
 }
 
+/** Whether a recording is still to be asked about: one sent, declined or
+ * deleted meanwhile isn't */
+export function isWaitingForUser(recordingId: string): boolean {
+	return waitingItems().some((item) => item.recordingId === recordingId);
+}
+
 /** Wrapped, so even a falsy reason counts as a failure */
 const call = <T>(command: string, args: () => Record<string, unknown>) =>
 	tryAsync({
@@ -236,6 +242,8 @@ async function askAgain(
 ) {
 	if (failure !== undefined) failures.set(recordingId, failure);
 	if (await askOnCard(recordingId)) return;
+	// Settled while the card was failing to come up: nothing to act on
+	if (!isWaitingForUser(recordingId)) return;
 	notify.warning({
 		title,
 		description,
