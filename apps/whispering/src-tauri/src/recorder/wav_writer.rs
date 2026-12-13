@@ -8,10 +8,26 @@ use std::time::Instant;
 const HEADER_BYTES: u64 = 44;
 
 /// RIFF sizes are 32-bit: the largest data chunk a WAV file can describe.
-/// At 16 kHz mono f32 that is about 18 hours.
+/// At 16 kHz mono 16-bit that is about 37 hours.
 const MAX_DATA_BYTES: u64 = u32::MAX as u64 - (HEADER_BYTES - 8);
 
-const BITS_PER_SAMPLE: u16 = 32;
+/// Samples are stored as 16-bit integers: half the size of 32-bit float, at
+/// the cost of a rounding error of up to half a step (see `to_i16`)
+const BITS_PER_SAMPLE: u16 = 16;
+
+/// WAVE_FORMAT_PCM: integer samples
+const FORMAT_PCM: u16 = 1;
+
+/// A sample as 16-bit PCM. Full scale is 32768, as decoders (and FFmpeg's
+/// own conversion) take it, so levels stay what they were; rounded to the
+/// nearest step, without dither (silence stays silence). Only what rounds
+/// past the largest step, from 32767.5 / 32768 up, is clipped; NaN becomes
+/// silence.
+fn to_i16(sample: f32) -> i16 {
+    (sample * 32768.0)
+        .round()
+        .clamp(i16::MIN as f32, i16::MAX as f32) as i16
+}
 
 #[cfg(test)]
 thread_local! {
@@ -19,7 +35,7 @@ thread_local! {
     static FAIL_HEADER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// Writes a 32-bit float WAV header with placeholder sizes. Returns the
+/// Writes a 16-bit PCM WAV header with placeholder sizes. Returns the
 /// positions of the RIFF and data size fields, updated as samples come in.
 fn write_header(
     writer: &mut BufWriter<File>,
@@ -42,7 +58,7 @@ fn write_header(
     // fmt chunk
     writer.write_all(b"fmt ")?;
     writer.write_all(&16u32.to_le_bytes())?; // Subchunk1Size (16 for PCM)
-    writer.write_all(&3u16.to_le_bytes())?; // AudioFormat (3 for IEEE Float)
+    writer.write_all(&FORMAT_PCM.to_le_bytes())?; // AudioFormat
     writer.write_all(&channels.to_le_bytes())?;
     writer.write_all(&sample_rate.to_le_bytes())?;
     let byte_rate = sample_rate * channels as u32 * bytes_per_sample as u32;
@@ -100,7 +116,7 @@ impl WavWriter {
         let bits_per_sample = BITS_PER_SAMPLE;
 
         info!(
-            "Created WAV file at {:?}: {}Hz, {} channels, {}-bit float",
+            "Created WAV file at {:?}: {}Hz, {} channels, {}-bit PCM",
             file_path, sample_rate, channels, bits_per_sample
         );
 
@@ -118,15 +134,16 @@ impl WavWriter {
         })
     }
 
-    /// Write f32 samples to the WAV file. Past the WAV size limit nothing
-    /// more is written and an error says so; the file stays valid.
+    /// Write f32 samples to the WAV file as 16-bit PCM. Past the WAV size
+    /// limit nothing more is written and an error says so; the file stays
+    /// valid.
     pub fn write_samples_f32(&mut self, samples: &[f32]) -> io::Result<()> {
         let bytes_per_sample = self.bytes_per_sample as u64;
         let room = (self.max_data_bytes - self.samples_written * bytes_per_sample) / bytes_per_sample;
         let fits = samples.len().min(room as usize);
 
         for sample in &samples[..fits] {
-            self.writer.write_all(&sample.to_le_bytes())?;
+            self.writer.write_all(&to_i16(*sample).to_le_bytes())?;
         }
         self.samples_written += fits as u64;
 
@@ -260,7 +277,86 @@ mod tests {
             writer.finalize().unwrap();
             assert_eq!(writer.get_duration_seconds(), 1.0);
         }
-        assert_eq!(header_sizes(&path), (36 + 64_000, 64_000, 44 + 64_000));
+        // A second of 16 kHz mono is 32 kB
+        assert_eq!(header_sizes(&path), (36 + 32_000, 32_000, 44 + 32_000));
+        std::fs::remove_file(&path).unwrap();
+    }
+
+    /// The fmt chunk: format, channels, rate, bytes a second, bytes a
+    /// frame, bits a sample
+    fn format_fields(path: &PathBuf) -> (u16, u16, u32, u32, u16, u16) {
+        let bytes = std::fs::read(path).unwrap();
+        let u16_at = |at: usize| u16::from_le_bytes(bytes[at..at + 2].try_into().unwrap());
+        let u32_at = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+        assert_eq!(
+            (&bytes[0..4], &bytes[8..16], u32_at(16), &bytes[36..40]),
+            (&b"RIFF"[..], &b"WAVEfmt "[..], 16, &b"data"[..])
+        );
+        (
+            u16_at(20),
+            u16_at(22),
+            u32_at(24),
+            u32_at(28),
+            u16_at(32),
+            u16_at(34),
+        )
+    }
+
+    #[test]
+    fn describes_16_bit_pcm_for_any_channel_count() {
+        let path = temp_path("format_mono");
+        drop(WavWriter::new(path.clone(), 16_000, 1).unwrap());
+        assert_eq!(format_fields(&path), (1, 1, 16_000, 32_000, 2, 16));
+        std::fs::remove_file(&path).unwrap();
+
+        // A frame is two bytes a channel
+        let path = temp_path("format_stereo");
+        {
+            let mut writer = WavWriter::new(path.clone(), 48_000, 2).unwrap();
+            writer.write_samples_f32(&[0.5; 96_000]).unwrap();
+            assert_eq!(writer.get_duration_seconds(), 1.0);
+        }
+        assert_eq!(format_fields(&path), (1, 2, 48_000, 192_000, 4, 16));
+        assert_eq!(header_sizes(&path), (36 + 192_000, 192_000, 44 + 192_000));
+        std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn rounds_to_the_nearest_step_and_clips_only_past_full_scale() {
+        let step = 1.0 / 32768.0;
+        let cases: [(f32, i16); 17] = [
+            (0.0, 0),
+            (0.25, 8192),
+            (-0.25, -8192),
+            (0.4 * step, 0),
+            (0.6 * step, 1),
+            (-0.4 * step, 0),
+            (-0.6 * step, -1),
+            (32767.4 * step, 32767),
+            // Rounds to 32768, one past the largest step: clipped
+            (32767.5 * step, 32767),
+            (1.0, 32767),
+            (2.0, 32767),
+            (-1.0, -32768),
+            (-32768.4 * step, -32768),
+            (-2.0, -32768),
+            (f32::INFINITY, 32767),
+            (f32::NEG_INFINITY, -32768),
+            (f32::NAN, 0),
+        ];
+        let path = temp_path("values");
+        {
+            let samples: Vec<f32> = cases.iter().map(|(sample, _)| *sample).collect();
+            let mut writer = WavWriter::new(path.clone(), 16_000, 1).unwrap();
+            writer.write_samples_f32(&samples).unwrap();
+        }
+        let bytes = std::fs::read(&path).unwrap();
+        let written: Vec<i16> = bytes[44..]
+            .chunks_exact(2)
+            .map(|pair| i16::from_le_bytes([pair[0], pair[1]]))
+            .collect();
+        let expected: Vec<i16> = cases.iter().map(|(_, value)| *value).collect();
+        assert_eq!(written, expected);
         std::fs::remove_file(&path).unwrap();
     }
 
@@ -270,8 +366,9 @@ mod tests {
         {
             let mut writer = WavWriter::new(path.clone(), 16_000, 1).unwrap();
             writer.max_data_bytes = 40;
-            writer.write_samples_f32(&[0.5; 6]).unwrap();
-            assert!(writer.write_samples_f32(&[0.5; 6]).is_err());
+            writer.write_samples_f32(&[0.5; 12]).unwrap();
+            // Eight more fit, four don't
+            assert!(writer.write_samples_f32(&[0.5; 12]).is_err());
             // Nothing more fits
             assert!(writer.write_samples_f32(&[0.5; 1]).is_err());
         }
