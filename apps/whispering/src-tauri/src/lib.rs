@@ -28,6 +28,12 @@ use transcription::{
 pub mod notice;
 use notice::show_recording_notice;
 
+pub mod pending_card;
+use pending_card::{
+    accept_pending_choice, choose_pending_recording, close_pending_card, get_pending_recordings,
+    pending_card_drawn, set_pending_recordings, PendingCard,
+};
+
 pub mod recordings_fs;
 use recordings_fs::copy_recording_file;
 
@@ -42,6 +48,14 @@ use command::{execute_command, spawn_command};
 
 pub mod markdown;
 use markdown::{count_markdown_files, delete_files_in_directory, read_markdown_files, write_markdown_files};
+
+fn show_main_window(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 #[tokio::main]
@@ -157,6 +171,7 @@ pub async fn run() {
             }
         })
         .manage(AppData::new())
+        .manage(PendingCard::default())
         .manage(ModelManager::new());
 
     #[cfg(desktop)]
@@ -167,11 +182,7 @@ pub async fn run() {
                 Some(vec![AUTOSTART_FLAG]),
             ))
             .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-                if let Some(window) = app.get_webview_window("main") {
-                    let _ = window.show();
-                    let _ = window.unminimize();
-                    let _ = window.set_focus();
-                }
+                show_main_window(app);
             }));
     }
 
@@ -190,6 +201,13 @@ pub async fn run() {
         cancel_recording,
         // Notice that opens a recording when clicked (Windows)
         show_recording_notice,
+        // Card asking about recordings that wait for the user (Windows)
+        set_pending_recordings,
+        get_pending_recordings,
+        pending_card_drawn,
+        choose_pending_recording,
+        accept_pending_choice,
+        close_pending_card,
         transcribe_audio_whisper,
         transcribe_audio_parakeet,
         transcribe_audio_moonshine,
@@ -221,13 +239,7 @@ pub async fn run() {
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id.as_ref() {
-                    "show" => {
-                        if let Some(window) = app.get_webview_window("main") {
-                            let _ = window.show();
-                            let _ = window.unminimize();
-                            let _ = window.set_focus();
-                        }
-                    }
+                    "show" => show_main_window(app),
                     "hide" => {
                         if let Some(window) = app.get_webview_window("main") {
                             let _ = window.hide();
@@ -246,12 +258,8 @@ pub async fn run() {
                         ..
                     } = event
                     {
-                        let app = tray.app_handle();
-                        if let Some(window) = app.get_webview_window("main") {
-                            let _ = window.show();
-                            let _ = window.unminimize();
-                            let _ = window.set_focus();
-                        }
+                        // The card while recordings wait, else the main window
+                        pending_card::on_tray_click(tray.app_handle(), show_main_window);
                     }
                 });
 
