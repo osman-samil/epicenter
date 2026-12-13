@@ -591,16 +591,9 @@ async function transcribeAndUpdateRecording(
 		!isBeingDeleted(recordingId) && recordings.get(recordingId) !== undefined;
 	if (!isWanted()) return Ok({ kind: 'skipped', reason: 'recording-deleted' });
 
-	// Fetch audio blob by ID
-	const { data: audioBlob, error: getAudioBlobError } =
-		await services.blobs.audio.getBlob(recordingId);
-
-	if (getAudioBlobError) {
-		return WhisperingErr({
-			title: '⚠️ Failed to fetch audio',
-			description: `Unable to load audio for recording: ${getAudioBlobError.message}`,
-		});
-	}
+	const { data: audio, error: getAudioError } =
+		await savedRecordingAudio(recordingId);
+	if (getAudioError) return Err(getAudioError);
 
 	// Read now (loading the audio took a while), to restore it if nothing
 	// gets sent
@@ -626,7 +619,7 @@ async function transcribeAndUpdateRecording(
 
 	let result: Result<TranscriptionOutcome, WhisperingError>;
 	try {
-		result = await transcribeBlob(audioBlob, {
+		result = await transcribeBlob(audio, {
 			useOriginalAudio,
 			durationSeconds: current.duration,
 			stillWanted: isWanted,
@@ -671,6 +664,43 @@ async function transcribeAndUpdateRecording(
 		});
 	}
 	return Ok(outcome);
+}
+
+/**
+ * A saved recording's audio: its file when it has one, so FFmpeg reads it
+ * where it is and it is read into memory (that very file) only to send the
+ * original; otherwise read from the store (web, or audio not yet moved out
+ * of IndexedDB). A failed look for the file still tries the store, as
+ * reading does; if that fails too, both errors are kept.
+ */
+async function savedRecordingAudio(
+	recordingId: string,
+): Promise<Result<AudioSource, WhisperingError>> {
+	const { data: file, error: locateError } =
+		await services.blobs.audio.locate(recordingId);
+	if (file) {
+		return Ok({
+			...file,
+			load: () => desktopServices.fs.pathToBlob(file.path),
+		});
+	}
+	const { data: blob, error: getBlobError } =
+		await services.blobs.audio.getBlob(recordingId);
+	if (getBlobError) {
+		return WhisperingErr({
+			title: '⚠️ Failed to fetch audio',
+			description: `Unable to load audio for recording: ${getBlobError.message}`,
+			...(locateError
+				? {
+						action: {
+							type: 'more-details',
+							error: { locateError, getBlobError },
+						},
+					}
+				: {}),
+		});
+	}
+	return Ok(blob);
 }
 
 /**
