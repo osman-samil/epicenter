@@ -36,6 +36,9 @@ export type WhisperingError = {
 		severity: 'error' | 'warning';
 		/** Only on errors from transcribing; unknown if left out */
 		sendFailure?: SendFailure;
+		/** Whether the provider may have charged for it, where more is known of
+		 * that than `sendFailure` says */
+		mayHaveCharged?: boolean;
 	};
 
 /**

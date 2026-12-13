@@ -102,6 +102,24 @@ const readableHold = type.unknown.as<JsonValue | undefined>().pipe((value) => {
 	return hold instanceof type.errors ? undefined : hold;
 });
 
+/** What is left of tries to send a recording that failed. */
+const failedSend = type({
+	/** Why the last one failed: `SendFailure` in $lib/result, where known */
+	kind: "'not-sent' | 'no-key' | 'key' | 'credits' | 'refused' | 'busy' | 'unavailable' | 'connection' | 'unknown'",
+	/** Whether any of them may have reached a provider */
+	wentOut: 'boolean',
+	/** Whether a provider may have charged for any of them */
+	mayHaveCharged: 'boolean',
+});
+
+/** Reads what is left of failed tries, like `readableHold` */
+const readableFailedSend = type.unknown
+	.as<JsonValue | undefined>()
+	.pipe((value) => {
+		const failed = failedSend(value);
+		return failed instanceof type.errors ? undefined : failed;
+	});
+
 /** Audio recordings captured by the user. One row per recording session. */
 const recordings = defineTable(
 	type({
@@ -135,6 +153,10 @@ const recordings = defineTable(
 		// Set when it wasn't sent on its own and the user decides, until it is
 		// transcribed. Added within version 2 the same way
 		'hold?': readableHold,
+		// Set with FAILED once the audio is known to be kept, until it is
+		// transcribed. Added within version 2 the same way; a FAILED one
+		// without it is from before, or has no audio to send again
+		'failedSend?': readableFailedSend,
 		_v: '2',
 	}),
 ).migrate((row) => {

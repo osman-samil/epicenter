@@ -4,6 +4,7 @@ import {
 	SUPPORTED_LANGUAGES,
 	type SupportedLanguage,
 } from '$lib/constants/languages';
+import { TRANSCRIPTION } from '$lib/constants/transcription';
 import { rpc } from '$lib/query';
 import { defineMutation, queryClient } from '$lib/query/client';
 import {
@@ -19,6 +20,7 @@ import type { SpeechStats } from '$lib/services/recorder/types';
 import { deviceConfig } from '$lib/state/device-config.svelte';
 import { recordings } from '$lib/state/recordings.svelte';
 import { settings } from '$lib/state/settings.svelte';
+import { afterFailedSend } from './failed-send';
 import { notify } from './notify';
 import { isBeingDeleted } from './recording-deletion';
 import { holdRecording } from './recording-hold';
@@ -600,9 +602,10 @@ async function transcribeInTurn(recordingIds: string[]) {
 
 /**
  * Transcribes a saved recording and writes the result to it: the transcript
- * and DONE, or FAILED on an error. When nothing was sent, the transcript and
- * status it had are kept, and it waits for the user if that is why (see
- * recording-hold.ts). The recording is read when its turn comes, so one
+ * and DONE, or FAILED on an error, with what is left of the try (see
+ * failed-send.ts). When nothing was sent, also because its audio couldn't be
+ * read, the transcript and status it had are kept, and it waits for the user
+ * if that is why (see recording-hold.ts). The recording is read when its turn comes, so one
  * deleted meanwhile isn't sent; the caller must hold it in
  * `transcriptionInFlight`.
  */
@@ -635,6 +638,17 @@ async function transcribeAndUpdateRecording(
 		return Ok({ kind: 'skipped', reason: 'recording-deleted' });
 	}
 	const previousStatus = current.transcriptionStatus;
+	const failedBefore =
+		current.failedSend ??
+		// Failed in a build that didn't keep how
+		(previousStatus === 'FAILED' ? afterFailedSend(undefined, {}) : undefined);
+	const markFailed = (
+		error: Pick<WhisperingError, 'sendFailure' | 'mayHaveCharged'>,
+	) =>
+		recordings.update(recordingId, {
+			transcriptionStatus: 'FAILED',
+			failedSend: afterFailedSend(failedBefore, error),
+		});
 	const marked = recordings.update(recordingId, {
 		transcriptionStatus: 'TRANSCRIBING',
 	});
@@ -663,12 +677,17 @@ async function transcribeAndUpdateRecording(
 		});
 	} catch (error) {
 		// Not left looking like it is still transcribing
-		recordings.update(recordingId, { transcriptionStatus: 'FAILED' });
+		markFailed({});
 		throw error;
 	}
 	const { data: outcome, error: transcribeError } = result;
 	if (transcribeError) {
-		recordings.update(recordingId, { transcriptionStatus: 'FAILED' });
+		// Its audio may be gone: not marked as one that can be sent again
+		if (transcribeError.sendFailure === 'not-sent') {
+			recordings.update(recordingId, { transcriptionStatus: previousStatus });
+		} else {
+			markFailed(transcribeError);
+		}
 		return Err(transcribeError);
 	}
 
@@ -685,6 +704,7 @@ async function transcribeAndUpdateRecording(
 		transcript: outcome.text,
 		transcriptionStatus: 'DONE',
 		hold: undefined,
+		failedSend: undefined,
 	});
 	if (stored.status !== 'updated') {
 		// Paid for but not kept: the text stays reachable from the error
@@ -1139,7 +1159,14 @@ export async function transcribeBlob(
 						description: 'Please select a transcription service in settings.',
 					});
 			}
-		})();
+		})().catch((cause) =>
+			// Nothing a provider should do
+			WhisperingErr({
+				title: '❌ Failed to transcribe recording',
+				description: 'Your recording could not be transcribed.',
+				action: { type: 'more-details', error: cause },
+			}),
+		);
 
 	// Log transcription result
 	const duration = Date.now() - startTime;
@@ -1158,6 +1185,13 @@ export async function transcribeBlob(
 		});
 	}
 
-	if (transcriptionResult.error) return Err(transcriptionResult.error);
+	if (transcriptionResult.error) {
+		const isCloud = TRANSCRIPTION[selectedService].location === 'cloud';
+		return Err({
+			...transcriptionResult.error,
+			// One of the user's own never charges, however it failed
+			...(isCloud ? {} : { mayHaveCharged: false }),
+		});
+	}
 	return Ok({ kind: 'transcribed', text: transcriptionResult.data });
 }
