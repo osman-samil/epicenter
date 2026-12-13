@@ -104,8 +104,9 @@ const readableHold = type.unknown.as<JsonValue | undefined>().pipe((value) => {
 
 /** What is left of tries to send a recording that failed. */
 const failedSend = type({
-	/** Why the last one failed: `SendFailure` in $lib/result, where known */
-	kind: "'not-sent' | 'unreadable' | 'no-key' | 'key' | 'credits' | 'refused' | 'busy' | 'unavailable' | 'connection' | 'unknown'",
+	/** Why the last one failed: `SendFailure` in $lib/result, where known, or
+	 * `interrupted` when the app closed on it */
+	kind: "'not-sent' | 'unreadable' | 'no-key' | 'key' | 'credits' | 'refused' | 'busy' | 'unavailable' | 'connection' | 'interrupted' | 'unknown'",
 	/** Whether any of them may have reached a provider */
 	wentOut: 'boolean',
 	/** Whether a provider may have charged for any of them */

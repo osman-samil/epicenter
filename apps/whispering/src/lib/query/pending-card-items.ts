@@ -41,6 +41,9 @@ type Asked =
 
 export function askedAbout(recording: Recording): Asked | undefined {
 	const { hold, failedSend, transcriptionStatus, transcript } = recording;
+	// Being sent, so answered already; one the app closed on is asked about
+	// once it is marked as such (see interrupted-sends.ts)
+	if (transcriptionStatus === 'TRANSCRIBING') return undefined;
 	if (hold?.state === 'waiting') {
 		return { skipped: hold.skipped, failed: failedSendOf(recording) };
 	}
@@ -136,6 +139,7 @@ const FAILURE_TEXTS: Record<FailedSend['kind'], string> = {
 	busy: 'servis yoğun',
 	unavailable: 'servis arızası',
 	connection: 'yanıt alınamadı',
+	interrupted: 'yarım kaldı',
 	unknown: 'gönderilemedi',
 };
 

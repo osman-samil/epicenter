@@ -1,6 +1,6 @@
 import { nanoid } from 'nanoid/non-secure';
 import { defineErrors } from 'wellcrafted/error';
-import { Ok, type Result, tryAsync } from 'wellcrafted/result';
+import { Err, Ok, type Result, tryAsync, trySync } from 'wellcrafted/result';
 import { rpc } from '$lib/query';
 import { defineMutation } from '$lib/query/client';
 import { WhisperingErr, type WhisperingError } from '$lib/result';
@@ -31,7 +31,11 @@ import { afterFailedSend } from './failed-send';
 import { notify } from './notify';
 import { askOnCard, isWaitingForUser } from './pending-card';
 import { currentRecordingId, recorder, restoreRecording } from './recorder';
-import { isBeingDeleted, trackAudioSave } from './recording-deletion';
+import {
+	audioSavesSettled,
+	isBeingDeleted,
+	trackAudioSave,
+} from './recording-deletion';
 import { holdRecording, holdsForUser } from './recording-hold';
 import {
 	clearLongRecordingReminder,
@@ -1356,7 +1360,9 @@ async function processRecordingPipeline({
 		quality: hasQualityNotes(quality) ? quality : undefined,
 		// Kept, so a later send can apply the same rules
 		speech,
-		transcriptionStatus: 'UNPROCESSED',
+		// From the start, so a send the app closes on can be told from one
+		// never made (see interrupted-sends.ts)
+		transcriptionStatus: 'TRANSCRIBING',
 	} as const;
 
 	// Show transcribing toast immediately
@@ -1423,6 +1429,8 @@ async function processRecordingPipeline({
 	/** Gone, or being deleted (its row stays until its audio is gone) */
 	const isWanted = () =>
 		!isBeingDeleted(recording.id) && recordings.get(recording.id) !== undefined;
+	const markNotSent = () =>
+		recordings.update(recording.id, { transcriptionStatus: 'UNPROCESSED' });
 	// Rules B and C hold back only the automatic send after a recording
 	// started by hand; voice-activated captures and uploads go as before, and
 	// a send the user asks for later is never held
@@ -1479,8 +1487,9 @@ async function processRecordingPipeline({
 			const canSendAgain =
 				!saveAudioError && transcribeError.sendFailure !== 'unreadable';
 			let isOffered = false;
-			// Nothing was sent if the audio couldn't be read: as it was then
-			if (transcribeError.sendFailure !== 'unreadable') {
+			if (transcribeError.sendFailure === 'unreadable') {
+				markNotSent();
+			} else {
 				const marked = recordings.update(recording.id, {
 					transcriptionStatus: 'FAILED',
 					...(canSendAgain
@@ -1540,8 +1549,10 @@ async function processRecordingPipeline({
 		}
 
 		if (outcome.kind === 'skipped') {
-			// Nothing was sent: no delivery or transformation. The recording stays
-			// unprocessed and, once its audio is saved, can be sent as is.
+			// Nothing was sent: no delivery or transformation. The recording is
+			// unprocessed and, once its audio is saved, can be sent as is. If
+			// another send holds it, its status is that send's.
+			if (outcome.reason !== 'already-transcribing') markNotSent();
 			const { title, description, retry } =
 				describeSkippedTranscription(outcome);
 			// Only a recording that can still be sent is known to hold audio
@@ -1599,6 +1610,23 @@ async function processRecordingPipeline({
 		}
 		const transcribedText = outcome.text;
 
+		// Kept first: it is paid for, and delivering it may fail or be cut short
+		const { data: stored, error: storeError } = trySync({
+			try: () =>
+				recordings.update(recording.id, {
+					transcript: transcribedText,
+					transcriptionStatus: 'DONE',
+				}),
+			catch: (cause) => Err({ cause }),
+		});
+		const isStored = stored?.status === 'updated';
+		if (!isStored) {
+			console.warn(
+				'[pipeline] transcript not stored on the recording:',
+				storeError ?? stored,
+			);
+		}
+
 		// Transcription succeeded - deliver text immediately
 		sound.playSoundIfEnabled('transcriptionComplete');
 		await delivery.deliverTranscriptionResult({
@@ -1629,20 +1657,14 @@ async function processRecordingPipeline({
 			});
 		}
 
-		const stored = recordings.update(recording.id, {
-			transcript: transcribedText,
-			transcriptionStatus: 'DONE',
-		});
 		// The text is delivered either way; a transformation would read the
 		// recording's transcript, which this one isn't
-		if (stored.status !== 'updated') {
-			console.warn(
-				'[pipeline] transcript not stored on the recording:',
-				stored,
-			);
-			return;
-		}
+		if (!isStored) return;
 	} finally {
+		// Held until its audio is saved too: should that end in a conflict, its
+		// row goes, and it must not have pushed out another (see
+		// recording-retention.ts)
+		await audioSavesSettled([recording.id]);
 		releaseClaim();
 	}
 

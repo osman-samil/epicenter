@@ -7,7 +7,8 @@
  * left out grow past 1 GB together, the user is warned; nothing is deleted
  * for it, and the limit may be exceeded meanwhile. Deleting goes through
  * `deleteRecordings`: a row goes only once its audio is gone. A recording
- * being transcribed or deleted is left for a later run.
+ * being transcribed or deleted is left for a later run, and not counted until
+ * then: it may be about to go, and another would have been deleted for it.
  */
 
 import { Err, tryAsync } from 'wellcrafted/result';
@@ -35,7 +36,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /**
  * Which recordings to delete under a limit of `maxCount`, newest first in
  * `sorted`, and which are left out of the count as not transcribed yet
- * (`pending`). Busy ones past the limit aren't deleted this time.
+ * (`pending`). Busy ones are neither counted nor deleted this time.
  */
 export function planRetention(
 	sorted: Recording[],
@@ -49,10 +50,9 @@ export function planRetention(
 	const counted: string[] = [];
 	for (const recording of sorted) {
 		if (isPending(recording, now)) pending.push(recording.id);
-		else counted.push(recording.id);
+		else if (!busy(recording.id)) counted.push(recording.id);
 	}
-	const toDelete = counted.slice(maxCount).filter((id) => !busy(id));
-	return { toDelete, pending };
+	return { toDelete: counted.slice(maxCount), pending };
 }
 
 function isPending(recording: Recording, now: number): boolean {

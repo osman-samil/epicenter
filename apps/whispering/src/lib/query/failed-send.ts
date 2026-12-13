@@ -5,14 +5,14 @@
  * a restart too, and whichever way the try was made.
  */
 
-import type { SendFailure, WhisperingError } from '$lib/result';
+import type { WhisperingError } from '$lib/result';
 import type { Recording } from '$lib/workspace';
 
 export type FailedSend = NonNullable<Recording['failedSend']>;
 
 /** What is known from the kind of failure alone */
 const FAILURES: Record<
-	SendFailure | 'unknown',
+	FailedSend['kind'],
 	Pick<FailedSend, 'wentOut' | 'mayHaveCharged'>
 > = {
 	'not-sent': { wentOut: false, mayHaveCharged: false },
@@ -24,6 +24,8 @@ const FAILURES: Record<
 	busy: { wentOut: true, mayHaveCharged: false },
 	unavailable: { wentOut: true, mayHaveCharged: true },
 	connection: { wentOut: true, mayHaveCharged: true },
+	// How far it got isn't known
+	interrupted: { wentOut: true, mayHaveCharged: true },
 	unknown: { wentOut: true, mayHaveCharged: true },
 };
 
@@ -46,13 +48,24 @@ export function afterFailedSend(
 	before: FailedSend | undefined,
 	error: Pick<WhisperingError, 'sendFailure' | 'mayHaveCharged'>,
 ): FailedSend {
-	const kind = error.sendFailure ?? 'unknown';
-	const { wentOut, mayHaveCharged } = FAILURES[kind];
+	return afterTry(before, error.sendFailure ?? 'unknown', error.mayHaveCharged);
+}
+
+/** What is left, likewise, once the app has closed on a try */
+export function afterInterruptedSend(
+	before: FailedSend | undefined,
+): FailedSend {
+	return afterTry(before, 'interrupted');
+}
+
+function afterTry(
+	before: FailedSend | undefined,
+	kind: FailedSend['kind'],
+	charged = FAILURES[kind].mayHaveCharged,
+): FailedSend {
 	return {
 		kind,
-		wentOut: wentOut || (before?.wentOut ?? false),
-		mayHaveCharged:
-			(error.mayHaveCharged ?? mayHaveCharged) ||
-			(before?.mayHaveCharged ?? false),
+		wentOut: FAILURES[kind].wentOut || (before?.wentOut ?? false),
+		mayHaveCharged: charged || (before?.mayHaveCharged ?? false),
 	};
 }

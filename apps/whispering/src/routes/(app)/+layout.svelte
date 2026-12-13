@@ -9,6 +9,7 @@
 	import { migrateOldSettings } from '$lib/migration/migrate-settings';
 	import { rpc } from '$lib/query';
 	import { restoreManualRecording } from '$lib/query/actions';
+	import { markInterruptedSends } from '$lib/query/interrupted-sends';
 	import { syncPendingCard } from '$lib/query/pending-card';
 	import { services } from '$lib/services';
 	import AppLayout from './_components/AppLayout.svelte';
@@ -24,6 +25,9 @@
 	migrateOldSettings()
 		.then(migrateDeviceNames)
 		.then(migrateCompressionSettings);
+
+	// What was being sent when the app last closed is asked about again
+	void markInterruptedSends();
 
 	let { children } = $props();
 
