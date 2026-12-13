@@ -7,6 +7,8 @@ import {
 	writeFile as tauriWriteFile,
 } from '@tauri-apps/plugin-fs';
 import mime from 'mime';
+import otherTypes from 'mime/types/other.js';
+import standardTypes from 'mime/types/standard.js';
 import { Err, Ok, tryAsync } from 'wellcrafted/result';
 import { PATHS } from '$lib/constants/paths';
 import { FsServiceLive } from '$lib/services/desktop/fs';
@@ -48,9 +50,14 @@ export function createFileSystemBlobStore(): BlobStore {
 					// A recorder's file keeps its extension: the MIME round trip
 					// renames some (.opus and .ogg become .oga, .mp3 becomes .mpga),
 					// which would save the same recording a second time
-					const extension =
-						(sourcePath && fileExtension(sourcePath)) ||
-						(mime.getExtension(blob.type) ?? 'bin');
+					const sourceExtension = sourcePath && fileExtension(sourcePath);
+					if (sourceExtension && !isAudioExtension(sourceExtension)) {
+						// Saved under this name, nothing here would find it again
+						throw new Error(
+							`Recordings aren't kept as .${sourceExtension} files (${sourcePath})`,
+						);
+					}
+					const extension = sourceExtension || extensionForType(blob.type);
 					const audioPath = await PATHS.DB.RECORDING_AUDIO(
 						key,
 						extension,
@@ -210,11 +217,6 @@ export function createFileSystemBlobStore(): BlobStore {
 	};
 }
 
-/**
- * Helper function to find audio file by ID.
- * Reads directory once and finds the matching file by ID prefix.
- * This is much faster than checking every possible extension.
- */
 /** The extension of a file path's last component, without the dot, if any */
 function fileExtension(path: string): string | undefined {
 	const name = path.split(/[\\/]/).pop() ?? '';
@@ -222,18 +224,57 @@ function fileExtension(path: string): string | undefined {
 	return dot > 0 ? name.slice(dot + 1) : undefined;
 }
 
+/** What a blob is saved as when its type has no extension of its own */
+const UNKNOWN_TYPE_EXTENSION = 'bin';
+
+/**
+ * Every extension a recording's audio is saved under:
+ * - a recorder's own file: `wav` (CPAL) or what
+ *   `getFileExtensionFromFfmpegOptions` gives (`opus`, `mp3`, `ogg`, `m4a`,
+ *   `wav`), all of them audio types' extensions;
+ * - the extension of the blob's MIME type, which is an audio or a video one
+ *   (uploads can be either). All of a type's extensions count, not only the
+ *   one `mime` picks today: older builds saved `audio/aac` as `.aac`, now it
+ *   is `.adts`;
+ * - `bin` for a type without one.
+ */
+const AUDIO_EXTENSIONS = new Set([
+	UNKNOWN_TYPE_EXTENSION,
+	...[...Object.keys(standardTypes), ...Object.keys(otherTypes)]
+		.filter((type) => /^(audio|video)\//.test(type))
+		.flatMap((type) => [...(mime.getAllExtensions(type) ?? [])]),
+]);
+
+function isAudioExtension(extension: string): boolean {
+	return AUDIO_EXTENSIONS.has(extension.toLowerCase());
+}
+
+/**
+ * The extension a blob of this MIME type is saved under: always one
+ * `audioFileKey` knows, so what is saved can be found again. (`mime` gives
+ * an empty string, not null, for an empty type.)
+ */
+function extensionForType(type: string): string {
+	const extension = mime.getExtension(type);
+	return extension && isAudioExtension(extension)
+		? extension
+		: UNKNOWN_TYPE_EXTENSION;
+}
+
 /**
  * The recording ID an audio file in the recordings folder belongs to, or
  * undefined for anything else. Audio is only ever saved as `{id}.{ext}` with
- * one plain extension (a recorder's own, or the MIME type's): `A.notes.txt`,
- * `A.md.bak` or the workspace's `A.md` aren't A's audio.
+ * one extension out of `AUDIO_EXTENSIONS`: `A.txt`, `A.json`, `A.notes.txt`,
+ * `A.wav.part` or the workspace's `A.md` aren't A's audio. The whole name
+ * before the dot is the ID, so `Abc.wav` is never A's either.
  */
 function audioFileKey(name: string): string | undefined {
 	const [, key, extension] = /^([^.]+)\.([a-z0-9]+)$/i.exec(name) ?? [];
-	if (!key || !extension || extension.toLowerCase() === 'md') return undefined;
+	if (!key || !extension || !isAudioExtension(extension)) return undefined;
 	return key;
 }
 
+/** The name of a recording's audio file in `dir`, read in one listing. */
 async function findAudioFile(dir: string, id: string): Promise<string | null> {
 	const files = await readDir(dir);
 	const audioFile = files.find((f) => f.isFile && audioFileKey(f.name) === id);
