@@ -16,7 +16,10 @@ import { services } from '$lib/services';
 import { type AudioSource, loadAudio } from '$lib/services/blob-store/types';
 import { desktopServices } from '$lib/services/desktop';
 import { trimsSilence } from '$lib/services/desktop/recorder/ffmpeg';
-import type { SpeechStats } from '$lib/services/recorder/types';
+import {
+	isDamagedRecording,
+	type SpeechStats,
+} from '$lib/services/recorder/types';
 import { deviceConfig } from '$lib/state/device-config.svelte';
 import { recordings } from '$lib/state/recordings.svelte';
 import { settings } from '$lib/state/settings.svelte';
@@ -416,6 +419,64 @@ export async function isEmptyWav(blob: Blob): Promise<boolean> {
 	return false;
 }
 
+/** What the native recorder's WAV header takes up, and the largest size a
+ * WAV file can give in it */
+const RECORDER_WAV_HEADER_BYTES = 44;
+const MAX_WAV_SIZE = 0xffffffff;
+
+/**
+ * A native recording whose file wasn't closed properly, as a copy whose
+ * header gives the length of the audio that is there (its complete frames).
+ * The recorder brings its header up to date only now and then, and a reader
+ * stops where it says. The audio is returned as it is if its header is right
+ * already, or isn't the one the recorder writes (44 bytes, 16-bit PCM).
+ */
+export async function withTrueWavLength(wav: Blob): Promise<Blob> {
+	if (wav.size < RECORDER_WAV_HEADER_BYTES) return wav;
+	const header = new DataView(
+		await wav.slice(0, RECORDER_WAV_HEADER_BYTES).arrayBuffer(),
+	);
+	const hasTag = (offset: number, tag: string) =>
+		[...tag].every(
+			(char, i) => header.getUint8(offset + i) === char.charCodeAt(0),
+		);
+	const channels = header.getUint16(22, true);
+	const sampleRate = header.getUint32(24, true);
+	const frameBytes = header.getUint16(32, true);
+	const isRecorders =
+		hasTag(0, 'RIFF') &&
+		hasTag(8, 'WAVE') &&
+		hasTag(12, 'fmt ') &&
+		header.getUint32(16, true) === 16 &&
+		header.getUint16(20, true) === 1 &&
+		channels > 0 &&
+		sampleRate > 0 &&
+		header.getUint32(28, true) === sampleRate * frameBytes &&
+		frameBytes === channels * 2 &&
+		header.getUint16(34, true) === 16 &&
+		hasTag(36, 'data');
+	if (!isRecorders) return wav;
+
+	const held = wav.size - RECORDER_WAV_HEADER_BYTES;
+	const dataBytes = held - (held % frameBytes);
+	const riffBytes = dataBytes + RECORDER_WAV_HEADER_BYTES - 8;
+	if (riffBytes > MAX_WAV_SIZE) return wav;
+	if (
+		header.getUint32(4, true) === riffBytes &&
+		header.getUint32(40, true) === dataBytes &&
+		held === dataBytes
+	) {
+		return wav;
+	}
+	header.setUint32(4, riffBytes, true);
+	header.setUint32(40, dataBytes, true);
+	const audio = wav.slice(
+		RECORDER_WAV_HEADER_BYTES,
+		RECORDER_WAV_HEADER_BYTES + dataBytes,
+	);
+	return new Blob([header, audio], { type: wav.type });
+}
+
 /**
  * Whether audio holds nothing to send: no bytes, or a WAV file with no
  * frames (only a file this short can be one, so a longer one isn't checked).
@@ -671,6 +732,7 @@ async function transcribeAndUpdateRecording(
 			stillWanted: isWanted,
 			speech: current.speech,
 			approved,
+			isDamaged: isDamagedRecording(current.quality),
 		});
 	} catch (error) {
 		// Not left looking like it is still transcribing
@@ -811,6 +873,7 @@ export async function transcribeBlob(
 		speech,
 		ask,
 		approved,
+		isDamaged = false,
 	}: {
 		useOriginalAudio?: boolean;
 		/** The provider the user agreed to, if to one only */
@@ -827,6 +890,9 @@ export async function transcribeBlob(
 		/** The user's OK to a recording that was waiting: it holds for the
 		 * settings it was given for; with others it is asked again */
 		approved?: { settings: string; ask: AskReason };
+		/** A native recording that wasn't closed properly: its header is put
+		 * right in what is sent or compressed (the file stays as it is) */
+		isDamaged?: boolean;
 	} = {},
 ): Promise<Result<TranscriptionOutcome, WhisperingError>> {
 	const selectedService = settings.get('transcription.service');
@@ -897,15 +963,24 @@ export async function transcribeBlob(
 	// Length of what would be sent, when known
 	let sendSeconds = durationSeconds;
 	if (compressing) {
+		let source: Blob | { path: string } =
+			audio instanceof Blob
+				? sourcePath !== undefined
+					? { path: sourcePath }
+					: audio
+				: { path: audio.path };
+		if (isDamaged) {
+			// From its file, FFmpeg would stop where the header says
+			const { data: original, error: readError } = await readAudio();
+			if (readError) return Err(readError);
+			const mended = await withTrueWavLength(original);
+			if (mended !== original) source = mended;
+		}
 		// A stored legacy preset was upgraded once at startup
 		// (migrate-compression-settings)
 		const { data: compressed, error: compressionError } =
 			await desktopServices.ffmpeg.compressAudioBlob(
-				audio instanceof Blob
-					? sourcePath !== undefined
-						? { path: sourcePath }
-						: audio
-					: { path: audio.path },
+				source,
 				compressionOptions,
 			);
 
@@ -1005,7 +1080,9 @@ export async function transcribeBlob(
 		if (original.size !== audio.size && (await isEmptySource(original))) {
 			return Ok({ kind: 'skipped', reason: 'empty-source' });
 		}
-		audioToTranscribe = original;
+		audioToTranscribe = isDamaged
+			? await withTrueWavLength(original)
+			: original;
 	}
 
 	if (stillWanted && !stillWanted()) {

@@ -19,6 +19,7 @@ import type { DeviceIdentifier } from '$lib/services/types';
 import { asDeviceIdentifier } from '$lib/services/types';
 import { deviceConfig } from '$lib/state/device-config.svelte';
 import { notify } from './notify';
+import { forgetRecordings, noteRecordingBegun } from './recording-notes';
 
 const recorderKeys = {
 	recorderState: ['recorder', 'recorderState'] as const,
@@ -380,6 +381,11 @@ export const recorder = {
 					});
 				}
 				started = true;
+				if (method === 'cpal') {
+					// The file it is written into, as the native recorder names it
+					const folder = outputFolder.replace(/[\\/]+$/, '');
+					noteRecordingBegun(recordingId, `${folder}/${recordingId}.wav`);
+				}
 				return Ok({ ...deviceAcquisitionOutcome, method });
 			} finally {
 				if (!started) {
@@ -475,6 +481,7 @@ export const recorder = {
 				});
 			}
 
+			if (cancelResult.status === 'cancelled') forgetRecordings([recordingId]);
 			return Ok(cancelResult);
 		},
 		onSettled: invalidateRecorderState,

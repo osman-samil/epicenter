@@ -9,6 +9,7 @@
 	import { migrateOldSettings } from '$lib/migration/migrate-settings';
 	import { rpc } from '$lib/query';
 	import { restoreManualRecording } from '$lib/query/actions';
+	import { recoverInterruptedRecordings } from '$lib/query/interrupted-recordings';
 	import { markInterruptedSends } from '$lib/query/interrupted-sends';
 	import { syncPendingCard } from '$lib/query/pending-card';
 	import { services } from '$lib/services';
@@ -26,8 +27,10 @@
 		.then(migrateDeviceNames)
 		.then(migrateCompressionSettings);
 
-	// What was being sent when the app last closed is asked about again
+	// What was being sent or recorded when the app last closed waits for the
+	// user. Before anything here can stop a recording still in progress.
 	void markInterruptedSends();
+	void recoverInterruptedRecordings();
 
 	let { children } = $props();
 

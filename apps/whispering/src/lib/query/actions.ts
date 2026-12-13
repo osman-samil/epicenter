@@ -37,6 +37,7 @@ import {
 	trackAudioSave,
 } from './recording-deletion';
 import { holdRecording, holdsForUser } from './recording-hold';
+import { noteRecordingKept } from './recording-notes';
 import {
 	clearLongRecordingReminder,
 	remindWhenLong,
@@ -1426,6 +1427,7 @@ async function processRecordingPipeline({
 		recordings.set(recording);
 		saveAudioPromise = Promise.resolve(saved);
 	}
+	if (origin === 'manual') noteRecordingKept(recording.id);
 	/** Gone, or being deleted (its row stays until its audio is gone) */
 	const isWanted = () =>
 		!isBeingDeleted(recording.id) && recordings.get(recording.id) !== undefined;

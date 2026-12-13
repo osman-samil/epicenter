@@ -13,6 +13,7 @@ import type { Result } from 'wellcrafted/result';
 import { services } from '$lib/services';
 import type { BlobError } from '$lib/services/blob-store/types';
 import { recordings } from '$lib/state/recordings.svelte';
+import { forgetRecordings } from './recording-notes';
 
 /** Saves of recordings' audio still running, by recording ID (one recording
  * may have several); each settles (never rejects) when its save is done */
@@ -101,6 +102,9 @@ export async function deleteRecordings(recordingIds: string[]): Promise<{
 		const deleted = ids.filter((id) => !kept.includes(id));
 		for (const id of deleted) services.blobs.audio.revokeUrl(id);
 		if (deleted.length > 0) await recordings.bulkDelete(deleted);
+		// One just made may still be noted, and its file in a folder the user
+		// chose stays: it would come back at the next start
+		forgetRecordings(deleted);
 		return { deleted, kept, error };
 	} finally {
 		for (const id of ids) {
