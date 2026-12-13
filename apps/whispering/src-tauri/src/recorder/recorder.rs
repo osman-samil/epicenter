@@ -5,7 +5,7 @@ use crate::recorder::wav_writer::WavWriter;
 use cpal::traits::{DeviceTrait, HostTrait};
 use log::{debug, info, warn};
 use serde::Serialize;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Simple result type using String for errors
 pub type Result<T> = std::result::Result<T, String>;
@@ -30,6 +30,10 @@ pub struct AudioRecording {
     /// The recording that was stopped (its file is named after it)
     pub recording_id: String,
     pub file_path: Option<String>, // Path to the WAV file
+    /// Length of that file on disk once it was closed (not what its header
+    /// claims), so the frontend can work on it without reading it; None when
+    /// it couldn't be read
+    pub file_bytes: Option<u64>,
     /// Something went wrong while recording but the file is kept, e.g. a
     /// failed disk write that left the recording shorter
     pub warning: Option<String>,
@@ -206,6 +210,7 @@ impl RecorderState {
         let finished = session.engine.stop();
         // Dropping joins the worker, so the file is closed before it is read
         drop(session.engine);
+        let file_bytes = file_bytes(&session.file_path);
         let file_path = session.file_path.to_string_lossy().to_string();
         let finished = finished?;
         info!(
@@ -225,6 +230,7 @@ impl RecorderState {
             duration_seconds: finished.duration_seconds,
             recording_id: session.recording_id,
             file_path: Some(file_path),
+            file_bytes,
             warning,
             quality: finished.quality,
             speech: finished.speech,
@@ -285,6 +291,22 @@ impl RecorderState {
     /// Get current recording ID if a recording is in progress
     pub fn get_current_recording_id(&self) -> Option<String> {
         self.current_recording().map(|r| r.recording_id)
+    }
+}
+
+/// Length on disk of a recording's closed file. None (logged) when it can't
+/// be told, or when the path isn't a regular file.
+fn file_bytes(path: &Path) -> Option<u64> {
+    match std::fs::metadata(path) {
+        Ok(metadata) if metadata.is_file() => Some(metadata.len()),
+        Ok(_) => {
+            warn!("Not a regular file: {:?}", path);
+            None
+        }
+        Err(e) => {
+            warn!("Could not read the length of {:?}: {}", path, e);
+            None
+        }
     }
 }
 
@@ -361,6 +383,20 @@ mod tests {
         // Nothing to cancel is fine
         assert!(recorder.cancel_recording("a").is_ok());
         assert!(recorder.current_recording().is_none());
+    }
+
+    #[test]
+    fn file_bytes_is_the_length_on_disk_of_a_regular_file() {
+        let folder = temp_folder("file_bytes");
+        let path = folder.join("r.wav");
+        std::fs::write(&path, vec![7u8; 64_044]).unwrap();
+        assert_eq!(file_bytes(&path), Some(64_044));
+        std::fs::write(&path, b"").unwrap();
+        assert_eq!(file_bytes(&path), Some(0));
+        // No file, or something that isn't one: no length to rely on
+        assert_eq!(file_bytes(&folder.join("missing.wav")), None);
+        assert_eq!(file_bytes(&folder), None);
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]

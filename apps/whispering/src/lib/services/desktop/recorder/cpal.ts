@@ -33,6 +33,8 @@ type AudioRecording = {
 	recordingId: string;
 	/** Rust `Option` fields arrive as `null` when empty */
 	filePath?: string | null;
+	/** Bytes in that file on disk; null when its length couldn't be read */
+	fileBytes?: number | null;
 	/** A problem during recording that left the file usable but incomplete */
 	warning?: string | null;
 	quality: RecordingQuality;
@@ -341,6 +343,16 @@ export const CpalRecorderServiceLive: RecorderService = {
 			return RecorderError.NoFilePath();
 		}
 
+		// Without a length that can be trusted there is no `file` entry at all,
+		// and the caller reads the audio instead
+		const { fileBytes } = audioRecording;
+		const file =
+			typeof fileBytes === 'number' &&
+			Number.isSafeInteger(fileBytes) &&
+			fileBytes >= 0
+				? { path: filePath, size: fileBytes }
+				: undefined;
+
 		return Ok({
 			loadBlob: async () => {
 				// On failure the WAV file stays where it is
@@ -355,6 +367,7 @@ export const CpalRecorderServiceLive: RecorderService = {
 			},
 			durationSeconds: audioRecording.durationSeconds,
 			filePath,
+			...(file ? { file } : {}),
 			warning: audioRecording.warning ?? undefined,
 			quality: audioRecording.quality,
 			speech: audioRecording.speech ?? undefined,

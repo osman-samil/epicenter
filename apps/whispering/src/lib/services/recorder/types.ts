@@ -205,6 +205,12 @@ export type StoppedRecording = {
 	durationSeconds?: number;
 	/** Where the recorder wrote the audio, if it wrote a file */
 	filePath?: string;
+	/**
+	 * That file, closed, with its length on disk when the recording stopped.
+	 * Only there when the recorder could tell the length (native recorder):
+	 * the audio can then be worked on from the file, without `loadBlob`.
+	 */
+	file?: { path: string; size: number };
 	/** A problem during recording that left the audio usable but incomplete */
 	warning?: string;
 	/** What went wrong while recording (native recorder only) */
