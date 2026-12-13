@@ -441,17 +441,17 @@ pub fn get_pending_recordings(pending: State<'_, PendingCard>) -> PendingList {
     pending.lock().list()
 }
 
-/// The card page has drawn a list, `height` logical pixels tall
+/// The card page has drawn a list, `height` logical pixels tall. Returns how
+/// tall the card is on screen (a long list scrolls), if it is.
 #[tauri::command]
 pub async fn pending_card_drawn(
     app: AppHandle,
     pending: State<'_, PendingCard>,
     revision: u64,
     height: f64,
-) -> Result<(), String> {
+) -> Result<Option<f64>, String> {
     pending.draw(revision, height);
-    show_if_drawn(&app, &pending).await;
-    Ok(())
+    Ok(show_if_drawn(&app, &pending).await)
 }
 
 /// Passes the user's choice on to the main window; an error means nothing
@@ -626,27 +626,30 @@ async fn remove_broken(app: &AppHandle, pending: &PendingCard) -> Result<(), Str
     Ok(())
 }
 
-async fn show_if_drawn(app: &AppHandle, pending: &PendingCard) {
+/// The card's height on screen in logical pixels, if that is where it is now
+async fn show_if_drawn(app: &AppHandle, pending: &PendingCard) -> Option<f64> {
     let _window = pending.window.lock().await;
-    let Some(drawn) = pending.to_show() else {
-        return;
+    let drawn = pending.to_show()?;
+    let window = app.get_webview_window(CARD_LABEL)?;
+    let height = match place(app, &window, drawn.height) {
+        Ok(height) => height,
+        Err(e) => {
+            log::warn!("Pending card: could not place the window: {}", e);
+            None
+        }
     };
-    let Some(window) = app.get_webview_window(CARD_LABEL) else {
-        return;
-    };
-    if let Err(e) = place(app, &window, drawn.height) {
-        log::warn!("Pending card: could not place the window: {}", e);
-    }
     let visible = window.show().and_then(|()| window.is_visible());
     match visible {
         Ok(true) => {
-            if !pending.shown(drawn) {
-                let _ = window.hide();
+            if pending.shown(drawn) {
+                return height;
             }
+            let _ = window.hide();
         }
         Ok(false) => log::warn!("Pending card: the window stayed hidden"),
         Err(e) => log::warn!("Pending card: could not show the window: {}", e),
     }
+    None
 }
 
 async fn hide_unless_open(app: &AppHandle, pending: &PendingCard) {
@@ -825,7 +828,8 @@ fn card_area(work: Area, tray: Option<Area>, width: i32, height: i32, margin: i3
     }
 }
 
-fn place(app: &AppHandle, window: &WebviewWindow, height: f64) -> tauri::Result<()> {
+/// Returns the height it gave the card, in logical pixels
+fn place(app: &AppHandle, window: &WebviewWindow, height: f64) -> tauri::Result<Option<f64>> {
     let tray = app
         .tray_by_id(TRAY_ID)
         .and_then(|tray| tray.rect().ok().flatten())
@@ -854,7 +858,7 @@ fn place(app: &AppHandle, window: &WebviewWindow, height: f64) -> tauri::Result<
         None => app.primary_monitor()?,
     };
     let Some(monitor) = monitor else {
-        return Ok(());
+        return Ok(None);
     };
     let scale = monitor.scale_factor();
     let pixels = |logical: f64| (logical * scale).round() as i32;
@@ -879,7 +883,8 @@ fn place(app: &AppHandle, window: &WebviewWindow, height: f64) -> tauri::Result<
         area.y - (inner.y - outer.y),
     ))?;
     // After moving: on a screen of another scale, moving resizes it
-    window.set_size(PhysicalSize::new(area.width as u32, area.height as u32))
+    window.set_size(PhysicalSize::new(area.width as u32, area.height as u32))?;
+    Ok(Some(f64::from(area.height) / scale))
 }
 
 /// Puts the dot on the tray icon while recordings wait, and says how many
