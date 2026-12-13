@@ -55,9 +55,9 @@ pub struct PendingRecording {
     recording_id: String,
     title: String,
     detail: String,
-    /// Being sent: shown, but nothing to choose
-    #[serde(default)]
-    sending: bool,
+    /// Everything the question rests on, exactly: not shown, but a choice
+    /// made on one basis doesn't hold for another, even if both read the same
+    basis: String,
     /// Why the last try to send it failed
     #[serde(default, skip_serializing_if = "Option::is_none")]
     error: Option<String>,
@@ -75,6 +75,7 @@ pub struct PendingList {
 #[serde(rename_all = "camelCase")]
 struct PendingChoice {
     recording_id: String,
+    basis: String,
     send: bool,
     choice_id: u64,
 }
@@ -195,11 +196,22 @@ impl PendingCard {
             .send_modify(|settled| settled.failed = card.revision);
     }
 
-    /// Takes a new list; with `reveal`, the card should come up for it
-    fn set(&self, items: Vec<PendingRecording>, reveal: bool) -> PendingList {
+    /// Takes a new list. The card follows it if it is up, and stays closed if
+    /// it isn't.
+    fn set(&self, items: Vec<PendingRecording>) -> PendingList {
         let mut card = self.lock();
         card.items = items;
-        self.renew(&mut card, reveal)
+        self.renew(&mut card, false)
+    }
+
+    /// Asks for the card because of a recording. None if that one isn't
+    /// waiting any more: the card isn't opened again for the others.
+    fn reveal(&self, recording_id: &str) -> Option<PendingList> {
+        let mut card = self.lock();
+        card.items
+            .iter()
+            .any(|item| item.recording_id == recording_id)
+            .then(|| self.renew(&mut card, true))
     }
 
     /// Asks for the card with the list as it is. A new revision all the same:
@@ -269,7 +281,7 @@ impl PendingCard {
         &self,
         recording_id: &str,
         revision: u64,
-    ) -> Result<(u64, oneshot::Receiver<()>), String> {
+    ) -> Result<(u64, String, oneshot::Receiver<()>), String> {
         let mut card = self.lock();
         if revision != card.revision {
             return Err("The list has changed since".to_string());
@@ -277,7 +289,7 @@ impl PendingCard {
         let Some(item) = card
             .items
             .iter()
-            .find(|item| item.recording_id == recording_id && !item.sending)
+            .find(|item| item.recording_id == recording_id)
             .cloned()
         else {
             return Err("This recording isn't waiting".to_string());
@@ -287,6 +299,7 @@ impl PendingCard {
         }
         card.last_choice += 1;
         let id = card.last_choice;
+        let basis = item.basis.clone();
         let (answer, answered) = oneshot::channel();
         card.chosen.insert(
             recording_id.to_string(),
@@ -297,7 +310,7 @@ impl PendingCard {
                 accepted_at: None,
             },
         );
-        Ok((id, answered))
+        Ok((id, basis, answered))
     }
 
     /// The main window is about to act on a choice; false if it must not:
@@ -378,29 +391,46 @@ impl PendingCard {
 }
 
 /// Takes the recordings waiting for the user, for the card and the tray's
-/// dot. With `reveal` (a new one is waiting), the card comes up: an error
-/// means it didn't, and nothing told the user. Without, it only follows.
+/// dot. Doesn't open the card, so the lists can be passed on one after
+/// another without waiting for it.
 #[tauri::command]
 pub async fn set_pending_recordings(
     app: AppHandle,
     pending: State<'_, PendingCard>,
     items: Vec<PendingRecording>,
-    reveal: bool,
 ) -> Result<(), String> {
-    if !cfg!(windows) {
-        return Err("The card is only available on Windows".to_string());
-    }
-    let reveal = reveal && !items.is_empty();
-    let list = pending.set(items, reveal);
+    only_on_windows()?;
+    let list = pending.set(items);
     mark_tray(&app, list.items.len());
-    if reveal {
-        return bring_up(&app, &pending, &list).await;
-    }
     pass_to_page(&app, &list);
     if list.items.is_empty() {
         hide_unless_open(&app, &pending).await;
     }
     Ok(())
+}
+
+/// Brings the card up for a recording that waits: an error means it didn't
+/// come up, and nothing told the user. Nothing happens if that recording
+/// isn't waiting any more.
+#[tauri::command]
+pub async fn show_pending_card(
+    app: AppHandle,
+    pending: State<'_, PendingCard>,
+    recording_id: String,
+) -> Result<(), String> {
+    only_on_windows()?;
+    match pending.reveal(&recording_id) {
+        Some(list) => bring_up(&app, &pending, &list).await,
+        None => Ok(()),
+    }
+}
+
+fn only_on_windows() -> Result<(), String> {
+    if cfg!(windows) {
+        Ok(())
+    } else {
+        Err("The card is only available on Windows".to_string())
+    }
 }
 
 /// The current list, for a card page that has just loaded
@@ -432,9 +462,10 @@ pub async fn choose_pending_recording(
     send: bool,
     revision: u64,
 ) -> Result<(), String> {
-    let (choice_id, answered) = pending.choose(&recording_id, revision)?;
+    let (choice_id, basis, answered) = pending.choose(&recording_id, revision)?;
     let choice = PendingChoice {
         recording_id,
+        basis,
         send,
         choice_id,
     };
@@ -772,7 +803,7 @@ mod tests {
             recording_id: id.to_string(),
             title: String::new(),
             detail: String::new(),
-            sending: false,
+            basis: String::new(),
             error: None,
         }
     }
@@ -780,6 +811,13 @@ mod tests {
     fn card(timeout_ms: u64) -> Arc<PendingCard> {
         let timeout = Duration::from_millis(timeout_ms);
         Arc::new(PendingCard::with_timeouts(timeout, timeout))
+    }
+
+    /// A new list with the card asked for; the revision to wait for
+    fn ask(card: &PendingCard, items: Vec<PendingRecording>) -> u64 {
+        let newest = items[0].recording_id.clone();
+        card.set(items);
+        card.reveal(&newest).unwrap().revision
     }
 
     /// The page draws the current list and the window comes up
@@ -798,7 +836,7 @@ mod tests {
     fn a_shown_list_ends_the_wait() {
         block_on(async {
             let card = card(2000);
-            let revision = card.set(vec![item("a")], true).revision;
+            let revision = ask(&card, vec![item("a")]);
             let waiting = spawn({
                 let card = card.clone();
                 async move { card.wait(revision).await }
@@ -814,8 +852,8 @@ mod tests {
     fn a_newer_list_on_screen_ends_the_older_wait() {
         block_on(async {
             let card = card(2000);
-            let first = card.set(vec![item("a")], true).revision;
-            let second = card.set(vec![item("b"), item("a")], true).revision;
+            let first = ask(&card, vec![item("a")]);
+            let second = ask(&card, vec![item("b"), item("a")]);
             // The older list's drawing arrives late and doesn't count
             draw_and_show(&card, first);
             assert_eq!(card.to_show(), None);
@@ -829,13 +867,13 @@ mod tests {
     fn an_older_wait_running_out_leaves_the_newer_card_alone() {
         block_on(async {
             let card = card(200);
-            let first = card.set(vec![item("a")], true).revision;
+            let first = ask(&card, vec![item("a")]);
             let older = spawn({
                 let card = card.clone();
                 async move { card.wait(first).await }
             });
             sleep(130).await;
-            let second = card.set(vec![item("b"), item("a")], true).revision;
+            let second = ask(&card, vec![item("b"), item("a")]);
             // Past the first one's time, within the second one's
             sleep(130).await;
             assert!(!older.inner().is_finished());
@@ -849,8 +887,8 @@ mod tests {
     fn a_card_never_drawn_fails_every_wait_and_is_replaced() {
         block_on(async {
             let card = card(60);
-            let first = card.set(vec![item("a")], true).revision;
-            let second = card.set(vec![item("b"), item("a")], true).revision;
+            let first = ask(&card, vec![item("a")]);
+            let second = ask(&card, vec![item("b"), item("a")]);
             assert!(card.wait(second).await.is_err());
             assert!(card.wait(first).await.is_err());
             assert!(card.lock().broken && !card.lock().open);
@@ -859,7 +897,7 @@ mod tests {
             assert_eq!(card.to_show(), None);
             // The next recording tries again
             card.lock().broken = false;
-            let third = card.set(vec![item("c")], true).revision;
+            let third = ask(&card, vec![item("c")]);
             draw_and_show(&card, third);
             assert_eq!(card.wait(third).await, Ok(()));
         });
@@ -869,12 +907,12 @@ mod tests {
     fn closing_or_emptying_ends_the_wait_without_an_error() {
         block_on(async {
             let card = card(2000);
-            let revision = card.set(vec![item("a")], true).revision;
+            let revision = ask(&card, vec![item("a")]);
             card.close();
             assert_eq!(card.wait(revision).await, Ok(()));
 
-            let revision = card.set(vec![item("b")], true).revision;
-            card.set(vec![], false);
+            let revision = ask(&card, vec![item("b")]);
+            card.set(vec![]);
             assert_eq!(card.wait(revision).await, Ok(()));
             assert!(!card.lock().open);
         });
@@ -884,11 +922,11 @@ mod tests {
     fn a_closed_card_stays_closed_until_asked_for() {
         block_on(async {
             let card = card(2000);
-            let revision = card.set(vec![item("a"), item("b")], true).revision;
+            let revision = ask(&card, vec![item("a"), item("b")]);
             draw_and_show(&card, revision);
             card.close();
             // The list changes and is drawn, but nobody asked for the card
-            let revision = card.set(vec![item("a")], false).revision;
+            let revision = card.set(vec![item("a")]).revision;
             card.draw(revision, 80.0);
             assert_eq!(card.to_show(), None);
             // From the tray
@@ -903,7 +941,7 @@ mod tests {
     fn a_reopened_card_that_does_not_come_up_is_noticed() {
         block_on(async {
             let card = card(60);
-            let revision = card.set(vec![item("a")], true).revision;
+            let revision = ask(&card, vec![item("a")]);
             draw_and_show(&card, revision);
             card.close();
             let revision = card.reopen().revision;
@@ -914,7 +952,7 @@ mod tests {
     #[test]
     fn closing_while_the_window_comes_up_wins() {
         let card = card(2000);
-        let revision = card.set(vec![item("a")], true).revision;
+        let revision = ask(&card, vec![item("a")]);
         card.draw(revision, 100.0);
         let drawn = card.to_show().unwrap();
         card.close();
@@ -928,9 +966,9 @@ mod tests {
         }
     }
 
-    fn sending(id: &str) -> PendingRecording {
+    fn failed(id: &str) -> PendingRecording {
         PendingRecording {
-            sending: true,
+            error: Some("no network".to_string()),
             ..item(id)
         }
     }
@@ -938,12 +976,11 @@ mod tests {
     #[test]
     fn a_choice_counts_once_and_only_on_the_current_list() {
         let card = card(2000);
-        let old = card.set(vec![item("a")], true).revision;
-        let current = card.set(vec![item("a"), sending("b")], false).revision;
+        let old = ask(&card, vec![item("a")]);
+        let current = card.set(vec![item("a"), item("b")]).revision;
         assert!(card.choose("a", old).is_err());
-        assert!(card.choose("b", current).is_err());
         assert!(card.choose("x", current).is_err());
-        let (choice, _answered) = card.choose("a", current).unwrap();
+        let (choice, ..) = card.choose("a", current).unwrap();
         assert!(card.choose("a", current).is_err());
         assert!(card.accept(choice));
         assert!(!card.accept(choice));
@@ -953,12 +990,12 @@ mod tests {
     fn an_unanswered_choice_is_taken_back_for_good() {
         block_on(async {
             let card = card(40);
-            let revision = card.set(vec![item("a")], true).revision;
+            let revision = ask(&card, vec![item("a")]);
             // "Send" gets no answer, then the user picks "don't send"
-            let (send, answered) = card.choose("a", revision).unwrap();
+            let (send, _, answered) = card.choose("a", revision).unwrap();
             assert!(card.answer(send, answered).await.is_err());
             assert!(card.lock().list().chosen.is_empty());
-            let (decline, answered) = card.choose("a", revision).unwrap();
+            let (decline, _, answered) = card.choose("a", revision).unwrap();
             // The main window wakes up and finds both: only the last counts
             assert!(!card.accept(send));
             assert!(card.accept(decline));
@@ -970,15 +1007,16 @@ mod tests {
     fn another_recording_coming_in_leaves_a_choice_alone() {
         block_on(async {
             let card = card(2000);
-            let revision = card.set(vec![item("a")], true).revision;
-            let (choice, answered) = card.choose("a", revision).unwrap();
-            let list = card.set(vec![item("b"), item("a")], true);
+            let revision = ask(&card, vec![item("a")]);
+            let (choice, _, answered) = card.choose("a", revision).unwrap();
+            card.set(vec![item("b"), item("a")]);
+            let list = card.reveal("b").unwrap();
             assert_eq!(list.chosen, ["a"]);
             assert!(card.choose("a", list.revision).is_err());
             assert!(card.accept(choice));
             assert_eq!(card.answer(choice, answered).await, Ok(()));
             // Nor is an accepted one offered again before it is under way
-            let list = card.set(vec![item("a")], false);
+            let list = card.set(vec![item("a")]);
             assert_eq!(list.chosen, ["a"]);
             assert!(card.choose("a", list.revision).is_err());
         });
@@ -989,17 +1027,17 @@ mod tests {
         block_on(async {
             let card = card(2000);
             // Gone from the list
-            let revision = card.set(vec![item("a"), item("b")], true).revision;
-            let (choice, answered) = card.choose("a", revision).unwrap();
-            card.set(vec![item("b")], false);
+            let revision = ask(&card, vec![item("a"), item("b")]);
+            let (choice, _, answered) = card.choose("a", revision).unwrap();
+            card.set(vec![item("b")]);
             assert!(!card.accept(choice));
             assert!(card.answer(choice, answered).await.is_err());
 
             // Something else would be sent now
             let shown = with_detail("a", "12 min to send");
-            let revision = card.set(vec![shown], false).revision;
-            let (choice, answered) = card.choose("a", revision).unwrap();
-            let list = card.set(vec![with_detail("a", "20 min to send")], false);
+            let revision = card.set(vec![shown]).revision;
+            let (choice, _, answered) = card.choose("a", revision).unwrap();
+            let list = card.set(vec![with_detail("a", "20 min to send")]);
             assert!(!card.accept(choice));
             assert!(card.answer(choice, answered).await.is_err());
             // and can be decided about afresh
@@ -1008,23 +1046,81 @@ mod tests {
         });
     }
 
+    /// 749.6 s and 750.4 s both read "12 dk 30 sn"
+    #[test]
+    fn a_choice_falls_when_only_its_basis_changes() {
+        block_on(async {
+            let on = |basis: &str| PendingRecording {
+                basis: basis.to_string(),
+                ..with_detail("a", "12 dk 30 sn")
+            };
+            let card = card(2000);
+            let revision = ask(&card, vec![on("749.6")]);
+            let (choice, basis, answered) = card.choose("a", revision).unwrap();
+            assert_eq!(basis, "749.6");
+            let list = card.set(vec![on("750.4")]);
+            assert!(!card.accept(choice));
+            assert!(card.answer(choice, answered).await.is_err());
+            let (_, basis, _) = card.choose("a", list.revision).unwrap();
+            assert_eq!(basis, "750.4");
+        });
+    }
+
     #[test]
     fn a_recording_back_after_a_failed_send_can_be_chosen_again() {
         let card = card(2000);
-        let revision = card.set(vec![item("a")], true).revision;
-        let (choice, _answered) = card.choose("a", revision).unwrap();
+        let revision = ask(&card, vec![item("a")]);
+        let (choice, ..) = card.choose("a", revision).unwrap();
         assert!(card.accept(choice));
-        card.set(vec![sending("a")], false);
-        let revision = card.set(vec![item("a")], false).revision;
+        // Off the list while it is sent
+        card.set(vec![]);
+        let revision = card.set(vec![failed("a")]).revision;
         assert!(card.choose("a", revision).is_ok());
+    }
+
+    #[test]
+    fn the_card_is_not_opened_for_a_recording_no_longer_waiting() {
+        block_on(async {
+            let card = card(2000);
+            let revision = ask(&card, vec![item("a"), item("b")]);
+            draw_and_show(&card, revision);
+            card.close();
+            // "c" came and went before the card was asked for
+            card.set(vec![item("c"), item("a"), item("b")]);
+            let revision = card.set(vec![item("a"), item("b")]).revision;
+            assert!(card.reveal("c").is_none());
+            assert!(!card.lock().open);
+            assert_eq!(card.lock().revision, revision);
+            // and a list that empties leaves nothing to open
+            card.set(vec![]);
+            assert!(card.reveal("a").is_none());
+        });
+    }
+
+    #[test]
+    fn a_list_coming_in_while_the_card_comes_up_keeps_the_wait() {
+        block_on(async {
+            let card = card(2000);
+            let revision = ask(&card, vec![item("a")]);
+            let waiting = spawn({
+                let card = card.clone();
+                async move { card.wait(revision).await }
+            });
+            let newer = card.set(vec![failed("b"), item("a")]).revision;
+            sleep(20).await;
+            assert!(!waiting.inner().is_finished());
+            assert!(card.lock().open);
+            draw_and_show(&card, newer);
+            assert_eq!(waiting.await.unwrap(), Ok(()));
+        });
     }
 
     #[test]
     fn an_accepted_choice_nothing_came_of_does_not_block_for_good() {
         block_on(async {
             let card = card(40);
-            let revision = card.set(vec![item("a")], true).revision;
-            let (choice, _answered) = card.choose("a", revision).unwrap();
+            let revision = ask(&card, vec![item("a")]);
+            let (choice, ..) = card.choose("a", revision).unwrap();
             assert!(card.accept(choice));
             assert_eq!(card.reopen().chosen, ["a"]);
             sleep(60).await;
@@ -1042,8 +1138,8 @@ mod tests {
             let (mut accepted, mut given_up) = (0, 0);
             for round in 0..400u64 {
                 let card = card(2);
-                let revision = card.set(vec![item("a")], true).revision;
-                let (choice, answered) = card.choose("a", revision).unwrap();
+                let revision = ask(&card, vec![item("a")]);
+                let (choice, _, answered) = card.choose("a", revision).unwrap();
                 let main_window = std::thread::spawn({
                     let card = card.clone();
                     move || {
