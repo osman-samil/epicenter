@@ -22,7 +22,7 @@ use log::{error, info, warn};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender, TryRecvError};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::{self, JoinHandle};
@@ -45,6 +45,15 @@ const MIN_STOP_GRACE: Duration = Duration::from_millis(60);
 /// How long a stop waits for the speech detector's result; past that the
 /// result counts as incomplete
 const SPEECH_WAIT: Duration = Duration::from_secs(3);
+
+/// How long the microphone has to send its first audio once its stream is
+/// started; WASAPI starts it on the stream's own thread, so an open stream
+/// isn't yet a working one
+const MIC_START_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// An output's loopback stream that reported no error for this long counts
+/// as started (idle loopback sends nothing, so no audio is waited for)
+const OUTPUT_START_CONFIRM: Duration = Duration::from_millis(500);
 
 /// Buffers waiting for the worker; about 2.5 s of 10 ms blocks per source
 const AUDIO_CHANNEL_BLOCKS: usize = 512;
@@ -179,15 +188,21 @@ impl Engine {
             };
             let mut worker = match Worker::open(spec, writer, worker_shared, callbacks, on_warning)
             {
-                Ok(worker) => {
-                    let _ = ready_tx.send(Ok(()));
-                    worker
-                }
+                Ok(worker) => worker,
                 Err(e) => {
                     let _ = ready_tx.send(Err(e));
                     return;
                 }
             };
+            // Only a microphone that really delivers makes a started recording
+            let started = worker
+                .await_microphone(&control_rx, &audio_rx)
+                .and_then(|()| worker.check_outputs_at_start(&control_rx, &audio_rx));
+            if let Err(e) = started {
+                let _ = ready_tx.send(Err(e));
+                return;
+            }
+            let _ = ready_tx.send(Ok(()));
             worker.run(control_rx, audio_rx);
         });
 
@@ -300,6 +315,9 @@ struct Shared {
     /// A device notice is waiting for the worker; later ones until then
     /// are folded into it
     devices_changed: AtomicBool,
+    /// Generation of the microphone stream that last called back, also
+    /// before the recording begins: shows the stream really started
+    mic_seen: AtomicU32,
 }
 
 /// Everything a stream callback needs; cloned into each stream.
@@ -326,6 +344,9 @@ impl CallbackContext {
         f32: FromSample<T>,
     {
         let now = Instant::now();
+        if input == MixInput::Microphone {
+            self.shared.mic_seen.store(generation, Ordering::Release);
+        }
         if !self.shared.accepting.load(Ordering::Acquire) {
             return None;
         }
@@ -418,9 +439,110 @@ fn keep_waiting_at_stop(
         .any(|end| end.is_finite() && end < stop_secs && end > stop_secs - WRITE_DELAY_SECONDS)
 }
 
+/// Why a stream didn't start
+#[derive(Debug, PartialEq)]
+enum StartFailure {
+    /// It reported this error
+    Error(String),
+    /// It sent nothing in time
+    Silent,
+}
+
+/// Waits up to `timeout` for a started stream to deliver (`delivered`),
+/// taking messages meanwhile (`next_message` waits up to the given time for
+/// one): its own failure (`failure_of`) ends the wait, others go to
+/// `handle_other`. A failure queued by the time it delivered still counts.
+fn await_start(
+    timeout: Duration,
+    mut delivered: impl FnMut() -> bool,
+    mut next_message: impl FnMut(Duration) -> Option<Control>,
+    mut failure_of: impl FnMut(&Control) -> Option<String>,
+    mut handle_other: impl FnMut(Control),
+) -> Result<(), StartFailure> {
+    let deadline = Instant::now() + timeout;
+    loop {
+        let ready = delivered();
+        while let Some(message) = next_message(Duration::ZERO) {
+            if let Some(reason) = failure_of(&message) {
+                return Err(StartFailure::Error(reason));
+            }
+            handle_other(message);
+        }
+        if ready {
+            return Ok(());
+        }
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(StartFailure::Silent);
+        }
+        if let Some(message) = next_message(left.min(Duration::from_millis(5))) {
+            if let Some(reason) = failure_of(&message) {
+                return Err(StartFailure::Error(reason));
+            }
+            handle_other(message);
+        }
+    }
+}
+
+/// Whether a recording may start once the outputs' first failures are in:
+/// with a microphone it may, and system audio alone needs an output still
+/// running (else the reasons the outputs gave say why not).
+fn start_with_outputs(
+    has_microphone: bool,
+    running_outputs: usize,
+    reasons: &[String],
+) -> Result<(), String> {
+    if has_microphone || running_outputs > 0 {
+        return Ok(());
+    }
+    Err(if reasons.is_empty() {
+        "No output device to record system audio from".to_string()
+    } else {
+        format!("Could not record any output: {}", reasons.join("; "))
+    })
+}
+
+/// Takes every message already queued, without waiting, and hands each to
+/// `handle`. Returns the output streams' failures among them.
+fn take_queued_failures(
+    control: &Receiver<Control>,
+    mut handle: impl FnMut(Control),
+) -> Vec<(MixInput, String)> {
+    let mut failures = Vec::new();
+    while let Ok(message) = control.try_recv() {
+        if let Control::StreamError {
+            input: input @ MixInput::Output(_),
+            message: reason,
+            ..
+        } = &message
+        {
+            failures.push((*input, reason.clone()));
+        }
+        handle(message);
+    }
+    failures
+}
+
+/// What a starting stream has come to: started (`Some(true)`), failed to
+/// deliver in time (`Some(false)`, the microphone only) or not yet decided.
+fn starting_outcome(is_microphone: bool, elapsed: Duration, delivered: bool) -> Option<bool> {
+    if delivered {
+        return Some(true);
+    }
+    if is_microphone {
+        return (elapsed >= MIC_START_TIMEOUT).then_some(false);
+    }
+    (elapsed >= OUTPUT_START_CONFIRM).then_some(true)
+}
+
 /// Where a source stands.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum SourceState {
+    /// Its stream was opened and asked to start at `since`; WASAPI starts it
+    /// on the stream's own thread and reports a failure only then
+    Starting { since: Instant },
+    /// Its stream has delivered audio (or, for an output, reported no error
+    /// for `OUTPUT_START_CONFIRM`)
     Active,
     /// Its device is there but the stream failed or would not open; it is
     /// reopened every `REOPEN_INTERVAL`
@@ -445,6 +567,14 @@ struct SourceSlot {
 }
 
 impl SourceSlot {
+    /// Has a stream that is starting or delivering
+    fn is_running(&self) -> bool {
+        matches!(
+            self.state,
+            SourceState::Active | SourceState::Starting { .. }
+        ) && self.stream.is_some()
+    }
+
     fn kind(&self) -> &'static str {
         match self.input {
             MixInput::Microphone => "microphone",
@@ -566,9 +696,12 @@ impl Worker {
                 last_attempt: Instant::now(),
                 outage_from: None,
             });
-            // Without its microphone the recording can't start
+            // Without its microphone the recording can't start; that it
+            // really delivers is waited for once the worker runs
             worker.open_source(0)?;
-            worker.sources[0].state = SourceState::Active;
+            worker.sources[0].state = SourceState::Starting {
+                since: Instant::now(),
+            };
         }
 
         if worker.spec.system_audio {
@@ -592,17 +725,17 @@ impl Worker {
                     reasons.push(format!("{}: {}", worker.sources[index].label, e));
                     worker.mark_failed(index, &e);
                 } else {
-                    worker.sources[index].state = SourceState::Active;
+                    worker.sources[index].state = SourceState::Starting {
+                        since: Instant::now(),
+                    };
                 }
             }
-            let any_output = worker.active_outputs() > 0;
-            if worker.spec.microphone.is_none() && !any_output {
-                return Err(if reasons.is_empty() {
-                    "No output device to record system audio from".to_string()
-                } else {
-                    format!("Could not record any output: {}", reasons.join("; "))
-                });
-            }
+            start_with_outputs(
+                worker.spec.microphone.is_some(),
+                worker.running_outputs(),
+                &reasons,
+            )?;
+            let any_output = worker.running_outputs() > 0;
             if !any_output && reasons.is_empty() {
                 worker
                     .warn_no_outputs("Ses çıkış cihazı bulunamadı; bilgisayar sesi kaydedilmiyor.");
@@ -610,6 +743,88 @@ impl Worker {
         }
         worker.speech = speech_feed(&worker.spec);
         Ok(worker)
+    }
+
+    /// Waits until the microphone's stream delivers, or says why it didn't.
+    /// Other messages meanwhile are handled as usual.
+    fn await_microphone(
+        &mut self,
+        control: &Receiver<Control>,
+        audio: &Receiver<AudioBlock>,
+    ) -> Result<(), String> {
+        let Some(index) = self
+            .sources
+            .iter()
+            .position(|source| source.input == MixInput::Microphone)
+        else {
+            return Ok(());
+        };
+        let generation = self.sources[index].generation;
+        let label = self.sources[index].label.clone();
+        let shared = self.shared.clone();
+        await_start(
+            MIC_START_TIMEOUT,
+            || shared.mic_seen.load(Ordering::Acquire) == generation,
+            |wait| {
+                if wait.is_zero() {
+                    control.try_recv().ok()
+                } else {
+                    control.recv_timeout(wait).ok()
+                }
+            },
+            |message| match message {
+                Control::StreamError {
+                    input: MixInput::Microphone,
+                    generation: failed,
+                    message,
+                } if *failed == generation => Some(message.clone()),
+                _ => None,
+            },
+            |message| {
+                self.handle_control(message, audio);
+            },
+        )
+        .map_err(|failure| match failure {
+            StartFailure::Error(reason) => {
+                format!("Microphone '{}' did not start: {}", label, reason)
+            }
+            StartFailure::Silent => format!(
+                "Microphone '{}' sent no audio within {} s",
+                label,
+                MIC_START_TIMEOUT.as_secs()
+            ),
+        })?;
+        self.sources[index].state = SourceState::Active;
+        Ok(())
+    }
+
+    /// Takes the failures the streams have already reported, without
+    /// waiting (idle loopback sends nothing to wait for). Recording system
+    /// audio alone, an output must still be running.
+    fn check_outputs_at_start(
+        &mut self,
+        control: &Receiver<Control>,
+        audio: &Receiver<AudioBlock>,
+    ) -> Result<(), String> {
+        let failures = take_queued_failures(control, |message| {
+            self.handle_control(message, audio);
+        });
+        let reasons: Vec<String> = failures
+            .iter()
+            .map(|(input, reason)| {
+                let label = self
+                    .sources
+                    .iter()
+                    .find(|source| source.input == *input)
+                    .map_or("output", |source| source.label.as_str());
+                format!("{}: {}", label, reason)
+            })
+            .collect();
+        start_with_outputs(
+            self.spec.microphone.is_some(),
+            self.running_outputs(),
+            &reasons,
+        )
     }
 
     fn run(&mut self, control: Receiver<Control>, audio: Receiver<AudioBlock>) {
@@ -708,6 +923,14 @@ impl Worker {
             .entry(info.input)
             .or_insert(f64::NEG_INFINITY);
         *latest = latest.max(end);
+        // Audio from a starting stream shows it works
+        if let Some(index) = self.sources.iter().position(|source| {
+            source.input == info.input
+                && source.generation == info.generation
+                && matches!(source.state, SourceState::Starting { .. })
+        }) {
+            self.source_started(index);
+        }
 
         if let Err(e) = self.timeline.push(info, &block.samples) {
             error!("Failed to mix {:?} audio: {}", info.input, e);
@@ -740,6 +963,7 @@ impl Worker {
         }
 
         self.report_dropped_blocks();
+        self.check_starting_sources();
 
         if self.spec.system_audio && self.last_device_poll.elapsed() >= DEVICE_POLL {
             self.refresh_outputs();
@@ -767,7 +991,7 @@ impl Worker {
             let running: Vec<MixInput> = self
                 .sources
                 .iter()
-                .filter(|source| source.state == SourceState::Active && source.stream.is_some())
+                .filter(|source| source.is_running())
                 .map(|source| source.input)
                 .collect();
             let latest_ends = running
@@ -937,11 +1161,40 @@ impl Worker {
             .map_or(0.0, |start| start.elapsed().as_secs_f64())
     }
 
+    /// Outputs whose stream is known to work
     fn active_outputs(&self) -> usize {
         self.sources
             .iter()
             .filter(|s| matches!(s.input, MixInput::Output(_)) && s.state == SourceState::Active)
             .count()
+    }
+
+    /// Outputs whose stream works or is starting
+    fn running_outputs(&self) -> usize {
+        self.sources
+            .iter()
+            .filter(|s| matches!(s.input, MixInput::Output(_)) && s.is_running())
+            .count()
+    }
+
+    /// Settles starting streams: the microphone once it delivers (failed if
+    /// it doesn't in time), an output once it has reported no error for a
+    /// while.
+    fn check_starting_sources(&mut self) {
+        for index in 0..self.sources.len() {
+            let source = &self.sources[index];
+            let SourceState::Starting { since } = source.state else {
+                continue;
+            };
+            let is_microphone = source.input == MixInput::Microphone;
+            let delivered =
+                is_microphone && self.shared.mic_seen.load(Ordering::Acquire) == source.generation;
+            match starting_outcome(is_microphone, since.elapsed(), delivered) {
+                Some(true) => self.source_started(index),
+                Some(false) => self.mark_failed(index, "no audio came from it"),
+                None => {}
+            }
+        }
     }
 
     fn add_output(&mut self, device: Device) -> usize {
@@ -968,7 +1221,8 @@ impl Worker {
         let source = &mut self.sources[index];
         source.stream = None;
         source.last_attempt = Instant::now();
-        let already_failing = source.state == SourceState::Failed && source.outage_from.is_some();
+        // A retry that fails too is part of the same outage
+        let already_failing = source.outage_from.is_some();
         source.state = SourceState::Failed;
         if already_failing || self.capture_failed {
             return;
@@ -976,8 +1230,8 @@ impl Worker {
         source.outage_from = Some(now);
         let warning = match source.input {
             MixInput::Microphone => format!(
-                "Mikrofon bağlantısı kesildi ({}). Yeniden bağlanmaya çalışılıyor.",
-                source.label
+                "Mikrofon bağlantısı kesildi ({}: {}). Yeniden bağlanmaya çalışılıyor.",
+                source.label, reason
             ),
             MixInput::Output(_) => format!(
                 "Bilgisayar sesi {} üzerinden kaydedilemiyor ({}). Yeniden deneniyor.",
@@ -1050,7 +1304,7 @@ impl Worker {
             device: source.label.clone(),
             at_secs: now,
         });
-        if self.active_outputs() == 0 {
+        if self.running_outputs() == 0 {
             self.warn_no_outputs("Hiçbir ses çıkış cihazı kalmadı; bilgisayar sesi kaydedilmiyor.");
         }
     }
@@ -1061,17 +1315,26 @@ impl Worker {
             return;
         }
         match self.open_source(index) {
-            Ok(()) => self.source_recovered(index),
+            // Recovered once it works; until then the outage goes on
+            Ok(()) => self.source_starting(index),
             Err(e) => info!("Reopening {} failed: {}", self.sources[index].label, e),
         }
     }
 
-    fn source_recovered(&mut self, index: usize) {
+    fn source_starting(&mut self, index: usize) {
+        self.sources[index].state = SourceState::Starting {
+            since: Instant::now(),
+        };
+    }
+
+    /// A started stream works: ends the source's outage and says so.
+    fn source_started(&mut self, index: usize) {
         let now = self.now_secs();
         // A device seen for the first time starts out failed but has no
         // outage; only a real one is worth a "reconnected" message
         let had_outage = self.sources[index].outage_from.is_some();
         self.end_outage(index, now);
+        // Only outputs known to work count: one still starting may fail
         let no_outputs_before = self.active_outputs() == 0;
         self.sources[index].state = SourceState::Active;
         let source = &self.sources[index];
@@ -1131,12 +1394,15 @@ impl Worker {
                     match self.open_source(index) {
                         Ok(()) => {
                             info!("Output '{}' is back", self.sources[index].label);
-                            self.source_recovered(index);
+                            self.source_starting(index);
                         }
                         Err(e) => self.mark_failed(index, &e),
                     }
                 }
-                (SourceState::Active | SourceState::Failed, false) => self.output_gone(index),
+                (
+                    SourceState::Active | SourceState::Starting { .. } | SourceState::Failed,
+                    false,
+                ) => self.output_gone(index),
                 _ => {}
             }
         }
@@ -1154,7 +1420,7 @@ impl Worker {
             let index = self.add_output(device);
             info!("New output '{}'", self.sources[index].label);
             match self.open_source(index) {
-                Ok(()) => self.source_recovered(index),
+                Ok(()) => self.source_starting(index),
                 Err(e) => self.mark_failed(index, &e),
             }
         }
@@ -1396,6 +1662,170 @@ mod tests {
         ));
         // A stop the worker got to late has had its minimum already
         assert!(!keep_waiting_at_stop(ms(300), true, [], stop));
+    }
+
+    fn mic_error(generation: u32, message: &str) -> Control {
+        Control::StreamError {
+            input: MixInput::Microphone,
+            generation,
+            message: message.to_string(),
+        }
+    }
+
+    /// `await_start` as the microphone uses it: generation 2 is the one
+    /// started; `messages` are taken in order, `delivered_after` is how many
+    /// times it is asked before the stream has delivered
+    fn wait_for_mic(
+        mut messages: Vec<Control>,
+        delivered_after: Option<usize>,
+        timeout: Duration,
+    ) -> (Result<(), StartFailure>, Vec<String>) {
+        messages.reverse();
+        let mut asked = 0;
+        let mut others = Vec::new();
+        let result = await_start(
+            timeout,
+            || {
+                asked += 1;
+                delivered_after.is_some_and(|after| asked > after)
+            },
+            |_wait| messages.pop(),
+            |message| match message {
+                Control::StreamError {
+                    input: MixInput::Microphone,
+                    generation: 2,
+                    message,
+                } => Some(message.clone()),
+                _ => None,
+            },
+            |message| {
+                others.push(match message {
+                    Control::StreamError {
+                        input, generation, ..
+                    } => format!("{input:?}/{generation}"),
+                    Control::DevicesChanged => "devices".to_string(),
+                    _ => "other".to_string(),
+                })
+            },
+        );
+        (result, others)
+    }
+
+    #[test]
+    fn a_microphone_start_waits_for_its_first_audio() {
+        let long = Duration::from_secs(5);
+        // Delivers on the third look; meanwhile an output's error and a
+        // device notice are handled as usual
+        let (result, others) = wait_for_mic(
+            vec![
+                Control::StreamError {
+                    input: MixInput::Output(0),
+                    generation: 1,
+                    message: "gone".into(),
+                },
+                Control::DevicesChanged,
+            ],
+            Some(2),
+            long,
+        );
+        assert_eq!(result, Ok(()));
+        assert_eq!(others, ["Output(0)/1", "devices"]);
+        // Its own stream's error ends the wait with the real reason; an old
+        // stream's error doesn't
+        let (result, others) = wait_for_mic(
+            vec![mic_error(1, "old"), mic_error(2, "AUDCLNT_E_DEVICE_IN_USE")],
+            None,
+            long,
+        );
+        assert_eq!(
+            result,
+            Err(StartFailure::Error("AUDCLNT_E_DEVICE_IN_USE".into()))
+        );
+        assert_eq!(others, ["Microphone/1"]);
+        // It delivered once and failed right after: the queued failure wins
+        let (result, _) = wait_for_mic(vec![mic_error(2, "failed")], Some(0), long);
+        assert_eq!(result, Err(StartFailure::Error("failed".into())));
+        // Nothing within the time: silent
+        let (result, _) = wait_for_mic(vec![], None, Duration::from_millis(30));
+        assert_eq!(result, Err(StartFailure::Silent));
+    }
+
+    #[test]
+    fn queued_failures_are_taken_without_waiting() {
+        let (sender, receiver) = mpsc::channel();
+        // Idle loopback, no errors: nothing to wait for
+        let started = Instant::now();
+        let failures = take_queued_failures(&receiver, |_| panic!("no message"));
+        assert!(failures.is_empty());
+        assert!(started.elapsed() < Duration::from_millis(5));
+        // Every output reported an error: each is taken and handled,
+        // with the device notice in between
+        for message in [
+            Control::StreamError {
+                input: MixInput::Output(0),
+                generation: 1,
+                message: "AUDCLNT_E_DEVICE_INVALIDATED".into(),
+            },
+            Control::DevicesChanged,
+            Control::StreamError {
+                input: MixInput::Output(1),
+                generation: 1,
+                message: "AUDCLNT_E_SERVICE_NOT_RUNNING".into(),
+            },
+        ] {
+            sender.send(message).unwrap();
+        }
+        let mut handled = 0;
+        let failures = take_queued_failures(&receiver, |_| handled += 1);
+        assert_eq!(handled, 3);
+        assert_eq!(
+            failures,
+            [
+                (
+                    MixInput::Output(0),
+                    "AUDCLNT_E_DEVICE_INVALIDATED".to_string()
+                ),
+                (
+                    MixInput::Output(1),
+                    "AUDCLNT_E_SERVICE_NOT_RUNNING".to_string()
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn system_audio_alone_needs_a_running_output_to_start() {
+        let reasons = ["Hoparlör: AUDCLNT_E_DEVICE_INVALIDATED".to_string()];
+        assert_eq!(start_with_outputs(true, 0, &reasons), Ok(()));
+        assert_eq!(start_with_outputs(false, 1, &[]), Ok(()));
+        assert_eq!(
+            start_with_outputs(false, 0, &reasons),
+            Err("Could not record any output: Hoparlör: AUDCLNT_E_DEVICE_INVALIDATED".to_string())
+        );
+        assert_eq!(
+            start_with_outputs(false, 0, &[]),
+            Err("No output device to record system audio from".to_string())
+        );
+    }
+
+    #[test]
+    fn a_starting_stream_settles() {
+        let ms = Duration::from_millis;
+        // The microphone: once it delivers, failed if it doesn't in time
+        assert_eq!(starting_outcome(true, ms(10), true), Some(true));
+        assert_eq!(starting_outcome(true, ms(1_999), false), None);
+        assert_eq!(
+            starting_outcome(true, MIC_START_TIMEOUT, false),
+            Some(false)
+        );
+        // An output: once it delivers, or after a while without an error
+        // (idle loopback sends nothing)
+        assert_eq!(starting_outcome(false, ms(10), true), Some(true));
+        assert_eq!(starting_outcome(false, ms(499), false), None);
+        assert_eq!(
+            starting_outcome(false, OUTPUT_START_CONFIRM, false),
+            Some(true)
+        );
     }
 
     #[test]
