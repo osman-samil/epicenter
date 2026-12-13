@@ -25,6 +25,8 @@ use tokio::sync::{oneshot, watch};
 
 /// Sent to the card page with each new list
 pub const PENDING_RECORDINGS_EVENT: &str = "pending-recordings";
+/// Sent to the card page with what the mouse does over it (see `pointer`)
+pub const PENDING_CARD_POINTER_EVENT: &str = "pending-card-pointer";
 /// Sent to the main window when the user decides about a recording
 pub const PENDING_RECORDING_CHOICE_EVENT: &str = "pending-recording-choice";
 
@@ -577,9 +579,10 @@ async fn ensure_window(app: &AppHandle, pending: &PendingCard) -> Result<(), Str
         return Ok(());
     }
     pending.lock().drawn = None;
-    // Hidden until its page has drawn the list. Neither showing nor clicking
-    // it takes the focus from the window the user is working in.
-    WebviewWindowBuilder::new(app, CARD_LABEL, WebviewUrl::App(CARD_URL.into()))
+    // Hidden until its page has drawn the list. Showing it doesn't take the
+    // focus from the window the user is working in; `pointer` sees to it that
+    // clicking doesn't either.
+    let window = WebviewWindowBuilder::new(app, CARD_LABEL, WebviewUrl::App(CARD_URL.into()))
         .title("Whispering")
         .inner_size(CARD_WIDTH, 160.0)
         .visible(false)
@@ -590,8 +593,17 @@ async fn ensure_window(app: &AppHandle, pending: &PendingCard) -> Result<(), Str
         .decorations(false)
         .resizable(false)
         .build()
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    #[cfg(windows)]
+    if let Err(e) = pointer::take_over(&window).await {
+        // Better no card than one that takes the focus when clicked
+        pending.lock().broken = true;
+        remove_broken(app, pending).await?;
+        return Err(e);
+    }
+    #[cfg(not(windows))]
+    let _ = window;
+    Ok(())
 }
 
 /// Closes a window that didn't come up in time. Called with `window` held.
@@ -646,6 +658,134 @@ async fn hide_unless_open(app: &AppHandle, pending: &PendingCard) {
         if let Err(e) = window.hide() {
             log::warn!("Pending card: could not hide the window: {}", e);
         }
+    }
+}
+
+/// Clicking a webview makes its window the active one, whatever the window's
+/// styles say: the mouse goes straight to WebView2's own window, in another
+/// process, and that one answers for it. A dictation after a click on the
+/// card would then be typed into the card. So here the webview gets no mouse
+/// at all; the window around it does, and passes on what happens to the page.
+#[cfg(windows)]
+mod pointer {
+    use super::{CARD_LABEL, PENDING_CARD_POINTER_EVENT};
+    use serde::Serialize;
+    use tauri::{Emitter, Manager, WebviewWindow};
+    use tokio::sync::{mpsc, oneshot};
+    use windows::core::w;
+    use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+    use windows::Win32::UI::Controls::WM_MOUSELEAVE;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, IsWindowEnabled};
+    use windows::Win32::UI::Input::Touch::UnregisterTouchWindow;
+    use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        FindWindowExW, MA_NOACTIVATE, WHEEL_DELTA, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP,
+        WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCDESTROY,
+    };
+
+    const SUBCLASS_ID: usize = 1;
+
+    /// Positions are in physical pixels from the page's top left corner, and
+    /// go past its edges while a button pressed on it is held
+    #[derive(Clone, Serialize)]
+    #[serde(tag = "kind", rename_all = "camelCase")]
+    enum Pointer {
+        Move {
+            x: i32,
+            y: i32,
+        },
+        Down {
+            x: i32,
+            y: i32,
+        },
+        Up {
+            x: i32,
+            y: i32,
+        },
+        Leave,
+        /// Notches, positive away from the user
+        Wheel {
+            notches: f64,
+        },
+    }
+
+    pub async fn take_over(window: &WebviewWindow) -> Result<(), String> {
+        let app = window.app_handle().clone();
+        let hwnd = window.hwnd().map_err(|e| e.to_string())?.0 as isize;
+        let (events, mut received) = mpsc::unbounded_channel::<Pointer>();
+        let (done, outcome) = oneshot::channel();
+        // A window's procedure can be changed only on its own thread
+        app.run_on_main_thread(move || {
+            let _ = done.send(install(HWND(hwnd as _), events));
+        })
+        .map_err(|e| e.to_string())?;
+        outcome.await.map_err(|e| e.to_string())??;
+
+        // Passed on from here, in order, rather than from inside the window's
+        // procedure. Ends when the window does.
+        tauri::async_runtime::spawn(async move {
+            while let Some(event) = received.recv().await {
+                if let Err(e) = app.emit_to(CARD_LABEL, PENDING_CARD_POINTER_EVENT, event) {
+                    log::warn!("Pending card: could not pass on the mouse: {}", e);
+                }
+            }
+        });
+        Ok(())
+    }
+
+    fn install(card: HWND, events: mpsc::UnboundedSender<Pointer>) -> Result<(), String> {
+        unsafe {
+            let webview = FindWindowExW(Some(card), None, w!("WRY_WEBVIEW"), None)
+                .map_err(|e| format!("no webview in the window: {}", e))?;
+            let events = Box::into_raw(Box::new(events));
+            if !SetWindowSubclass(card, Some(procedure), SUBCLASS_ID, events as usize).as_bool() {
+                drop(Box::from_raw(events));
+                return Err("could not follow the window's mouse".to_string());
+            }
+            // What is over a disabled window goes to the one around it
+            let _ = EnableWindow(webview, false);
+            if IsWindowEnabled(webview).as_bool() {
+                return Err("could not keep the mouse from the webview".to_string());
+            }
+            // Touch then arrives as mouse messages. Fails where the window
+            // wasn't registered for it: no touch screen.
+            let _ = UnregisterTouchWindow(card);
+        }
+        Ok(())
+    }
+
+    unsafe extern "system" fn procedure(
+        card: HWND,
+        message: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+        _id: usize,
+        events: usize,
+    ) -> LRESULT {
+        let events = events as *mut mpsc::UnboundedSender<Pointer>;
+        let low = |value: usize| i32::from(value as u16 as i16);
+        let (x, y) = (low(lparam.0 as usize), low(lparam.0 as usize >> 16));
+        let event = match message {
+            WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
+            WM_MOUSEMOVE => Some(Pointer::Move { x, y }),
+            WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => Some(Pointer::Down { x, y }),
+            WM_LBUTTONUP => Some(Pointer::Up { x, y }),
+            WM_MOUSELEAVE => Some(Pointer::Leave),
+            WM_MOUSEWHEEL => Some(Pointer::Wheel {
+                notches: f64::from(low(wparam.0 >> 16)) / f64::from(WHEEL_DELTA),
+            }),
+            WM_NCDESTROY => {
+                let _ = RemoveWindowSubclass(card, Some(procedure), SUBCLASS_ID);
+                drop(Box::from_raw(events));
+                None
+            }
+            _ => None,
+        };
+        if let Some(event) = event {
+            // Nobody receiving: the window is on its way out
+            let _ = (*events).send(event);
+        }
+        DefSubclassProc(card, message, wparam, lparam)
     }
 }
 
