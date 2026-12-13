@@ -14,8 +14,17 @@ use rubato::{
 };
 use std::collections::VecDeque;
 
-/// Timing errors larger than this are gaps or overlaps and are fixed at once
+/// Gaps this long or longer, and overlaps longer, are fixed at once
 const JUMP_SECONDS: f64 = 0.1;
+
+/// A block timed by its capture this far behind where the audio before it
+/// ends may follow a short gap. cpal times loopback blocks only to about
+/// ±10 ms (two in a row get the same time; up to 27 ms off was seen), so the
+/// block waits for the next one: if that is this far behind too, both
+/// timed by their capture, the gap is real. Blocks timed by their callback
+/// (the microphone) can't tell a short gap from a late callback and only
+/// take gaps of `JUMP_SECONDS` or more.
+const SHORT_GAP_SECONDS: f64 = 0.015;
 
 /// Time constant of the drift estimate: long enough that callback jitter
 /// averages out and only a steady trend moves the ratio
@@ -84,6 +93,9 @@ pub struct BlockInfo {
     pub generation: u32,
     /// Capture time of the first frame, in seconds from the recording start
     pub start_secs: f64,
+    /// Whether `start_secs` comes from the device's capture time; otherwise
+    /// it is when the callback ran, which the system may delay
+    pub timed_by_capture: bool,
     pub sample_rate: u32,
     pub channels: u16,
 }
@@ -156,6 +168,13 @@ impl MixBuffer {
     }
 }
 
+/// A block that may follow a short gap, waiting for the next one to tell.
+struct HeldBlock {
+    start_secs: f64,
+    /// Mono input frames
+    frames: Vec<f32>,
+}
+
 /// One source's resampler and its position on the timeline.
 struct SourceTrack {
     /// The sum this source adds to
@@ -181,6 +200,9 @@ struct SourceTrack {
     dirty: bool,
     /// Smoothed placement error in seconds (positive: placed too late)
     drift: f64,
+    /// A block that came late enough to follow a short gap, until the next
+    /// one (or the writer reaching it) decides
+    held: Option<HeldBlock>,
 }
 
 impl SourceTrack {
@@ -210,6 +232,7 @@ impl SourceTrack {
             cursor: 0,
             anchored: false,
             drift: 0.0,
+            held: None,
         })
     }
 
@@ -242,6 +265,52 @@ impl SourceTrack {
             self.emit(mix, &output[0]);
         }
         Ok(())
+    }
+
+    /// Adds input frames after the ones before them.
+    fn append(&mut self, mix: &mut MixBuffer, frames: &[f32]) -> Result<(), String> {
+        self.pending.extend_from_slice(frames);
+        self.dirty = true;
+        self.process_full_chunks(mix)
+    }
+
+    /// Ends the audio before a gap where it belongs (what waits in `pending`
+    /// and inside the resampler would otherwise come out after the gap) and
+    /// starts afresh at `start_secs`, as a new source would.
+    fn restart_after_gap(
+        &mut self,
+        mix: &mut MixBuffer,
+        start_secs: f64,
+        output_rate: f64,
+    ) -> Result<(), String> {
+        if self.dirty {
+            self.flush(mix)?;
+        }
+        // Also brings the ratio back to nominal: the drift correction found
+        // so far still holds for this device
+        self.resampler.reset();
+        if self.rel_ratio != 1.0 {
+            self.resampler
+                .set_resample_ratio_relative(self.rel_ratio, false)
+                .map_err(|e| format!("Failed to adjust resampling ratio: {}", e))?;
+        }
+        self.cursor = (start_secs * output_rate).round() as i64;
+        self.anchored = true;
+        Ok(())
+    }
+
+    /// Places a held block by its own time, after a gap. False if none.
+    fn place_held_after_gap(
+        &mut self,
+        mix: &mut MixBuffer,
+        output_rate: f64,
+    ) -> Result<bool, String> {
+        let Some(held) = self.held.take() else {
+            return Ok(false);
+        };
+        self.restart_after_gap(mix, held.start_secs, output_rate)?;
+        self.append(mix, &held.frames)?;
+        Ok(true)
     }
 
     /// Resamples whatever is left, including the resampler's own delay.
@@ -336,6 +405,10 @@ impl Timeline {
         });
         if needs_new_track {
             if let Some(old) = slot.as_mut() {
+                // Its held block is the last audio of the old stream
+                if old.place_held_after_gap(&mut self.mix, output_rate)? {
+                    self.gaps_filled += 1;
+                }
                 old.flush(&mut self.mix)?;
             }
             *slot = Some(SourceTrack::new(&info, self.output_rate)?);
@@ -365,28 +438,46 @@ impl Timeline {
             return Ok(());
         }
 
+        // A block held as maybe after a short gap is decided by this one:
+        // where this one lands if the held one simply continues the audio
+        if let Some(held) = track.held.take() {
+            let expected = track.next_input_position() + held.frames.len() as f64 * track.ratio();
+            let error_secs = (expected - start_secs * output_rate) / output_rate;
+            if info.timed_by_capture && error_secs < -SHORT_GAP_SECONDS {
+                track.held = Some(held);
+                track.place_held_after_gap(&mut self.mix, output_rate)?;
+                self.gaps_filled += 1;
+            } else {
+                // Its time was off: it continues the audio before it
+                track.append(&mut self.mix, &held.frames)?;
+            }
+        }
+
         if !track.anchored {
             track.cursor = (start_secs * output_rate).round() as i64;
             track.anchored = true;
         } else {
             let ideal = start_secs * output_rate;
-            let mut error_secs = (track.next_input_position() - ideal) / output_rate;
+            let error_secs = (track.next_input_position() - ideal) / output_rate;
 
-            if error_secs < -JUMP_SECONDS {
-                // The source sent nothing for a while: finish what is
-                // buffered, then continue at the right time after silence
-                if !track.pending.is_empty() {
-                    track.pending.resize(track.chunk, 0.0);
-                    track.process_full_chunks(&mut self.mix)?;
-                    error_secs = (track.next_input_position() - ideal) / output_rate;
-                }
-                track.cursor += (-error_secs * output_rate).round() as i64;
+            if error_secs <= -JUMP_SECONDS {
+                // The source sent nothing for a while: continue at the
+                // right time after silence
+                track.restart_after_gap(&mut self.mix, start_secs, output_rate)?;
                 self.gaps_filled += 1;
+            } else if info.timed_by_capture && error_secs < -SHORT_GAP_SECONDS {
+                // Maybe a short gap, maybe a time off by a little more than
+                // usual: the next block tells
+                track.held = Some(HeldBlock {
+                    start_secs,
+                    frames: frames.to_vec(),
+                });
+                return Ok(());
             } else if error_secs > JUMP_SECONDS {
                 // The source delivered more than the elapsed time: drop the
                 // excess instead of stacking it on audio already placed
-                let drop = ((error_secs * output_rate / track.ratio()).round() as usize)
-                    .min(frames.len());
+                let drop =
+                    ((error_secs * output_rate / track.ratio()).round() as usize).min(frames.len());
                 frames = &frames[drop..];
                 self.overlap_frames += drop as u64;
             } else {
@@ -394,9 +485,7 @@ impl Timeline {
             }
         }
 
-        track.pending.extend_from_slice(frames);
-        track.dirty = true;
-        track.process_full_chunks(&mut self.mix)
+        track.append(&mut self.mix, frames)
     }
 
     /// Returns mixed samples up to `until_secs`, filling silence where no
@@ -409,12 +498,21 @@ impl Timeline {
     /// Like `drain_until`, with the microphone's and system audio's samples
     /// the mix was made of.
     pub fn drain_sources_until(&mut self, until_secs: f64) -> Result<Drained, String> {
-        let until = (until_secs * self.output_rate as f64).floor() as i64;
-        // A source that went quiet still holds its last few milliseconds in
-        // `pending` and the resampler. Flush it as soon as the writer would
-        // reach its first sample not yet produced, or that audio turns into
-        // silence and then arrives late
+        let output_rate = self.output_rate as f64;
+        let until = (until_secs * output_rate).floor() as i64;
         for track in self.tracks.iter_mut().flatten() {
+            // No later block came to decide a held one before the writer
+            // would pass where it continues: its own time says after a gap
+            if track.held.is_some()
+                && track.next_input_position() < until as f64
+                && track.place_held_after_gap(&mut self.mix, output_rate)?
+            {
+                self.gaps_filled += 1;
+            }
+            // A source that went quiet still holds its last few milliseconds
+            // in `pending` and the resampler. Flush it as soon as the writer
+            // would reach its first sample not yet produced, or that audio
+            // turns into silence and then arrives late
             if track.dirty && track.cursor < until {
                 track.flush(&mut self.mix)?;
             }
@@ -430,7 +528,11 @@ impl Timeline {
 
     /// Like `finish`, with the microphone's and system audio's samples.
     pub fn finish_sources(&mut self, stop_secs: f64) -> Result<Drained, String> {
+        let output_rate = self.output_rate as f64;
         for track in self.tracks.iter_mut().flatten() {
+            if track.place_held_after_gap(&mut self.mix, output_rate)? {
+                self.gaps_filled += 1;
+            }
             if track.dirty {
                 track.flush(&mut self.mix)?;
             }
@@ -460,6 +562,7 @@ mod tests {
             input,
             generation: 0,
             start_secs,
+            timed_by_capture: true,
             sample_rate,
             channels,
         }
@@ -480,7 +583,9 @@ mod tests {
         for i in 0..blocks {
             let block = vec![level; frames * channels as usize];
             let start = from + i as f64 * 0.01;
-            timeline.push(info(input, start, rate, channels), &block).unwrap();
+            timeline
+                .push(info(input, start, rate, channels), &block)
+                .unwrap();
         }
     }
 
@@ -491,7 +596,15 @@ mod tests {
     #[test]
     fn converts_stereo_48k_to_mono_16k_at_full_length() {
         let mut timeline = Timeline::new(RATE);
-        push_constant(&mut timeline, MixInput::Microphone, 0.0, 1.0, 48_000, 2, 0.4);
+        push_constant(
+            &mut timeline,
+            MixInput::Microphone,
+            0.0,
+            1.0,
+            48_000,
+            2,
+            0.4,
+        );
         let out = timeline.finish(1.0).unwrap();
         assert_eq!(out.len(), 16_000);
         // Away from the edges the level comes through unchanged
@@ -537,7 +650,10 @@ mod tests {
                 block[at..at + channels as usize].fill(1.0);
             }
             timeline
-                .push(info(MixInput::Microphone, i as f64 * 0.01, rate, channels), &block)
+                .push(
+                    info(MixInput::Microphone, i as f64 * 0.01, rate, channels),
+                    &block,
+                )
                 .unwrap();
         }
         let out = timeline.finish(0.3).unwrap();
@@ -682,7 +798,15 @@ mod tests {
     #[test]
     fn drops_audio_captured_before_start() {
         let mut timeline = Timeline::new(RATE);
-        push_constant(&mut timeline, MixInput::Microphone, -0.05, 0.1, RATE, 1, 0.3);
+        push_constant(
+            &mut timeline,
+            MixInput::Microphone,
+            -0.05,
+            0.1,
+            RATE,
+            1,
+            0.3,
+        );
         let out = timeline.finish(0.05).unwrap();
         assert_eq!(out.len(), 800);
         assert!((mean(&out[100..700]) - 0.3).abs() < 0.01);
@@ -730,11 +854,35 @@ mod tests {
         let alone = alone.finish(1.0).unwrap();
 
         let mut with_outputs = Timeline::new(RATE);
-        push_constant(&mut with_outputs, MixInput::Microphone, 0.0, 1.0, RATE, 1, 0.25);
+        push_constant(
+            &mut with_outputs,
+            MixInput::Microphone,
+            0.0,
+            1.0,
+            RATE,
+            1,
+            0.25,
+        );
         // One output sends digital silence, another sends a little and then
         // disappears for good
-        push_constant(&mut with_outputs, MixInput::Output(0), 0.0, 1.0, 48_000, 2, 0.0);
-        push_constant(&mut with_outputs, MixInput::Output(1), 0.0, 0.05, 48_000, 2, 0.0);
+        push_constant(
+            &mut with_outputs,
+            MixInput::Output(0),
+            0.0,
+            1.0,
+            48_000,
+            2,
+            0.0,
+        );
+        push_constant(
+            &mut with_outputs,
+            MixInput::Output(1),
+            0.0,
+            0.05,
+            48_000,
+            2,
+            0.0,
+        );
         // Writing goes on with the clock while Output(1) sends nothing
         let mut out = with_outputs.drain_until(0.9).unwrap();
         assert_eq!(out.len(), 14_400);
@@ -785,6 +933,257 @@ mod tests {
         assert!(error_secs.abs() < 0.015, "error {error_secs}");
         assert_eq!(timeline.stats().gaps_filled, 0);
         assert_eq!(timeline.stats().overlap_frames, 0);
+    }
+
+    /// One block of a source: where its audio really starts, the time it
+    /// is stamped with, and whether that time is the capture's.
+    #[derive(Clone, Copy)]
+    struct Stamped {
+        at: f64,
+        stamp: f64,
+        timed_by_capture: bool,
+    }
+
+    /// 10 ms blocks really starting every 10 ms from `from` to `to`, stamped
+    /// with their own time
+    fn blocks(from: f64, to: f64, rate: u32) -> Vec<Stamped> {
+        let frames_per_block = (rate / 100) as usize;
+        let first = (from * rate as f64).round() as usize;
+        let last = (to * rate as f64).round() as usize;
+        (first..last)
+            .step_by(frames_per_block)
+            .map(|f| {
+                let at = f as f64 / rate as f64;
+                Stamped {
+                    at,
+                    stamp: at,
+                    timed_by_capture: true,
+                }
+            })
+            .collect()
+    }
+
+    /// Pushes the blocks: silence, with a full-scale frame at each impulse's
+    /// real time.
+    fn push_stamped(
+        timeline: &mut Timeline,
+        input: MixInput,
+        (rate, channels): (u32, u16),
+        blocks: &[Stamped],
+        impulses: &[f64],
+    ) {
+        let frames = (rate / 100) as usize;
+        for b in blocks {
+            let first = (b.at * rate as f64).round() as usize;
+            let mut data = vec![0.0; frames * channels as usize];
+            for &t in impulses {
+                let f = (t * rate as f64).round() as usize;
+                if (first..first + frames).contains(&f) {
+                    let at = (f - first) * channels as usize;
+                    data[at..at + channels as usize].fill(0.9);
+                }
+            }
+            let mut block_info = info(input, b.stamp, rate, channels);
+            block_info.timed_by_capture = b.timed_by_capture;
+            timeline.push(block_info, &data).unwrap();
+        }
+    }
+
+    /// Output sample of the loudest peak in `samples`
+    fn peak(samples: &[f32]) -> i64 {
+        (0..samples.len())
+            .max_by(|&a, &b| samples[a].abs().total_cmp(&samples[b].abs()))
+            .unwrap() as i64
+    }
+
+    fn at_rate(t: f64) -> i64 {
+        (t * RATE as f64).round() as i64
+    }
+
+    #[test]
+    fn keeps_audio_in_place_across_short_and_long_gaps() {
+        for gap in [0.04, 0.08, 0.15, 0.5] {
+            for (input, format) in [
+                (MixInput::Microphone, (RATE, 1)),
+                (MixInput::Output(0), (48_000, 2)),
+            ] {
+                let resume = 1.0 + gap;
+                let mut stamped = blocks(0.0, 1.0, format.0);
+                stamped.extend(blocks(resume, resume + 1.5, format.0));
+                // Just before the gap (in what the resampler holds back),
+                // right after it, and well after it
+                for t in [0.999, resume + 0.002, resume + 0.2, resume + 1.2] {
+                    let mut timeline = Timeline::new(RATE);
+                    push_stamped(&mut timeline, input, format, &stamped, &[t]);
+                    let out = timeline.finish(resume + 1.5).unwrap();
+                    assert_eq!(out.len() as i64, at_rate(resume + 1.5));
+                    let error = peak(&out) - at_rate(t);
+                    assert!(
+                        error.abs() <= 1,
+                        "gap {gap}, {input:?}, impulse at {t}: {error} samples off"
+                    );
+                    let stats = timeline.stats();
+                    assert_eq!(
+                        (stats.gaps_filled, stats.overlap_frames, stats.late_samples),
+                        (1, 0, 0)
+                    );
+                }
+            }
+        }
+    }
+
+    /// Loopback as cpal times it: two blocks in a row get the same time, so
+    /// one of each pair is 10 ms off (`early`: the second is stamped with the
+    /// first's time; otherwise the first with the second's). `phase` shifts
+    /// which blocks pair up.
+    fn paired(stamped: &mut [Stamped], early: bool, phase: usize) {
+        for (i, b) in stamped.iter_mut().enumerate() {
+            let second = (i + phase) % 2 == 1;
+            if early && second {
+                b.stamp -= 0.01;
+            } else if !early && !second {
+                b.stamp += 0.01;
+            }
+        }
+    }
+
+    #[test]
+    fn a_short_gap_between_blocks_paired_on_one_time() {
+        let format = (48_000, 2);
+        let resume = 1.04;
+        for early in [true, false] {
+            for phase in [0, 1] {
+                let mut stamped = blocks(0.0, 1.0, format.0);
+                let after = blocks(resume, resume + 1.5, format.0);
+                paired(&mut stamped, early, 0);
+                let mut after_paired = after.clone();
+                paired(&mut after_paired, early, phase);
+                stamped.extend(after_paired);
+                for t in [0.5, resume + 0.002, resume + 0.2, resume + 1.2] {
+                    let mut timeline = Timeline::new(RATE);
+                    push_stamped(&mut timeline, MixInput::Output(0), format, &stamped, &[t]);
+                    let out = timeline.finish(resume + 1.5).unwrap();
+                    // Within the 10 ms the times themselves are off (plus a
+                    // sample of rounding), never the 40 ms of the gap (the
+                    // first block after it included)
+                    let error = peak(&out) - at_rate(t);
+                    assert!(
+                        error.abs() <= 161,
+                        "early {early}, phase {phase}, impulse at {t}: {error}"
+                    );
+                    let stats = timeline.stats();
+                    assert_eq!(
+                        (stats.gaps_filled, stats.overlap_frames, stats.late_samples),
+                        (1, 0, 0),
+                        "early {early}, phase {phase}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn times_off_as_measured_neither_gap_nor_drop() {
+        let format = (48_000, 2);
+        let mut stamped = blocks(0.0, 3.0, format.0);
+        paired(&mut stamped, true, 0);
+        // One block stamped 27 ms late (seen), another 50 ms late
+        stamped[100].stamp += 0.027;
+        stamped[200].stamp += 0.05;
+        for t in [1.005, 2.005, 2.5] {
+            let mut timeline = Timeline::new(RATE);
+            push_stamped(&mut timeline, MixInput::Output(0), format, &stamped, &[t]);
+            let out = timeline.finish(3.0).unwrap();
+            assert!((peak(&out) - at_rate(t)).abs() <= 160, "impulse at {t}");
+            let stats = timeline.stats();
+            assert_eq!(
+                (stats.gaps_filled, stats.overlap_frames, stats.late_samples),
+                (0, 0, 0)
+            );
+        }
+    }
+
+    #[test]
+    fn a_late_callback_is_not_a_gap() {
+        // The microphone's blocks are timed by their callback. One runs 30 ms
+        // late and the next right after it, both stamped late; then they
+        // catch up. No audio is missing, so nothing moves.
+        let mut stamped = blocks(0.0, 2.0, RATE);
+        for b in &mut stamped {
+            b.timed_by_capture = false;
+        }
+        stamped[100].stamp += 0.03;
+        stamped[101].stamp += 0.02;
+        stamped[102].stamp += 0.01;
+        for t in [1.005, 1.5] {
+            let mut timeline = Timeline::new(RATE);
+            push_stamped(
+                &mut timeline,
+                MixInput::Microphone,
+                (RATE, 1),
+                &stamped,
+                &[t],
+            );
+            let out = timeline.finish(2.0).unwrap();
+            assert!((peak(&out) - at_rate(t)).abs() <= 1, "impulse at {t}");
+            assert_eq!(timeline.stats().gaps_filled, 0);
+        }
+    }
+
+    #[test]
+    fn a_short_gap_needs_two_blocks_timed_by_capture() {
+        // After a real 40 ms gap the first block is timed by its capture, the
+        // next by its callback: the gap can't be confirmed, so the audio
+        // goes on where it left off (40 ms early) and nothing is lost
+        let mut stamped = blocks(0.0, 1.0, RATE);
+        let mut after = blocks(1.04, 2.0, RATE);
+        for b in after.iter_mut().skip(1) {
+            b.timed_by_capture = false;
+        }
+        stamped.extend(after);
+        let mut timeline = Timeline::new(RATE);
+        push_stamped(
+            &mut timeline,
+            MixInput::Output(0),
+            (RATE, 1),
+            &stamped,
+            &[1.045],
+        );
+        let out = timeline.finish(2.0).unwrap();
+        assert!((peak(&out) - at_rate(1.005)).abs() <= 1);
+        assert_eq!(timeline.stats().gaps_filled, 0);
+    }
+
+    #[test]
+    fn a_held_block_is_never_lost() {
+        let format = (RATE, 1);
+        // Audio, a 40 ms gap, then one block and nothing more
+        let mut stamped = blocks(0.0, 1.0, RATE);
+        stamped.extend(blocks(1.04, 1.05, RATE));
+        let impulse = 1.045;
+        let place = |timeline: &mut Timeline| {
+            push_stamped(timeline, MixInput::Output(0), format, &stamped, &[impulse]);
+        };
+        // The writer catches up with it
+        let mut timeline = Timeline::new(RATE);
+        place(&mut timeline);
+        let mut out = timeline.drain_until(1.5).unwrap();
+        out.extend(timeline.finish(2.0).unwrap());
+        assert!((peak(&out) - at_rate(impulse)).abs() <= 1, "drain");
+        // The recording stops
+        let mut timeline = Timeline::new(RATE);
+        place(&mut timeline);
+        let out = timeline.finish(1.2).unwrap();
+        assert!((peak(&out) - at_rate(impulse)).abs() <= 1, "finish");
+        // The stream is reopened
+        let mut timeline = Timeline::new(RATE);
+        place(&mut timeline);
+        let mut reopened = info(MixInput::Output(0), 1.5, RATE, 1);
+        reopened.generation = 1;
+        timeline.push(reopened, &[0.0; 160]).unwrap();
+        let out = timeline.finish(2.0).unwrap();
+        assert!((peak(&out) - at_rate(impulse)).abs() <= 1, "reopen");
+        assert_eq!(timeline.stats().gaps_filled, 1);
     }
 
     #[test]

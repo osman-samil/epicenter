@@ -335,16 +335,16 @@ impl CallbackContext {
         };
         let timestamp = callback_info.timestamp();
         // Capture can be reported slightly after the callback, and the very
-        // first callback may carry no time at all; both count as no lag
-        let mut capture_lag = timestamp
-            .callback
-            .duration_since(&timestamp.capture)
-            .unwrap_or_default()
-            .as_secs_f64();
+        // first callback may carry no time at all; both count as no lag, and
+        // the block is then timed by its callback
+        let lag = timestamp.callback.duration_since(&timestamp.capture);
+        let mut timed_by_capture = lag.is_some();
+        let mut capture_lag = lag.unwrap_or_default().as_secs_f64();
         let mut invalid_lag = None;
         if capture_lag > MAX_CAPTURE_LAG_SECONDS {
             invalid_lag = Some(capture_lag);
             capture_lag = 0.0;
+            timed_by_capture = false;
         }
 
         let mut samples = self
@@ -362,6 +362,7 @@ impl CallbackContext {
                 input,
                 generation,
                 start_secs: since_start - capture_lag,
+                timed_by_capture,
                 sample_rate: config.0,
                 channels: config.1,
             },
