@@ -3,7 +3,7 @@ import {
 	extractErrorMessage,
 	type InferErrors,
 } from 'wellcrafted/error';
-import type { Result } from 'wellcrafted/result';
+import { Ok, type Result } from 'wellcrafted/result';
 
 export const BlobError = defineErrors({
 	ReadFailed: ({ cause }: { cause: unknown }) => ({
@@ -26,14 +26,48 @@ export const BlobError = defineErrors({
 		remainingKeys,
 		cause,
 	}),
+	/**
+	 * Another file already holds the name a recording's audio is kept under
+	 * (`path`). Nothing was written and that file is untouched; a recording a
+	 * recorder wrote stays where it is (`sourcePath`).
+	 */
+	Conflict: ({ path, sourcePath }: { path: string; sourcePath?: string }) => ({
+		message: `A different file already exists at ${path}${sourcePath === undefined ? '' : `; the recording is still at ${sourcePath}`}`,
+		path,
+		sourcePath,
+	}),
 });
 export type BlobError = InferErrors<typeof BlobError>;
 
+/**
+ * Audio that is still only in a file (a recorder's, or one the store keeps).
+ * FFmpeg and the store work on the file itself; `load` reads it into memory,
+ * for whoever really needs its bytes.
+ */
+export type FileAudio = {
+	path: string;
+	/** Bytes in the file */
+	size: number;
+	load: () => Promise<Result<Blob, { message: string }>>;
+};
+
+/** Audio in memory, or still only in a file */
+export type AudioSource = Blob | FileAudio;
+
+/** The audio in memory, reading its file if it is still only there. */
+export async function loadAudio(
+	audio: AudioSource,
+): Promise<Result<Blob, { message: string }>> {
+	return audio instanceof Blob ? Ok(audio) : audio.load();
+}
+
 export type BlobSaveOptions = {
 	/**
-	 * The file the blob was read from, when a recorder wrote one. Desktop
-	 * keeps a file already at the save location (it may be that very file)
-	 * instead of rewriting it.
+	 * The file the blob was read from, when a recorder wrote one (a
+	 * `FileAudio` names its own). Desktop keeps that very file when it is
+	 * already in the recordings folder and copies it there otherwise. Any other
+	 * file already holding the recording's name there is a `Conflict`, never
+	 * replaced or joined.
 	 */
 	sourcePath?: string;
 };
@@ -41,7 +75,7 @@ export type BlobSaveOptions = {
 export type BlobStore = {
 	save(
 		key: string,
-		blob: Blob,
+		audio: AudioSource,
 		options?: BlobSaveOptions,
 	): Promise<Result<void, BlobError>>;
 	/**
@@ -58,6 +92,15 @@ export type BlobStore = {
 	 * - Web: Fetches from IndexedDB by ID, converts serialized data to Blob
 	 */
 	getBlob(key: string): Promise<Result<Blob, BlobError>>;
+
+	/**
+	 * The file a recording's audio is kept in and its size, so it can be
+	 * worked on without reading it into memory. Null when there is no such
+	 * file (web, or audio still in IndexedDB on desktop).
+	 */
+	locate(
+		key: string,
+	): Promise<Result<{ path: string; size: number } | null, BlobError>>;
 
 	/**
 	 * Bytes of audio stored for each of these keys; a key with no audio isn't

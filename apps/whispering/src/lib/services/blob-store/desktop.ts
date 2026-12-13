@@ -18,9 +18,9 @@ export function createBlobStoreDesktop(): BlobStore {
 	const indexedDb = createBlobStoreWeb();
 
 	return {
-		save: async (key, blob, options) => {
+		save: async (key, audio, options) => {
 			// SINGLE WRITE: Only to file system
-			return fileSystemDb.save(key, blob, options);
+			return fileSystemDb.save(key, audio, options);
 		},
 
 		delete: async (idOrIds) => {
@@ -76,6 +76,10 @@ export function createBlobStoreDesktop(): BlobStore {
 				cause: new Error(`Blob not found for key ${key}`),
 			});
 		},
+
+		// Only audio in a file can be worked on in place; audio still in
+		// IndexedDB is read with getBlob
+		locate: (key) => fileSystemDb.locate(key),
 
 		sizes: async (keys) => {
 			// Files first; recordings not migrated from IndexedDB have their

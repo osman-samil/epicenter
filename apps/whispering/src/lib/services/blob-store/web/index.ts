@@ -1,5 +1,5 @@
-import { tryAsync } from 'wellcrafted/result';
-import { BlobError, type BlobStore } from '../types';
+import { Ok, tryAsync } from 'wellcrafted/result';
+import { BlobError, type BlobStore, loadAudio } from '../types';
 import { WhisperingDatabase } from './dexie-database';
 import type { SerializedAudio } from './dexie-schemas';
 
@@ -35,15 +35,21 @@ export function createBlobStoreWeb(): BlobStore {
 	const urlCache = new Map<string, string>();
 
 	return {
-		async save(key, blob) {
-			const serializedAudio = await blobToSerializedAudio(blob);
+		async save(key, audio) {
 			return tryAsync({
 				try: async () => {
+					// IndexedDB holds the bytes themselves
+					const { data: blob, error: loadError } = await loadAudio(audio);
+					if (loadError) throw new Error(loadError.message);
+					const serializedAudio = await blobToSerializedAudio(blob);
 					await db.recordings.put({ id: key, serializedAudio });
 				},
 				catch: (error) => BlobError.WriteFailed({ cause: error }),
 			});
 		},
+
+		// Nothing here is a file
+		locate: async () => Ok(null),
 
 		delete: async (idOrIds) => {
 			const ids = Array.isArray(idOrIds) ? idOrIds : [idOrIds];

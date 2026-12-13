@@ -28,6 +28,9 @@ use transcription::{
 pub mod notice;
 use notice::show_recording_notice;
 
+pub mod recordings_fs;
+use recordings_fs::copy_recording_file;
+
 pub mod windows_path;
 use windows_path::fix_windows_path;
 
@@ -198,6 +201,7 @@ pub async fn run() {
         read_markdown_files,
         count_markdown_files,
         delete_files_in_directory,
+        copy_recording_file,
         write_markdown_files,
     ]);
 
