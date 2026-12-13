@@ -3,7 +3,7 @@
 	import * as Dialog from '@epicenter/ui/dialog';
 	// import { extension } from '@epicenter/extension';
 	import { createQuery } from '@tanstack/svelte-query';
-	import { onDestroy, onMount } from 'svelte';
+	import { onDestroy, onMount, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { commandCallbacks } from '$lib/commands';
 	import MoreDetailsDialog from '$lib/components/MoreDetailsDialog.svelte';
@@ -15,7 +15,8 @@
 	} from '$lib/constants/audio';
 	import { migrationDialog } from '$lib/migration/migration-dialog.svelte';
 	import { rpc } from '$lib/query';
-	import { services } from '$lib/services';
+	import { applyRetention } from '$lib/query/recording-retention';
+	import { transcriptionInFlight } from '$lib/query/transcription';
 	import { recordings } from '$lib/state/recordings.svelte';
 	import { settings } from '$lib/state/settings.svelte';
 	import { vadRecorder } from '$lib/state/vad-recorder.svelte';
@@ -84,19 +85,14 @@
 		syncIconWithRecorderState();
 	}
 
+	// Keep only the latest recordings (see recording-retention.ts): again
+	// when the setting or the recordings change, or a recording stops being
+	// transcribed (it may be deleted then)
 	$effect(() => {
-		const strategy = settings.get('retention.strategy');
-		if (strategy !== 'limit-count') return;
-
-		const maxCount = settings.get('retention.maxCount');
-		const allRecordingIds = recordings.sorted.map((r) => r.id);
-		if (allRecordingIds.length <= maxCount) return;
-
-		const idsToDelete = allRecordingIds.slice(maxCount);
-		// Delete audio blobs from storage
-		services.blobs.audio.delete(idsToDelete);
-		// Delete recording metadata from workspace (single-scan bulk)
-		recordings.bulkDelete(idsToDelete);
+		settings.get('retention.strategy');
+		settings.get('retention.maxCount');
+		for (const { id } of recordings.sorted) transcriptionInFlight.has(id);
+		untrack(() => void applyRetention());
 	});
 
 	let { children } = $props();

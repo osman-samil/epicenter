@@ -60,6 +60,13 @@ export type BlobStore = {
 	getBlob(key: string): Promise<Result<Blob, BlobError>>;
 
 	/**
+	 * Bytes of audio stored for each of these keys; a key with no audio isn't
+	 * in the map. Web reads one recording at a time, so a large total isn't
+	 * held in memory at once.
+	 */
+	sizes(keys: string[]): Promise<Result<Map<string, number>, BlobError>>;
+
+	/**
 	 * Get playback URL for blob. Creates and caches URL.
 	 * - Desktop: Uses convertFileSrc() to create asset:// URL
 	 * - Web: Creates and caches object URL, manages lifecycle

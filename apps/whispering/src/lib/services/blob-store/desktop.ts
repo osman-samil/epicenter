@@ -1,4 +1,4 @@
-import { Ok } from 'wellcrafted/result';
+import { Err, Ok } from 'wellcrafted/result';
 import { createFileSystemBlobStore } from './file-system';
 import type { BlobStore } from './types';
 import { BlobError } from './types';
@@ -31,12 +31,21 @@ export function createBlobStoreDesktop(): BlobStore {
 				indexedDb.delete(ids),
 			]);
 
-			// If both failed, return an error
-			if (fsResult.error && idbResult.error) {
-				return BlobError.WriteFailed({ cause: fsResult.error });
+			// A recording's row goes only once its audio is gone from both. If
+			// IndexedDB (audio not migrated yet) failed, any of them may still
+			// have audio there, whatever the files say.
+			if (idbResult.error) {
+				return BlobError.WriteFailed({
+					cause: fsResult.error
+						? new AggregateError(
+								[fsResult.error, idbResult.error],
+								`${fsResult.error.message}; ${idbResult.error.message}`,
+							)
+						: idbResult.error,
+				});
 			}
-
-			// Success if at least one succeeded
+			// Files left (DeleteIncomplete names them) or none may be gone
+			if (fsResult.error) return Err(fsResult.error);
 			return Ok(undefined);
 		},
 
@@ -66,6 +75,20 @@ export function createBlobStoreDesktop(): BlobStore {
 			return BlobError.ReadFailed({
 				cause: new Error(`Blob not found for key ${key}`),
 			});
+		},
+
+		sizes: async (keys) => {
+			// Files first; recordings not migrated from IndexedDB have their
+			// audio there
+			const { data: sizes, error } = await fileSystemDb.sizes(keys);
+			if (error) return BlobError.ReadFailed({ cause: error });
+			const missing = keys.filter((key) => !sizes.has(key));
+			if (missing.length === 0) return Ok(sizes);
+			const { data: legacy, error: legacyError } =
+				await indexedDb.sizes(missing);
+			if (legacyError) return BlobError.ReadFailed({ cause: legacyError });
+			for (const [key, bytes] of legacy) sizes.set(key, bytes);
+			return Ok(sizes);
 		},
 
 		ensurePlaybackUrl: async (key) => {

@@ -43,6 +43,13 @@ export function trackAudioSave<T>(recordingId: string, save: Promise<T>) {
 	return save;
 }
 
+/** Settles once every save of these recordings' audio running now is done */
+export async function audioSavesSettled(recordingIds: string[]): Promise<void> {
+	await Promise.all(
+		recordingIds.flatMap((id) => [...(pendingSaves.get(id) ?? [])]),
+	);
+}
+
 /** Whether a deletion of this recording has started and not ended */
 export function isBeingDeleted(recordingId: string): boolean {
 	return deleting.has(recordingId);
@@ -62,7 +69,7 @@ export async function deleteRecordings(recordingIds: string[]): Promise<{
 	for (const id of ids) deleting.set(id, (deleting.get(id) ?? 0) + 1);
 	try {
 		// Every save still running for them, whatever order they end in
-		await Promise.all(ids.flatMap((id) => [...(pendingSaves.get(id) ?? [])]));
+		await audioSavesSettled(ids);
 
 		const { error } = await services.blobs.audio.delete(ids);
 		const kept = !error

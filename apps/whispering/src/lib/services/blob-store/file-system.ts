@@ -140,6 +140,29 @@ export function createFileSystemBlobStore(): BlobStore {
 			});
 		},
 
+		async sizes(keys) {
+			const wanted = new Set(keys);
+			return tryAsync({
+				try: async () => {
+					const sizes = new Map<string, number>();
+					const recordingsPath = await PATHS.DB.RECORDINGS();
+					if (wanted.size === 0 || !(await exists(recordingsPath))) {
+						return sizes;
+					}
+					for (const file of await readDir(recordingsPath)) {
+						const key = file.isFile ? audioFileKey(file.name) : undefined;
+						if (key === undefined || !wanted.has(key)) continue;
+						const { size } = await stat(
+							await PATHS.DB.RECORDING_FILE(file.name),
+						);
+						sizes.set(key, (sizes.get(key) ?? 0) + size);
+					}
+					return sizes;
+				},
+				catch: (error) => BlobError.ReadFailed({ cause: error }),
+			});
+		},
+
 		async ensurePlaybackUrl(key: string) {
 			return tryAsync({
 				try: async () => {

@@ -75,6 +75,22 @@ export function createBlobStoreWeb(): BlobStore {
 			});
 		},
 
+		sizes: async (keys) => {
+			return tryAsync({
+				try: async () => {
+					const sizes = new Map<string, number>();
+					// One at a time: only one recording's audio in memory
+					for (const key of new Set(keys)) {
+						const record = await db.recordings.get(key);
+						const bytes = record?.serializedAudio?.arrayBuffer.byteLength;
+						if (bytes !== undefined) sizes.set(key, bytes);
+					}
+					return sizes;
+				},
+				catch: (error) => BlobError.ReadFailed({ cause: error }),
+			});
+		},
+
 		ensurePlaybackUrl: async (key) => {
 			return tryAsync({
 				try: async () => {
