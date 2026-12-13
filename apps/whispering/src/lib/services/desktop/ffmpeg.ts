@@ -125,32 +125,32 @@ export const FfmpegServiceLive = {
 	},
 
 	/**
-	 * Compresses an audio blob using FFmpeg with the specified compression options.
-	 * Creates temporary files for processing and returns a compressed audio blob.
+	 * Compresses audio using FFmpeg with the specified compression options and
+	 * returns the compressed audio as a blob.
 	 *
-	 * @param blob - The input audio blob to compress
+	 * @param input - A file holding the audio (`{ path }`): FFmpeg reads it
+	 * where it is, so it is never read into memory here, written or deleted.
+	 * Or the audio in memory: it is written to a temporary file first, which
+	 * is removed afterwards.
 	 * @param compressionOptions - FFmpeg compression options (e.g., "-c:a libopus -b:a 32k -ar 16000 -ac 1")
-	 * @param options.inputPath - A file already holding the blob's audio: FFmpeg
-	 * reads it directly instead of a temporary copy, and it is never deleted
 	 * @returns A Result containing the compressed blob and whether it holds
 	 * any audio ({@link CompressedAudio}), or an error
 	 */
 	async compressAudioBlob(
-		blob: Blob,
+		input: Blob | { path: string },
 		compressionOptions: string,
-		{ inputPath: existingInputPath }: { inputPath?: string } = {},
 	) {
 		return await tryAsync({
 			try: async () => {
 				// Generate unique filenames for temporary files
 				const sessionId = nanoid();
 				const tempDir = await appDataDir();
-				// A temporary input copy only when no file was given; only files
+				// A temporary input copy only for audio in memory; only files
 				// created here are cleaned up
-				const ownsInput = existingInputPath === undefined;
-				const inputPath =
-					existingInputPath ??
-					(await join(tempDir, `compression_input_${sessionId}.wav`));
+				const ownsInput = input instanceof Blob;
+				const inputPath = ownsInput
+					? await join(tempDir, `compression_input_${sessionId}.wav`)
+					: input.path;
 
 				// Determine output extension and path based on compression options
 				const outputExtension =
@@ -163,7 +163,7 @@ export const FfmpegServiceLive = {
 				try {
 					if (ownsInput) {
 						// Write input blob to temporary file
-						const inputContents = new Uint8Array(await blob.arrayBuffer());
+						const inputContents = new Uint8Array(await input.arrayBuffer());
 						await writeFile(inputPath, inputContents);
 
 						// Verify file is accessible (forces OS flush on Windows)

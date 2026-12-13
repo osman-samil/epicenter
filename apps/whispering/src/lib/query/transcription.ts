@@ -724,9 +724,10 @@ export async function transcribeBlob(
 		// A stored legacy preset was upgraded once at startup
 		// (migrate-compression-settings)
 		const { data: compressed, error: compressionError } =
-			await desktopServices.ffmpeg.compressAudioBlob(blob, compressionOptions, {
-				inputPath: sourcePath,
-			});
+			await desktopServices.ffmpeg.compressAudioBlob(
+				sourcePath ? { path: sourcePath } : blob,
+				compressionOptions,
+			);
 
 		// Whether these options remove silence: only then does audio that came
 		// out empty mean the recording was silent
