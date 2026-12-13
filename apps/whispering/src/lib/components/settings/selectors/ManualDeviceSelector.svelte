@@ -97,7 +97,8 @@
 										'recording.method',
 										methodKey as keyof typeof RECORDING_METHODS,
 									);
-									getDevicesQuery.refetch();
+									// The device query follows the method: its own list
+									// loads under its own key
 								}}
 								class="flex items-center gap-3 px-3 py-2"
 							>

@@ -209,12 +209,17 @@ function parseDeviceId(deviceId: string | null): DeviceIdentifier | null {
 	return asDeviceIdentifier(deviceId);
 }
 
-export const recorder = {
-	// Query that enumerates available recording devices with labels
-	enumerateDevices: defineQuery({
-		queryKey: recorderKeys.devices,
+/**
+ * A method's device list, cached under its own key: one method's devices
+ * (e.g. CPAL's system audio entries) are never shown for another while its
+ * list loads. It asks that method's recorder, whatever the setting says by
+ * the time it runs, so its key and its data never part.
+ */
+function defineDevicesQuery(method: RecordingMethod) {
+	return defineQuery({
+		queryKey: [...recorderKeys.devices, method],
 		queryFn: async () => {
-			const { data, error } = await recorderService().enumerateDevices();
+			const { data, error } = await serviceFor(method).enumerateDevices();
 			if (error) {
 				return WhisperingErr({
 					title: '❌ Failed to enumerate devices',
@@ -223,7 +228,33 @@ export const recorder = {
 			}
 			return Ok(data);
 		},
-	}),
+	});
+}
+
+/** One device query per method, made when first asked for */
+const devicesQueries = new Map<
+	RecordingMethod,
+	ReturnType<typeof defineDevicesQuery>
+>();
+
+function devicesQuery(method: RecordingMethod) {
+	let query = devicesQueries.get(method);
+	if (!query) {
+		query = defineDevicesQuery(method);
+		devicesQueries.set(method, query);
+	}
+	return query;
+}
+
+export const recorder = {
+	/**
+	 * Query that enumerates the recording devices, with labels, of the method
+	 * chosen now. Read inside a reactive closure (`createQuery(() => …)`), it
+	 * follows a change of method.
+	 */
+	get enumerateDevices() {
+		return devicesQuery(currentMethod());
+	},
 
 	// Query that returns the recorder state (IDLE or RECORDING)
 	getRecorderState: defineQuery({
