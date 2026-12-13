@@ -1008,6 +1008,8 @@ impl Worker {
             return Err("Recording was never started".to_string());
         };
         let stop_secs = at.saturating_duration_since(start).as_secs_f64();
+        // Whatever still arrives, the file ends at the stop
+        self.timeline.end_at(stop_secs);
 
         // Wait briefly for blocks captured before the stop moment, timed
         // from the stop itself (not from when this worker got to it)
@@ -1099,6 +1101,9 @@ impl Worker {
             .start
             .get()
             .map(|start| start.elapsed().as_secs_f64());
+        if let Some(stop_secs) = stop_secs {
+            self.timeline.end_at(stop_secs);
+        }
         self.stop_streams_and_drain(audio);
         if self.writer.is_none() {
             return;
@@ -1864,23 +1869,25 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_stop_right_after_waking_keeps_the_left_out_time() {
-        let dir = std::env::temp_dir().join(format!("enginecheck-woke-{}", std::process::id()));
+    /// A worker with one running microphone and no real stream, 16 kHz,
+    /// writing `recording.wav` in the temporary folder it returns
+    fn worker_without_streams(
+        name: &str,
+        shared: Arc<Shared>,
+        audio: SyncSender<AudioBlock>,
+        warnings: Arc<Mutex<Vec<String>>>,
+    ) -> (Worker, PathBuf) {
+        let dir = std::env::temp_dir().join(format!(
+            "enginecheck-{}-{}",
+            name,
+            std::process::id()
+        ));
         std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("woke.wav");
+        let path = dir.join("recording.wav");
         let _ = std::fs::remove_file(&path);
-        let shared = Arc::new(Shared::default());
-        // The recording began 40 s ago and nothing was written since: the
-        // computer slept right after its first second
-        let start = Instant::now().checked_sub(Duration::from_secs(40)).unwrap();
-        shared.start.set(start).unwrap();
-        shared.accepting.store(true, Ordering::Release);
-        let (audio_tx, audio_rx) = mpsc::sync_channel(8);
-        let (control_tx, _control_rx) = mpsc::channel();
-        let warnings = Arc::new(Mutex::new(Vec::new()));
-        let sink = warnings.clone();
-        let mut worker = Worker {
+        // No stream ever reports here
+        let (control, _) = mpsc::channel();
+        let worker = Worker {
             spec: CaptureSpec {
                 microphone: Some("mic".into()),
                 system_audio: false,
@@ -1889,14 +1896,14 @@ mod tests {
             },
             host: cpal::default_host(),
             timeline: Timeline::new(16_000),
-            writer: Some(WavWriter::new(path.clone(), 16_000, 1).unwrap()),
+            writer: Some(WavWriter::new(path, 16_000, 1).unwrap()),
             shared: shared.clone(),
             callbacks: CallbackContext {
                 shared,
-                audio: audio_tx,
-                control: control_tx,
+                audio,
+                control,
             },
-            on_warning: Box::new(move |warning| sink.lock().unwrap().push(warning.message)),
+            on_warning: Box::new(move |warning| warnings.lock().unwrap().push(warning.message)),
             sources: vec![SourceSlot {
                 input: MixInput::Microphone,
                 label: "mic".into(),
@@ -1918,16 +1925,75 @@ mod tests {
             latest_block_end: HashMap::new(),
             speech: None,
         };
-        for i in 0..100 {
-            let block = BlockInfo {
+        (worker, dir)
+    }
+
+    /// A 10 ms microphone block of that worker's stream
+    fn microphone_block(start_secs: f64) -> AudioBlock {
+        AudioBlock {
+            info: BlockInfo {
                 input: MixInput::Microphone,
                 generation: 1,
-                start_secs: i as f64 * 0.01,
+                start_secs,
                 timed_by_capture: true,
                 sample_rate: 16_000,
                 channels: 1,
-            };
-            worker.timeline.push(block, &[0.1; 160]).unwrap();
+            },
+            samples: vec![0.1; 160],
+        }
+    }
+
+    /// Frames in a WAV file: what its header says, and what is really there
+    fn wav_frames(path: &std::path::Path) -> (usize, usize) {
+        let bytes = std::fs::read(path).unwrap();
+        let frame = u16::from_le_bytes(bytes[32..34].try_into().unwrap()) as usize;
+        let declared = u32::from_le_bytes(bytes[40..44].try_into().unwrap()) as usize;
+        (declared / frame, (bytes.len() - 44) / frame)
+    }
+
+    #[test]
+    fn a_block_after_the_stop_does_not_lengthen_the_file() {
+        let shared = Arc::new(Shared::default());
+        // 30 s came in and none of it was written yet; the stop is 30.005 s
+        // in, and a block captured after it still waits in the channel
+        let start = Instant::now().checked_sub(Duration::from_secs(40)).unwrap();
+        shared.start.set(start).unwrap();
+        shared.accepting.store(true, Ordering::Release);
+        let (audio_tx, audio_rx) = mpsc::sync_channel(8);
+        let warnings = Arc::new(Mutex::new(Vec::new()));
+        let (mut worker, dir) =
+            worker_without_streams("stop", shared.clone(), audio_tx.clone(), warnings.clone());
+        for i in 0..3_000 {
+            let block = microphone_block(i as f64 * 0.01);
+            worker.timeline.push(block.info, &block.samples).unwrap();
+        }
+        shared.queued.fetch_add(1, Ordering::AcqRel);
+        audio_tx.try_send(microphone_block(30.01)).unwrap();
+        let stop = start + Duration::from_secs_f64(30.005);
+        let finished = worker.finish(stop, &audio_rx).unwrap();
+        let frames = wav_frames(&dir.join("recording.wav"));
+        let _ = std::fs::remove_dir_all(&dir);
+        // Exactly up to the stop, in the file itself too
+        assert_eq!(frames, (480_080, 480_080));
+        assert_eq!(finished.duration_seconds, 480_080.0 / 16_000.0);
+        assert!(finished.quality.outages.is_empty());
+        assert!(warnings.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_stop_right_after_waking_keeps_the_left_out_time() {
+        let shared = Arc::new(Shared::default());
+        // The recording began 40 s ago and nothing was written since: the
+        // computer slept right after its first second
+        let start = Instant::now().checked_sub(Duration::from_secs(40)).unwrap();
+        shared.start.set(start).unwrap();
+        shared.accepting.store(true, Ordering::Release);
+        let (audio_tx, audio_rx) = mpsc::sync_channel(8);
+        let warnings = Arc::new(Mutex::new(Vec::new()));
+        let (mut worker, dir) = worker_without_streams("woke", shared, audio_tx, warnings.clone());
+        for i in 0..100 {
+            let block = microphone_block(i as f64 * 0.01);
+            worker.timeline.push(block.info, &block.samples).unwrap();
         }
         let finished = worker.finish(Instant::now(), &audio_rx).unwrap();
         let _ = std::fs::remove_dir_all(&dir);

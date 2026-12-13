@@ -136,6 +136,9 @@ struct MixBuffer {
     system: VecDeque<f32>,
     written: i64,
     late_samples: u64,
+    /// Timeline sample the recording stops at, once that is known: nothing
+    /// at or past it is kept or handed out
+    end: Option<i64>,
 }
 
 impl MixBuffer {
@@ -145,11 +148,16 @@ impl MixBuffer {
             start = ((self.written - at) as usize).min(input.len());
             self.late_samples += start as u64;
         }
+        // Past the stop: not part of the recording, however far after it
+        // (no room is made for the time up to it)
+        let stop = self.end.map_or(input.len(), |end| {
+            (end - at).clamp(start as i64, input.len() as i64) as usize
+        });
         let samples = match part {
             Part::Microphone => &mut self.microphone,
             Part::System => &mut self.system,
         };
-        for (offset, &sample) in input[start..].iter().enumerate() {
+        for (offset, &sample) in input[start..stop].iter().enumerate() {
             let index = (at + (start + offset) as i64 - self.written) as usize;
             if index >= samples.len() {
                 samples.resize(index + 1, 0.0);
@@ -163,8 +171,20 @@ impl MixBuffer {
         self.written + self.microphone.len().max(self.system.len()) as i64
     }
 
-    /// Takes everything before timeline sample `until`, padding with silence.
+    /// Sets the stop (the earliest one given holds) and drops what was
+    /// already buffered past it.
+    fn end_at(&mut self, end: i64) {
+        let end = self.end.map_or(end, |earlier| earlier.min(end));
+        self.end = Some(end);
+        let keep = (end - self.written).max(0) as usize;
+        self.microphone.truncate(keep);
+        self.system.truncate(keep);
+    }
+
+    /// Takes everything before timeline sample `until` (the stop at most),
+    /// padding with silence.
     fn take_until(&mut self, until: i64) -> Drained {
+        let until = self.end.map_or(until, |end| until.min(end));
         if until <= self.written {
             return Drained::default();
         }
@@ -394,6 +414,7 @@ impl Timeline {
                 system: VecDeque::new(),
                 written: 0,
                 late_samples: 0,
+                end: None,
             },
             overlap_frames: 0,
             gaps_filled: 0,
@@ -405,6 +426,14 @@ impl Timeline {
     /// Stretches left out since the last call (see `MAX_SPAN_SECONDS`)
     pub fn take_skipped(&mut self) -> Vec<(f64, f64)> {
         std::mem::take(&mut self.skipped)
+    }
+
+    /// The recording stops at `stop_secs`: from here on nothing at or past
+    /// it is kept or handed out, whatever still arrives. Called again, the
+    /// earliest stop holds.
+    pub fn end_at(&mut self, stop_secs: f64) {
+        let end = (stop_secs * self.output_rate as f64).floor() as i64;
+        self.mix.end_at(end);
     }
 
     /// The recorder stood still: everything placed so far (and what the
@@ -425,6 +454,8 @@ impl Timeline {
         let before = self
             .mix
             .take_until(limit.map_or(end, |limit| end.min(limit)));
+        // Not past the stop either: the rest up to it is still to be written
+        let target = self.mix.end.map_or(target, |stop| target.min(stop));
         if target > self.mix.written {
             self.skipped.push((
                 self.mix.written as f64 / output_rate,
@@ -464,8 +495,10 @@ impl Timeline {
             return Ok(None);
         }
         // Far beyond what is written: hand over what came before and leave
-        // the empty time out
+        // the empty time out. A block stamped after the stop counts as at
+        // the stop here, as writing up to the stop would
         let position = (info.start_secs * output_rate).round() as i64;
+        let position = self.mix.end.map_or(position, |stop| position.min(stop));
         let mut handed_over = None;
         if position - self.mix.written > (MAX_SPAN_SECONDS * output_rate) as i64 {
             let target = position - (RESUME_MARGIN_SECONDS * output_rate) as i64;
@@ -581,6 +614,7 @@ impl Timeline {
     pub fn drain_sources_until(&mut self, until_secs: f64) -> Result<Drained, String> {
         let output_rate = self.output_rate as f64;
         let until = (until_secs * output_rate).floor() as i64;
+        let until = self.mix.end.map_or(until, |stop| until.min(stop));
         // More silence to fill than the recorder can have been away for:
         // write what came before and leave the empty time out
         let mut drained = Drained::default();
@@ -619,6 +653,7 @@ impl Timeline {
     /// Like `finish`, with the microphone's and system audio's samples.
     pub fn finish_sources(&mut self, stop_secs: f64) -> Result<Drained, String> {
         let output_rate = self.output_rate as f64;
+        self.end_at(stop_secs);
         for track in self.tracks.iter_mut().flatten() {
             if track.place_held_after_gap(&mut self.mix, output_rate)? {
                 self.gaps_filled += 1;
@@ -1395,6 +1430,82 @@ mod tests {
         let at = 470_000 + peak(&out[470_000..]);
         assert!(at.abs_diff(479_920) <= 2, "{at}");
         assert!(timeline.take_skipped().is_empty());
+    }
+
+    #[test]
+    fn a_block_after_the_stop_keeps_the_file_at_the_stop() {
+        // 30 s never written, the stop just past it, and during the short
+        // wait at the stop a block captured after it: the old audio is
+        // handed over, the sources' tails past the stop are not
+        let mut timeline = Timeline::new(RATE);
+        let none = push_span(&mut timeline, 0.0, 30.0, &[29.995]);
+        assert!(none.mix.is_empty());
+        timeline.end_at(30.005);
+        let mut out = push_span(&mut timeline, 30.01, 30.02, &[30.015]).mix;
+        assert!(buffered(&timeline) + out.len() <= 480_080);
+        out.extend(timeline.finish(30.005).unwrap());
+        assert_eq!(out.len(), 480_080);
+        // The impulse before the stop, once (30 s of audio may have moved
+        // by a sample or two)
+        let found = peaks(&out);
+        assert!(!found.is_empty() && found.iter().all(|at| at.abs_diff(479_920) <= 2));
+        assert!(timeline.take_skipped().is_empty());
+    }
+
+    #[test]
+    fn audio_buffered_past_the_stop_is_not_handed_over() {
+        // The same, with a block that began before the stop and ends after
+        // it already placed when the stop becomes known
+        let mut timeline = Timeline::new(RATE);
+        let none = push_span(&mut timeline, 0.0, 30.01, &[29.995, 30.0075]);
+        assert!(none.mix.is_empty());
+        timeline.end_at(30.005);
+        let mut out = push_span(&mut timeline, 30.02, 30.03, &[]).mix;
+        out.extend(timeline.finish(30.005).unwrap());
+        assert_eq!(out.len(), 480_080);
+        // The impulse before the stop is there, the one after it is not
+        let found = peaks(&out);
+        assert!(!found.is_empty() && found.iter().all(|at| at.abs_diff(479_920) <= 2));
+        assert!(timeline.take_skipped().is_empty());
+    }
+
+    #[test]
+    fn a_block_stamped_far_past_the_stop_takes_no_room() {
+        // An hour after the stop: no room is made for the time up to it,
+        // nothing is left out and the file ends at the stop
+        let mut timeline = Timeline::new(RATE);
+        push_span(&mut timeline, 0.0, 2.0, &[1.5]);
+        timeline.end_at(2.005);
+        let mut out = push_span(&mut timeline, 3602.0, 3602.01, &[3602.005]).mix;
+        assert!(buffered(&timeline) <= 32_080, "{}", buffered(&timeline));
+        out.extend(timeline.finish(2.005).unwrap());
+        assert_eq!(out.len(), 32_080);
+        assert_eq!(peaks(&out), [24_000]);
+        assert!(timeline.take_skipped().is_empty());
+
+        // The same when the recorder had stood still before the stop: the
+        // empty time is left out as a stop without that block would
+        let mut timeline = Timeline::new(RATE);
+        push_span(&mut timeline, 0.0, 1.0, &[0.75]);
+        let mut out = timeline.drain_until(0.5).unwrap();
+        timeline.end_at(3600.0);
+        out.extend(push_span(&mut timeline, 7200.0, 7200.01, &[7200.005]).mix);
+        assert!(buffered(&timeline) < 2 * 16_000, "{}", buffered(&timeline));
+        out.extend(timeline.finish(3600.0).unwrap());
+        assert_len_with_tail(&out, 8_000 + 8_000 + 16_000);
+        assert_eq!(peaks(&out), [12_000]);
+        let skipped = timeline.take_skipped();
+        assert_eq!(skipped.len(), 1);
+        assert!((skipped[0].0 - 1.0).abs() < 0.011 && skipped[0].1 == 3599.0);
+    }
+
+    #[test]
+    fn the_earliest_stop_holds() {
+        let mut timeline = Timeline::new(RATE);
+        push_span(&mut timeline, 0.0, 2.0, &[]);
+        timeline.end_at(1.0);
+        timeline.end_at(1.5);
+        assert_eq!(timeline.finish(2.0).unwrap().len(), 16_000);
     }
 
     #[test]
