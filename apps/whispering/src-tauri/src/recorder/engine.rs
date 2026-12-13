@@ -17,9 +17,7 @@ use crate::recorder::mix_core::{BlockInfo, Drained, MixInput, Timeline, Timeline
 use crate::recorder::vad::{self, SpeechFeed, SpeechStats};
 use crate::recorder::wav_writer::WavWriter;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{
-    Device, FromSample, Sample, SampleFormat, SizedSample, Stream, SupportedStreamConfig,
-};
+use cpal::{Device, FromSample, Sample, SampleFormat, SizedSample, Stream, SupportedStreamConfig};
 use log::{error, info, warn};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -34,8 +32,15 @@ use std::time::{Duration, Instant};
 /// little late still land in the mix instead of being dropped
 const WRITE_DELAY_SECONDS: f64 = 0.5;
 
-/// After stop, how long to wait for blocks captured before the stop moment
+/// After stop, how long at most to wait for blocks captured before the stop
+/// moment
 const STOP_GRACE: Duration = Duration::from_millis(250);
+
+/// After stop, every running stream gets at least this long to deliver what
+/// it captured before it: a source that was idle (loopback while nothing
+/// played) or hasn't called back yet may still have a block in the device.
+/// A few device periods (10 ms) and the capture lag seen (up to 27 ms).
+const MIN_STOP_GRACE: Duration = Duration::from_millis(60);
 
 /// How long a stop waits for the speech detector's result; past that the
 /// result counts as incomplete
@@ -335,17 +340,19 @@ impl CallbackContext {
         };
         let timestamp = callback_info.timestamp();
         // Capture can be reported slightly after the callback, and the very
-        // first callback may carry no time at all; both count as no lag, and
-        // the block is then timed by its callback
-        let lag = timestamp.callback.duration_since(&timestamp.capture);
-        let mut timed_by_capture = lag.is_some();
-        let mut capture_lag = lag.unwrap_or_default().as_secs_f64();
-        let mut invalid_lag = None;
-        if capture_lag > MAX_CAPTURE_LAG_SECONDS {
-            invalid_lag = Some(capture_lag);
-            capture_lag = 0.0;
-            timed_by_capture = false;
-        }
+        // first callback may carry no time at all: the block is then timed
+        // by its callback
+        let lag = timestamp
+            .callback
+            .duration_since(&timestamp.capture)
+            .map(|lag| lag.as_secs_f64());
+        let invalid_lag = lag.filter(|&lag| lag > MAX_CAPTURE_LAG_SECONDS);
+        let block_secs = data.len() as f64 / (config.1.max(1) as f64 * config.0.max(1) as f64);
+        let (start_secs, timed_by_capture) = block_start(
+            since_start,
+            lag.filter(|&lag| lag <= MAX_CAPTURE_LAG_SECONDS),
+            block_secs,
+        );
 
         let mut samples = self
             .shared
@@ -361,7 +368,7 @@ impl CallbackContext {
             info: BlockInfo {
                 input,
                 generation,
-                start_secs: since_start - capture_lag,
+                start_secs,
                 timed_by_capture,
                 sample_rate: config.0,
                 channels: config.1,
@@ -376,6 +383,39 @@ impl CallbackContext {
         }
         invalid_lag
     }
+}
+
+/// When a block's first frame was captured, in seconds from the recording
+/// start, and whether that comes from the device's capture time. `lag` is how
+/// long before the callback the capture was, when the stream tells it (and it
+/// is believable). Otherwise the callback is taken to come once the block is
+/// full, so the block began its own length before: timed at the callback
+/// itself, the last block before a stop would land after it and be cut.
+fn block_start(since_start: f64, lag: Option<f64>, block_secs: f64) -> (f64, bool) {
+    match lag {
+        Some(lag) => (since_start - lag, true),
+        None => (since_start - block_secs, false),
+    }
+}
+
+/// Whether a stop still waits for blocks captured before it: any running
+/// stream gets `MIN_STOP_GRACE`, and a running source whose newest block ends
+/// short of the stop is waited for, all within `STOP_GRACE` of the stop.
+fn keep_waiting_at_stop(
+    since_stop: Duration,
+    any_stream_running: bool,
+    latest_ends: impl IntoIterator<Item = f64>,
+    stop_secs: f64,
+) -> bool {
+    if since_stop >= STOP_GRACE {
+        return false;
+    }
+    if any_stream_running && since_stop < MIN_STOP_GRACE {
+        return true;
+    }
+    latest_ends
+        .into_iter()
+        .any(|end| end.is_finite() && end < stop_secs && end > stop_secs - WRITE_DELAY_SECONDS)
 }
 
 /// Where a source stands.
@@ -564,7 +604,8 @@ impl Worker {
                 });
             }
             if !any_output && reasons.is_empty() {
-                worker.warn_no_outputs("Ses çıkış cihazı bulunamadı; bilgisayar sesi kaydedilmiyor.");
+                worker
+                    .warn_no_outputs("Ses çıkış cihazı bulunamadı; bilgisayar sesi kaydedilmiyor.");
             }
         }
         worker.speech = speech_feed(&worker.spec);
@@ -614,7 +655,9 @@ impl Worker {
             Control::Cancel { reply } => {
                 self.shared.accepting.store(false, Ordering::Release);
                 self.speech = None;
-                self.sources.iter_mut().for_each(|source| source.stream = None);
+                self.sources
+                    .iter_mut()
+                    .for_each(|source| source.stream = None);
                 // Dropping the writer closes the file so it can be deleted
                 if let Some(mut writer) = self.writer.take() {
                     let _ = writer.finalize();
@@ -718,18 +761,22 @@ impl Worker {
         };
         let stop_secs = at.saturating_duration_since(start).as_secs_f64();
 
-        // Wait briefly for blocks captured before the stop moment. Only
-        // sources that delivered recently are waited for: idle loopback
-        // sends nothing
-        let deadline = Instant::now() + STOP_GRACE;
-        while Instant::now() < deadline && !self.capture_failed {
-            let waiting = self.latest_block_end.values().any(|&end| {
-                end.is_finite() && end < stop_secs && end > stop_secs - WRITE_DELAY_SECONDS
-            });
-            if !waiting {
+        // Wait briefly for blocks captured before the stop moment, timed
+        // from the stop itself (not from when this worker got to it)
+        while !self.capture_failed {
+            let running: Vec<MixInput> = self
+                .sources
+                .iter()
+                .filter(|source| source.state == SourceState::Active && source.stream.is_some())
+                .map(|source| source.input)
+                .collect();
+            let latest_ends = running
+                .iter()
+                .filter_map(|input| self.latest_block_end.get(input).copied());
+            if !keep_waiting_at_stop(at.elapsed(), !running.is_empty(), latest_ends, stop_secs) {
                 break;
             }
-            if let Ok(block) = audio.recv_timeout(Duration::from_millis(10)) {
+            if let Ok(block) = audio.recv_timeout(Duration::from_millis(5)) {
                 self.push(block);
             }
         }
@@ -785,7 +832,9 @@ impl Worker {
     /// for running callbacks, so nothing they captured is left behind. It
     /// also releases the devices (and the microphone-in-use indicator).
     fn stop_streams_and_drain(&mut self, audio: &Receiver<AudioBlock>) {
-        self.sources.iter_mut().for_each(|source| source.stream = None);
+        self.sources
+            .iter_mut()
+            .for_each(|source| source.stream = None);
         self.shared.accepting.store(false, Ordering::Release);
         for block in audio.try_iter() {
             self.push(block);
@@ -853,7 +902,10 @@ impl Worker {
             self.end_outage(index, now);
         }
         (self.on_warning)(Warning {
-            message: format!("{} Kayıt durduruldu; o ana kadar kaydedilen ses saklanıyor.", message),
+            message: format!(
+                "{} Kayıt durduruldu; o ana kadar kaydedilen ses saklanıyor.",
+                message
+            ),
             fatal: true,
         });
     }
@@ -999,9 +1051,7 @@ impl Worker {
             at_secs: now,
         });
         if self.active_outputs() == 0 {
-            self.warn_no_outputs(
-                "Hiçbir ses çıkış cihazı kalmadı; bilgisayar sesi kaydedilmiyor.",
-            );
+            self.warn_no_outputs("Hiçbir ses çıkış cihazı kalmadı; bilgisayar sesi kaydedilmiyor.");
         }
     }
 
@@ -1027,12 +1077,14 @@ impl Worker {
         let source = &self.sources[index];
         let message = match source.input {
             MixInput::Microphone => Some(format!("Mikrofon yeniden bağlandı ({}).", source.label)),
-            MixInput::Output(_) if no_outputs_before && self.warned_no_outputs => {
-                Some(format!("Bilgisayar sesi {} üzerinden kaydediliyor.", source.label))
-            }
-            MixInput::Output(_) if had_outage => {
-                Some(format!("Bilgisayar sesi yeniden kaydediliyor ({}).", source.label))
-            }
+            MixInput::Output(_) if no_outputs_before && self.warned_no_outputs => Some(format!(
+                "Bilgisayar sesi {} üzerinden kaydediliyor.",
+                source.label
+            )),
+            MixInput::Output(_) if had_outage => Some(format!(
+                "Bilgisayar sesi yeniden kaydediliyor ({}).",
+                source.label
+            )),
             MixInput::Output(_) => None,
         };
         if matches!(source.input, MixInput::Output(_)) {
@@ -1066,7 +1118,10 @@ impl Worker {
             let Some(device) = self.sources[index].device.as_ref() else {
                 continue;
             };
-            let listed = devices.iter().find(|listed| same_device(listed, device)).cloned();
+            let listed = devices
+                .iter()
+                .find(|listed| same_device(listed, device))
+                .cloned();
             let present = listed.is_some();
             match (self.sources[index].state, present) {
                 (SourceState::Gone, true) => {
@@ -1087,10 +1142,12 @@ impl Worker {
         }
 
         for device in devices {
-            let known = self
-                .sources
-                .iter()
-                .any(|source| source.device.as_ref().is_some_and(|d| same_device(d, &device)));
+            let known = self.sources.iter().any(|source| {
+                source
+                    .device
+                    .as_ref()
+                    .is_some_and(|d| same_device(d, &device))
+            });
             if known {
                 continue;
             }
@@ -1200,7 +1257,10 @@ fn build_stream(
         SampleFormat::U64 => build!(u64),
         SampleFormat::F32 => build!(f32),
         SampleFormat::F64 => build!(f64),
-        other => Err(format!("Unsupported {:?} sample format: {:?}", input, other)),
+        other => Err(format!(
+            "Unsupported {:?} sample format: {:?}",
+            input, other
+        )),
     }
 }
 
@@ -1256,6 +1316,86 @@ mod tests {
             output_rate,
             speech_model: speech_model.map(PathBuf::from),
         }
+    }
+
+    #[test]
+    fn a_block_without_a_capture_time_began_its_length_before_the_callback() {
+        assert_eq!(block_start(2.0, Some(0.017), 0.01), (2.0 - 0.017, true));
+        assert_eq!(block_start(2.0, None, 0.01), (2.0 - 0.01, false));
+    }
+
+    #[test]
+    fn the_last_microphone_block_is_kept_up_to_the_stop() {
+        use crate::recorder::mix_core::{BlockInfo, MixInput, Timeline};
+        // Recordings 1 s and 8 ms long. Each one's last 10 ms microphone
+        // block really starts 5 ms before the stop, holds an impulse 2 ms in
+        // (3 ms before the stop) and calls back once full, 5 ms after the
+        // stop, timed by that callback. The data is laid out from the real
+        // start, not from what `block_start` makes of the callback.
+        for stop in [1.0_f64, 0.008] {
+            let mut timeline = Timeline::new(16_000);
+            let last_start = stop - 0.005;
+            let blocks = (last_start / 0.01).floor() as usize + 1;
+            for i in 0..blocks {
+                let real_start = last_start - (blocks - 1 - i) as f64 * 0.01;
+                let mut data = vec![0.0f32; 160];
+                if i == blocks - 1 {
+                    data[32] = 0.9;
+                }
+                let callback_at = real_start + 0.01;
+                let (start_secs, timed_by_capture) = block_start(callback_at, None, 0.01);
+                let info = BlockInfo {
+                    input: MixInput::Microphone,
+                    generation: 0,
+                    start_secs,
+                    timed_by_capture,
+                    sample_rate: 16_000,
+                    channels: 1,
+                };
+                timeline.push(info, &data).unwrap();
+            }
+            let impulse = ((stop - 0.003) * 16_000.0).round() as usize;
+            let out = timeline.finish(stop).unwrap();
+            let peak = (0..out.len())
+                .max_by(|&a, &b| out[a].abs().total_cmp(&out[b].abs()))
+                .unwrap();
+            assert!(out[peak] > 0.5, "stop {stop}: impulse kept");
+            assert!(
+                peak.abs_diff(impulse) <= 1,
+                "stop {stop}: at {peak}, not {impulse}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_stop_waits_for_every_running_stream_a_little() {
+        let ms = Duration::from_millis;
+        let stop = 10.0;
+        // A stream that sent nothing yet (or has been idle) gets the minimum
+        assert!(keep_waiting_at_stop(ms(0), true, [], stop));
+        assert!(keep_waiting_at_stop(
+            ms(59),
+            true,
+            [f64::NEG_INFINITY, 5.0],
+            stop
+        ));
+        assert!(!keep_waiting_at_stop(ms(60), true, [5.0], stop));
+        // No stream running: nothing to wait for
+        assert!(!keep_waiting_at_stop(ms(0), false, [], stop));
+        // One whose newest block ends short of the stop is waited for, up
+        // to the maximum
+        assert!(keep_waiting_at_stop(ms(100), true, [stop - 0.02], stop));
+        assert!(keep_waiting_at_stop(ms(100), false, [stop - 0.02], stop));
+        assert!(!keep_waiting_at_stop(ms(250), true, [stop - 0.02], stop));
+        // Already past the stop, or long gone quiet: not
+        assert!(!keep_waiting_at_stop(
+            ms(100),
+            true,
+            [stop + 0.001, stop - 1.0],
+            stop
+        ));
+        // A stop the worker got to late has had its minimum already
+        assert!(!keep_waiting_at_stop(ms(300), true, [], stop));
     }
 
     #[test]
