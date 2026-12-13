@@ -10,53 +10,23 @@
 	import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
 	import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
 	import { createQuery } from '@tanstack/svelte-query';
-	import { desktopRpc } from '$lib/query/desktop';
 	import {
-		FFMPEG_DEFAULT_COMPRESSION_OPTIONS,
-		FFMPEG_SMALLEST_COMPRESSION_OPTIONS,
-	} from '$lib/services/desktop/recorder/ffmpeg';
+		activePreset,
+		COMPRESSION_PRESETS,
+		type CompressionPresetKey,
+		presetTooltip,
+		trimmingNote,
+	} from '$lib/constants/compression-presets';
+	import { desktopRpc } from '$lib/query/desktop';
+	import { FFMPEG_DEFAULT_COMPRESSION_OPTIONS } from '$lib/services/desktop/recorder/ffmpeg';
 	import { settings } from '$lib/state/settings.svelte';
 	import { isCompressionRecommended } from '$routes/(app)/_layout-utils/check-ffmpeg';
 
-	// Compression preset definitions (UI only - not stored in settings)
-	const COMPRESSION_PRESETS = {
-		recommended: {
-			label: 'Recommended',
-			icon: '🎯',
-			description: 'Best for speech with silence removal',
-			options: FFMPEG_DEFAULT_COMPRESSION_OPTIONS,
-		},
-		preserve: {
-			label: 'Preserve Audio',
-			icon: '📼',
-			description: 'Compress but keep all audio',
-			options: '-c:a libopus -b:a 32k -ar 16000 -ac 1 -compression_level 10',
-		},
-		smallest: {
-			label: 'Smallest',
-			icon: '🗜️',
-			description: 'Maximum compression with silence removal',
-			options: FFMPEG_SMALLEST_COMPRESSION_OPTIONS,
-		},
-		compatible: {
-			label: 'MP3',
-			icon: '✅',
-			description: 'Universal compatibility',
-			options: '-c:a libmp3lame -b:a 32k -ar 16000 -ac 1 -q:a 9',
-		},
-	} as const;
-
-	type CompressionPresetKey = keyof typeof COMPRESSION_PRESETS;
-
-	/**
-	 * Checks if a compression preset is currently active
-	 * @param presetKey The preset key to check
-	 * @returns true if the preset's options match current settings
-	 */
+	/** Whether a preset's options are the ones set, as its button shows */
 	function isPresetActive(presetKey: CompressionPresetKey): boolean {
 		return (
-			settings.get('transcription.compressionOptions') ===
-			COMPRESSION_PRESETS[presetKey].options
+			activePreset(settings.get('transcription.compressionOptions')) ===
+			presetKey
 		);
 	}
 
@@ -117,7 +87,7 @@
 				<div class="flex flex-wrap gap-2">
 					{#each Object.entries(COMPRESSION_PRESETS) as [ presetKey, preset ]}
 						<Button
-							tooltip={preset.description}
+							tooltip={presetTooltip(preset)}
 							variant={isPresetActive(presetKey as CompressionPresetKey)
 							? 'default'
 							: 'outline'}
@@ -140,7 +110,8 @@
 					{/each}
 				</div>
 				<Field.Description>
-					Choose a preset or customize FFmpeg options below
+					Choose a preset or customize FFmpeg options below.
+					{trimmingNote(settings.get('transcription.compressionOptions'))}
 				</Field.Description>
 			</Field.Set>
 
