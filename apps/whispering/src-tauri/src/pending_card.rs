@@ -11,6 +11,9 @@
 //! older one is refused and a drawing of an older one doesn't count. A choice
 //! counts once the main window has accepted it; unanswered, it is taken back
 //! and can be made again.
+//!
+//! The tray icon is drawn here, also while recording (every system): the dot
+//! and the recording's red share it, so neither may overwrite the other.
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -49,6 +52,7 @@ const SHOW_TIMEOUT: Duration = Duration::from_secs(5);
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(3);
 
 const DOT_COLOR: [u8; 3] = [0xFF, 0x8C, 0x00];
+const RECORDING_COLOR: [u8; 3] = [0xD9, 0x1E, 0x18];
 
 /// A waiting recording as the card shows it: a short line, and what comes up
 /// in its place under the mouse. The texts are the main window's.
@@ -167,6 +171,10 @@ pub struct PendingCard {
     /// Held while the window is created, shown, hidden or closed, so these
     /// happen one at a time, each on the state as it is by then
     window: tokio::sync::Mutex<()>,
+    /// Whether a recording is being made. Held while the tray icon is set,
+    /// so the icon that stays is drawn from the newest state. Setting it
+    /// waits for the main thread, which therefore must never take this.
+    recording: Mutex<bool>,
     show_timeout: Duration,
     answer_timeout: Duration,
 }
@@ -183,6 +191,7 @@ impl PendingCard {
             card: Mutex::default(),
             settled: watch::Sender::new(Settled::default()),
             window: tokio::sync::Mutex::default(),
+            recording: Mutex::default(),
             show_timeout,
             answer_timeout,
         }
@@ -416,12 +425,25 @@ pub async fn set_pending_recordings(
 ) -> Result<(), String> {
     only_on_windows()?;
     let list = pending.set(items);
-    mark_tray(&app, list.items.len());
+    // The card doesn't depend on the dot; a failure is in the log
+    let _ = mark_tray(&app, &pending, None);
     pass_to_page(&app, &list);
     if list.items.is_empty() {
         hide_unless_open(&app, &pending).await;
     }
     Ok(())
+}
+
+/// Shows on the tray icon whether a recording is being made: an error means
+/// the icon or its tooltip may not show it
+// Async, so it doesn't run on the main thread: see `PendingCard::recording`
+#[tauri::command]
+pub async fn set_tray_recording(
+    app: AppHandle,
+    pending: State<'_, PendingCard>,
+    recording: bool,
+) -> Result<(), String> {
+    mark_tray(&app, &pending, Some(recording))
 }
 
 /// Brings the card up for a recording that waits: an error means it didn't
@@ -896,26 +918,96 @@ fn place(app: &AppHandle, window: &WebviewWindow, height: f64) -> tauri::Result<
     Ok(Some(f64::from(area.height) / scale))
 }
 
-/// Puts the dot on the tray icon while recordings wait, and says how many
-fn mark_tray(app: &AppHandle, waiting: usize) {
-    let (Some(tray), Some(icon)) = (app.tray_by_id(TRAY_ID), app.default_window_icon()) else {
-        return;
+/// Draws the tray icon anew: for the recordings waiting by now, and for
+/// `recording` if that has changed. The icon and its tooltip are both tried,
+/// and what fails is logged; the first error is returned.
+fn mark_tray(
+    app: &AppHandle,
+    pending: &PendingCard,
+    recording: Option<bool>,
+) -> Result<(), String> {
+    let mut is_recording = pending
+        .recording
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    if let Some(recording) = recording {
+        *is_recording = recording;
+    }
+    let waiting = pending.lock().items.len();
+    let logged = |what: &str, result: Result<(), String>| {
+        result.map_err(|e| {
+            let message = format!("could not set the tray {what}: {e}");
+            log::warn!("Pending card: {}", message);
+            message
+        })
     };
-    let (icon, tooltip) = if waiting == 0 {
-        (icon.clone().to_owned(), "Whispering".to_string())
+    let Some(tray) = app.tray_by_id(TRAY_ID) else {
+        return logged("icon", Err("there is no tray icon".to_string()));
+    };
+    let icon = match app.default_window_icon() {
+        Some(icon) => {
+            let (width, height) = (icon.width(), icon.height());
+            let rgba = tray_picture(icon.rgba(), width, height, *is_recording, waiting);
+            tray.set_icon(Some(Image::new_owned(rgba, width, height)))
+                .map_err(|e| e.to_string())
+        }
+        None => Err("the app has no icon to draw on".to_string()),
+    };
+    let icon = logged("icon", icon);
+    let tooltip = tray
+        .set_tooltip(Some(tray_tooltip(*is_recording, waiting)))
+        .map_err(|e| e.to_string());
+    icon.and(logged("tooltip", tooltip))
+}
+
+fn tray_tooltip(recording: bool, waiting: usize) -> String {
+    let waits = format!("{waiting} kayıt bekliyor");
+    match (recording, waiting) {
+        (false, 0) => "Whispering".to_string(),
+        (false, _) => format!("Whispering: {waits}"),
+        (true, 0) => "Whispering: kayıt sürüyor".to_string(),
+        (true, _) => format!("Whispering: kayıt sürüyor, {waits}"),
+    }
+}
+
+/// The app's icon: on red while recording, with the dot while anything waits
+fn tray_picture(rgba: &[u8], width: u32, height: u32, recording: bool, waiting: usize) -> Vec<u8> {
+    let picture = if recording {
+        on_red(rgba, width, height)
     } else {
-        let rgba = with_dot(icon.rgba(), icon.width(), icon.height());
-        (
-            Image::new_owned(rgba, icon.width(), icon.height()),
-            format!("Whispering: {} kayıt onay bekliyor", waiting),
-        )
+        rgba.to_vec()
     };
-    if let Err(e) = tray.set_icon(Some(icon)) {
-        log::warn!("Pending card: could not set the tray icon: {}", e);
+    if waiting == 0 {
+        picture
+    } else {
+        with_dot(&picture, width, height)
     }
-    if let Err(e) = tray.set_tooltip(Some(tooltip)) {
-        log::warn!("Pending card: could not set the tray tooltip: {}", e);
+}
+
+/// The icon on a red square with round corners
+fn on_red(rgba: &[u8], width: u32, height: u32) -> Vec<u8> {
+    let mut out = rgba.to_vec();
+    let (w, h) = (width as f32, height as f32);
+    let radius = w.min(h) * 0.22;
+    for (i, pixel) in out.chunks_exact_mut(4).enumerate() {
+        let x = (i as u32 % width) as f32 + 0.5;
+        let y = (i as u32 / width) as f32 + 0.5;
+        // How far into a corner, past where its curve starts
+        let dx = (radius - x).max(x - (w - radius)).max(0.0);
+        let dy = (radius - y).max(y - (h - radius)).max(0.0);
+        let cover = (radius - dx.hypot(dy) + 0.5).clamp(0.0, 1.0);
+        let icon = f32::from(pixel[3]) / 255.0;
+        let red = cover * (1.0 - icon);
+        let alpha = icon + red;
+        if alpha > 0.0 {
+            for (channel, color) in pixel.iter_mut().zip(RECORDING_COLOR) {
+                let mixed = f32::from(*channel) * icon + f32::from(color) * red;
+                *channel = (mixed / alpha).round() as u8;
+            }
+        }
+        pixel[3] = (alpha * 255.0).round() as u8;
     }
+    out
 }
 
 /// The icon with an orange dot in its lower right corner, set off from the
@@ -1393,5 +1485,49 @@ mod tests {
         let marked = with_dot(&[0; 32 * 32 * 4], 32, 32);
         assert_eq!(marked[3], 0);
         assert_eq!(marked[(23 * 32 + 23) * 4 + 3], 255);
+    }
+
+    #[test]
+    fn recording_puts_the_icon_on_red_and_the_dot_stays_its_own() {
+        // Blue in the middle, clear around it
+        let mut icon = vec![0u8; 32 * 32 * 4];
+        for y in 10..20 {
+            for x in 10..20 {
+                icon[(y * 32 + x) * 4..][..4].copy_from_slice(&[0, 0, 255, 255]);
+            }
+        }
+        let (red, orange, blue) = (
+            [0xD9, 0x1E, 0x18, 255],
+            [0xFF, 0x8C, 0, 255],
+            [0, 0, 255, 255],
+        );
+        let picture = |recording, waiting| tray_picture(&icon, 32, 32, recording, waiting);
+        let at = |rgba: &[u8], x: usize, y: usize| {
+            <[u8; 4]>::try_from(&rgba[(y * 32 + x) * 4..][..4]).unwrap()
+        };
+        assert_eq!(picture(false, 0), icon);
+        let recording = picture(true, 0);
+        assert_eq!(at(&recording, 0, 0)[3], 0, "round corners");
+        assert_eq!((at(&recording, 16, 1), at(&recording, 23, 23)), (red, red));
+        assert_eq!(at(&recording, 12, 12), blue);
+        let both = picture(true, 2);
+        assert_eq!((at(&both, 16, 1), at(&both, 23, 23)), (red, orange));
+        assert_eq!(at(&both, 12, 12), blue);
+        // Only the dot goes with the last one waiting, and only the red with
+        // the recording
+        assert_eq!(picture(true, 0), recording);
+        assert_eq!(at(&picture(false, 2), 16, 1)[3], 0);
+        assert_eq!(at(&picture(false, 2), 23, 23), orange);
+    }
+
+    #[test]
+    fn the_tooltip_says_both() {
+        assert_eq!(tray_tooltip(false, 0), "Whispering");
+        assert_eq!(tray_tooltip(false, 2), "Whispering: 2 kayıt bekliyor");
+        assert_eq!(tray_tooltip(true, 0), "Whispering: kayıt sürüyor");
+        assert_eq!(
+            tray_tooltip(true, 1),
+            "Whispering: kayıt sürüyor, 1 kayıt bekliyor"
+        );
     }
 }

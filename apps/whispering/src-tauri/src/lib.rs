@@ -31,7 +31,7 @@ use notice::show_recording_notice;
 pub mod pending_card;
 use pending_card::{
     accept_pending_choice, choose_pending_recording, close_pending_card, get_pending_recordings,
-    pending_card_drawn, set_pending_recordings, show_pending_card, PendingCard,
+    pending_card_drawn, set_pending_recordings, set_tray_recording, show_pending_card, PendingCard,
 };
 
 pub mod recordings_fs;
@@ -203,6 +203,7 @@ pub async fn run() {
         show_recording_notice,
         // Card asking about recordings that wait for the user (Windows)
         set_pending_recordings,
+        set_tray_recording,
         show_pending_card,
         get_pending_recordings,
         pending_card_drawn,
