@@ -1,0 +1,274 @@
+/**
+ * The main window's side of the pending card (src-tauri/src/pending_card.rs):
+ * hands over which recordings wait for the user, has the card brought up, and
+ * does what the user decides there. Windows only; elsewhere the caller
+ * notifies instead. What the user reads is in Turkish, like the card.
+ */
+
+import { invoke } from '@tauri-apps/api/core';
+import { SvelteMap } from 'svelte/reactivity';
+import { Err, tryAsync } from 'wellcrafted/result';
+import { IS_WINDOWS } from '$lib/constants/platform';
+import { recordings } from '$lib/state/recordings.svelte';
+import { settings } from '$lib/state/settings.svelte';
+import { delivery } from './delivery';
+import { notify } from './notify';
+import { basisOf, pendingItems } from './pending-card-items';
+import { isBeingDeleted } from './recording-deletion';
+import { declineRecording, type HeldTranscription } from './recording-hold';
+import { sound } from './sound';
+import { text } from './text';
+import {
+	askReasonOf,
+	describeSkippedTranscription,
+	transcription,
+	transcriptionInFlight,
+	unstoredTranscript,
+} from './transcription';
+
+/** Must match `PendingChoice` in src-tauri/src/pending_card.rs */
+export type PendingChoice = {
+	recordingId: string;
+	/** What the question rested on when the user answered it */
+	basis: string;
+	send: boolean;
+	choiceId: number;
+};
+
+/** Why the last try to send a recording from the card failed, by recording */
+const failures = new SvelteMap<string, string>();
+
+function waitingItems() {
+	return pendingItems(recordings.sorted, {
+		provider: settings.get('transcription.service'),
+		isBusy: (id) =>
+			transcriptionInFlight.has(id) ||
+			isBeingDeleted(id) ||
+			// Paid for, though its transcript couldn't be stored: sending it
+			// again would be paid for again
+			transcriptionInFlight.sentCount(id) > 0,
+		errorOf: (id) => failures.get(id),
+		now: new Date(),
+	});
+}
+
+/** Wrapped, so even a falsy reason counts as a failure */
+const call = <T>(command: string, args: () => Record<string, unknown>) =>
+	tryAsync({
+		try: async () => await invoke<T>(command, args()),
+		catch: (cause) => Err({ cause }),
+	});
+
+let lastTurn: Promise<unknown> = Promise.resolve();
+
+/**
+ * Hands over the recordings that wait, as they are when its turn comes: the
+ * lists go one after another, so an older one never replaces a newer one.
+ */
+function passOnList() {
+	const turn = lastTurn.then(() =>
+		call<void>('set_pending_recordings', () => ({ items: waitingItems() })),
+	);
+	lastTurn = turn;
+	return turn;
+}
+
+/**
+ * Keeps the card and the tray's dot up to date without bringing the card up.
+ * Run in an effect: it reads everything the list is made of.
+ */
+export async function syncPendingCard(): Promise<void> {
+	if (!isAvailable()) return;
+	waitingItems();
+	const { error } = await passOnList();
+	if (error) console.warn('[pending card] list not passed on:', error.cause);
+}
+
+function isAvailable() {
+	return Boolean(window.__TAURI_INTERNALS__) && IS_WINDOWS;
+}
+
+/**
+ * Asks about a recording that waits, on the card. False when the card didn't
+ * come up and the user hasn't been told: the caller notifies. True also when
+ * there is nothing left to ask.
+ */
+export async function askOnCard(recordingId: string): Promise<boolean> {
+	if (!isAvailable()) return false;
+	const { error: listError } = await passOnList();
+	const { error } = listError
+		? { error: listError }
+		: await call<void>('show_pending_card', () => ({ recordingId }));
+	if (error) {
+		console.warn('[pending card] not shown, notifying instead:', error.cause);
+		return false;
+	}
+	return true;
+}
+
+/** Does what the user chose on the card, if it still holds */
+export async function handlePendingChoice({
+	recordingId,
+	basis,
+	send,
+	choiceId,
+}: PendingChoice): Promise<void> {
+	// False: taken back meanwhile, the card offers it again
+	const { data: accepted, error } = await call<boolean>(
+		'accept_pending_choice',
+		() => ({ choiceId }),
+	);
+	if (error) {
+		console.warn('[pending card] choice not accepted:', error.cause);
+		return;
+	}
+	if (!accepted) return;
+
+	// Read now: what the answer was about may have changed on this side
+	// before the card heard of it
+	const hold = recordings.get(recordingId)?.hold;
+	const provider = settings.get('transcription.service');
+	if (hold?.state !== 'waiting' || basisOf(hold, provider) !== basis) {
+		await passOnList();
+		return;
+	}
+
+	failures.delete(recordingId);
+	if (send) {
+		await sendApproved(recordingId, hold.skipped, provider);
+		return;
+	}
+	if (!declineRecording(recordingId)) {
+		failures.set(recordingId, 'Seçiminiz kaydedilemedi');
+	}
+	await passOnList();
+}
+
+/** Sends a recording the way its question said it would be sent */
+async function sendApproved(
+	recordingId: string,
+	skipped: HeldTranscription,
+	provider: string,
+) {
+	const { data: outcome, error } = await transcription.transcribeRecording(
+		skipped.reason === 'awaiting-confirmation'
+			? {
+					recordingId,
+					approved: {
+						settings: skipped.settings,
+						ask: askReasonOf(skipped),
+					},
+				}
+			: { recordingId, useOriginalAudio: true, onlyTo: provider },
+	);
+
+	if (error) {
+		const transcript = unstoredTranscript(error);
+		if (transcript !== undefined) {
+			await deliverUnstored(transcript, error);
+			return;
+		}
+		await askAgain(recordingId, {
+			failure: `Gönderilemedi: ${reasonOf(error)}`,
+			notice: {
+				title: '❌ Kayıt gönderilemedi',
+				description: reasonOf(error),
+				action: { type: 'more-details', error },
+			},
+		});
+		return;
+	}
+
+	if (outcome.kind === 'transcribed') {
+		sound.playSoundIfEnabled('transcriptionComplete');
+		await delivery.deliverToClipboard({ text: outcome.text, recordingId });
+		return;
+	}
+
+	switch (outcome.reason) {
+		// Another send has it, or nobody wants it any more
+		case 'already-transcribing':
+		case 'already-transcribed':
+		case 'recording-deleted':
+			return;
+		case 'empty-audio':
+			await askAgain(recordingId, {
+				failure: 'Sessizlik çıkarılınca ses kalmadı, gönderilmedi',
+				notice: describeSkippedTranscription(outcome),
+			});
+			return;
+		case 'empty-source':
+			await askAgain(recordingId, {
+				failure: 'Kayıtta ses yok, gönderilmedi',
+				notice: describeSkippedTranscription(outcome),
+			});
+			return;
+		// It would go out differently than what the user agreed to: the
+		// question now says how
+		case 'provider-changed':
+		case 'awaiting-confirmation':
+		case 'compression-failed':
+		case 'trim-unverified':
+		case 'damaged-recording':
+			await askAgain(recordingId, {
+				notice: describeSkippedTranscription(outcome),
+			});
+			return;
+	}
+}
+
+/** Nothing was sent: back on the card, or a notice if it doesn't come up */
+async function askAgain(
+	recordingId: string,
+	{
+		failure,
+		notice: { title, description, action },
+	}: {
+		/** Shown on the card with the recording */
+		failure?: string;
+		notice: Pick<
+			Parameters<typeof notify.warning>[0],
+			'title' | 'description' | 'action'
+		>;
+	},
+) {
+	if (failure !== undefined) failures.set(recordingId, failure);
+	if (await askOnCard(recordingId)) return;
+	notify.warning({
+		title,
+		description,
+		action,
+		persist: true,
+		opensRecording: recordingId,
+	});
+}
+
+/**
+ * Transcribed and paid for, but the recording couldn't keep its transcript:
+ * the clipboard and this notice are the only places it is in, so the notice
+ * stays, with the text in its details.
+ */
+async function deliverUnstored(transcript: string, error: unknown) {
+	const { error: copyError } = await text.copyToClipboard({
+		text: transcript,
+	});
+	notify.warning({
+		title: '⚠️ Metin kayda yazılamadı',
+		description: `${
+			copyError ? 'Metin yalnızca' : 'Metin panoda ve'
+		} bu bildirimin ayrıntılarında. Kaydı yeniden göndermek yeniden ücretlendirilir.`,
+		action: { type: 'more-details', error },
+		persist: true,
+	});
+	await passOnList();
+}
+
+function reasonOf(error: unknown): string {
+	const { description, title, message } = error as {
+		description?: string;
+		title?: string;
+		message?: string;
+	};
+	const reason = description || title || message || 'bilinmeyen hata';
+	return reason.length > 200 ? `${reason.slice(0, 200)}…` : reason;
+}

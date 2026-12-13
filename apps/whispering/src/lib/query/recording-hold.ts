@@ -73,6 +73,18 @@ export function heldAs(skipped: SkippedTranscription): Recording['hold'] {
 }
 
 /**
+ * The user chose not to send a recording that waits: it isn't asked about
+ * again, and retention counts it like any other. Returns whether that could
+ * be kept.
+ */
+export function declineRecording(recordingId: string): boolean {
+	const result = recordings.update(recordingId, {
+		hold: { state: 'declined' },
+	});
+	return result.status === 'updated' && result.row.hold?.state === 'declined';
+}
+
+/**
  * Leaves a recording waiting for the user after an attempt that sent
  * nothing. Not one that has its transcript, nor one the user chose not to
  * send: trying it again by hand doesn't bring the question back. Returns
