@@ -9,22 +9,13 @@ import { invoke } from '@tauri-apps/api/core';
 import { SvelteMap } from 'svelte/reactivity';
 import { Err, tryAsync } from 'wellcrafted/result';
 import { IS_WINDOWS } from '$lib/constants/platform';
-import {
-	TRANSCRIPTION,
-	type TranscriptionServiceId,
-} from '$lib/constants/transcription';
+import { TRANSCRIPTION } from '$lib/constants/transcription';
 import type { WhisperingError } from '$lib/result';
 import { recordings } from '$lib/state/recordings.svelte';
 import { settings } from '$lib/state/settings.svelte';
 import { delivery } from './delivery';
 import { notify } from './notify';
-import {
-	afterFailedSend,
-	basisOf,
-	type Failure,
-	pendingItems,
-	UNKNOWN_FAILURE,
-} from './pending-card-items';
+import { askedAbout, basisOf, pendingItems } from './pending-card-items';
 import { isBeingDeleted } from './recording-deletion';
 import { declineRecording, type HeldTranscription } from './recording-hold';
 import { sound } from './sound';
@@ -46,28 +37,22 @@ export type PendingChoice = {
 	choiceId: number;
 };
 
-/**
- * What is left of choices on the card that didn't work out, by recording. From
- * the first choice on it goes by this, and not by the status: a try fails on
- * the recording before what it may have cost is known here.
- */
-const failures = new SvelteMap<string, Failure>();
-
-const mayCharge = (provider: TranscriptionServiceId) =>
-	TRANSCRIPTION[provider].location === 'cloud';
+/** Why the last choice on the card didn't work out, by recording, where it
+ * isn't a failed send: that is kept on the recording */
+const notes = new SvelteMap<string, string>();
 
 function waitingItems() {
 	const provider = settings.get('transcription.service');
 	return pendingItems(recordings.sorted, {
 		provider,
-		mayCharge: mayCharge(provider),
+		mayCharge: TRANSCRIPTION[provider].location === 'cloud',
 		isBusy: (id) =>
 			transcriptionInFlight.has(id) ||
 			isBeingDeleted(id) ||
 			// Paid for, though its transcript couldn't be stored: sending it
 			// again would be paid for again
 			transcriptionInFlight.sentCount(id) > 0,
-		failureOf: (id) => failures.get(id),
+		noteOf: (id) => notes.get(id),
 		now: new Date(),
 	});
 }
@@ -153,48 +138,41 @@ export async function handlePendingChoice({
 	// Read now: what the answer was about may have changed on this side
 	// before the card heard of it
 	const recording = recordings.get(recordingId);
-	const hold = recording?.hold;
+	const asked = recording && askedAbout(recording);
 	const provider = settings.get('transcription.service');
-	if (hold?.state !== 'waiting' || basisOf(hold, provider) !== basis) {
+	if (!asked || basisOf(recording, provider) !== basis) {
 		await passOnList();
 		return;
 	}
 
-	const { retry, mayCostAgain } =
-		failures.get(recordingId) ??
-		(recording?.transcriptionStatus === 'FAILED'
-			? UNKNOWN_FAILURE
-			: { retry: false, mayCostAgain: false });
-	// Before this choice. Without why the last one failed: it is made anew.
-	const before: Failure = { retry, mayCostAgain };
-	failures.set(recordingId, before);
+	notes.delete(recordingId);
 	if (send) {
-		await sendApproved(recordingId, hold.skipped, { provider, before });
+		await sendApproved(recordingId, asked.skipped, provider);
 		return;
 	}
-	if (declineRecording(recordingId)) failures.delete(recordingId);
-	else failures.set(recordingId, { ...before, error: 'kaydedilemedi' });
+	if (!declineRecording(recordingId)) notes.set(recordingId, 'kaydedilemedi');
 	await passOnList();
 }
 
-/** Sends a recording the way its question said it would be sent */
+/** Sends a recording the way its question said it would be sent: one whose
+ * send failed goes the way it did then, as nothing had held it back */
 async function sendApproved(
 	recordingId: string,
-	skipped: HeldTranscription,
-	{ provider, before }: { provider: TranscriptionServiceId; before: Failure },
+	skipped: HeldTranscription | undefined,
+	provider: string,
 ) {
 	const { data: outcome, error } = await transcription.transcribeRecording({
 		recordingId,
 		// The one the card named, which needn't be the one it was measured for
 		onlyTo: provider,
-		...(skipped.reason === 'awaiting-confirmation'
+		...(skipped?.reason === 'awaiting-confirmation'
 			? {
 					approved: {
 						settings: skipped.settings,
 						ask: askReasonOf(skipped),
 					},
 				}
-			: { useOriginalAudio: true }),
+			: { useOriginalAudio: skipped !== undefined }),
 	});
 
 	if (error) {
@@ -204,10 +182,11 @@ async function sendApproved(
 			return;
 		}
 		await askAgain(recordingId, {
-			failure: afterFailedSend(before, {
-				sendFailure: (error as Partial<WhisperingError>).sendFailure,
-				mayCharge: mayCharge(provider),
-			}),
+			// Leaves nothing on the recording
+			note:
+				(error as Partial<WhisperingError>).sendFailure === 'unreadable'
+					? 'ses okunamadı'
+					: undefined,
 			notice: {
 				title: '❌ Kayıt gönderilemedi',
 				description: reasonOf(error),
@@ -218,7 +197,6 @@ async function sendApproved(
 	}
 
 	if (outcome.kind === 'transcribed') {
-		failures.delete(recordingId);
 		sound.playSoundIfEnabled('transcriptionComplete');
 		await delivery.deliverToClipboard({ text: outcome.text, recordingId });
 		return;
@@ -232,13 +210,13 @@ async function sendApproved(
 			return;
 		case 'empty-audio':
 			await askAgain(recordingId, {
-				failure: { ...before, error: 'ses kalmadı' },
+				note: 'ses kalmadı',
 				notice: describeSkippedTranscription(outcome),
 			});
 			return;
 		case 'empty-source':
 			await askAgain(recordingId, {
-				failure: { ...before, error: 'ses yok' },
+				note: 'ses yok',
 				notice: describeSkippedTranscription(outcome),
 			});
 			return;
@@ -260,18 +238,18 @@ async function sendApproved(
 async function askAgain(
 	recordingId: string,
 	{
-		failure,
+		note,
 		notice: { title, description, action },
 	}: {
-		/** What the card goes by from now on */
-		failure?: Failure;
+		/** Why, where the recording doesn't say */
+		note?: string;
 		notice: Pick<
 			Parameters<typeof notify.warning>[0],
 			'title' | 'description' | 'action'
 		>;
 	},
 ) {
-	if (failure) failures.set(recordingId, failure);
+	if (note !== undefined) notes.set(recordingId, note);
 	if (await askOnCard(recordingId)) return;
 	// Settled while the card was failing to come up: nothing to act on
 	if (!isWaitingForUser(recordingId)) return;

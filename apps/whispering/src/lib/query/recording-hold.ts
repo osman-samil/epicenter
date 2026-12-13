@@ -7,6 +7,7 @@
  */
 
 import { type Recording, recordings } from '$lib/state/recordings.svelte';
+import { failedSendOf } from './failed-send';
 import type { SkippedTranscription } from './transcription';
 
 /** The outcomes that leave a recording waiting for the user */
@@ -102,7 +103,16 @@ export function holdRecording(
 	}
 	if (recording.hold?.state === 'declined') return false;
 
-	const result = recordings.update(recordingId, { hold });
+	const result = recordings.update(recordingId, {
+		hold,
+		// Asked about now, which is no failure; what earlier ones left stays
+		...(recording.transcriptionStatus === 'FAILED'
+			? {
+					transcriptionStatus: 'UNPROCESSED',
+					failedSend: failedSendOf(recording),
+				}
+			: {}),
+	});
 	// A hold that isn't valid is dropped while the row counts as updated
 	const isHeld = result.status === 'updated' && result.row.hold !== undefined;
 	if (!isHeld) {

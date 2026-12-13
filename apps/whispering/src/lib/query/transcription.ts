@@ -20,7 +20,7 @@ import type { SpeechStats } from '$lib/services/recorder/types';
 import { deviceConfig } from '$lib/state/device-config.svelte';
 import { recordings } from '$lib/state/recordings.svelte';
 import { settings } from '$lib/state/settings.svelte';
-import { afterFailedSend } from './failed-send';
+import { afterFailedSend, failedSendOf } from './failed-send';
 import { notify } from './notify';
 import { isBeingDeleted } from './recording-deletion';
 import { holdRecording } from './recording-hold';
@@ -638,10 +638,7 @@ async function transcribeAndUpdateRecording(
 		return Ok({ kind: 'skipped', reason: 'recording-deleted' });
 	}
 	const previousStatus = current.transcriptionStatus;
-	const failedBefore =
-		current.failedSend ??
-		// Failed in a build that didn't keep how
-		(previousStatus === 'FAILED' ? afterFailedSend(undefined, {}) : undefined);
+	const failedBefore = failedSendOf(current);
 	const markFailed = (
 		error: Pick<WhisperingError, 'sendFailure' | 'mayHaveCharged'>,
 	) =>
@@ -682,8 +679,9 @@ async function transcribeAndUpdateRecording(
 	}
 	const { data: outcome, error: transcribeError } = result;
 	if (transcribeError) {
-		// Its audio may be gone: not marked as one that can be sent again
-		if (transcribeError.sendFailure === 'not-sent') {
+		// Its audio may be gone: not marked as one that can be sent again, nor
+		// as one that failed, which would count as having been sent
+		if (transcribeError.sendFailure === 'unreadable') {
 			recordings.update(recordingId, { transcriptionStatus: previousStatus });
 		} else {
 			markFailed(transcribeError);
@@ -770,7 +768,7 @@ async function savedRecordingAudio(
 	if (getBlobError) {
 		return WhisperingErr({
 			title: '⚠️ Failed to fetch audio',
-			sendFailure: 'not-sent',
+			sendFailure: 'unreadable',
 			description: `Unable to load audio for recording: ${getBlobError.message}`,
 			...(locateError
 				? {
@@ -868,7 +866,7 @@ export async function transcribeBlob(
 			// The file stays where it is
 			return WhisperingErr({
 				title: '❌ Recording could not be read',
-				sendFailure: 'not-sent',
+				sendFailure: 'unreadable',
 				description: filePath
 					? `It is saved at ${filePath}, but couldn't be loaded for transcription.`
 					: "It couldn't be loaded for transcription.",

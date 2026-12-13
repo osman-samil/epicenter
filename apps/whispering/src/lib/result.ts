@@ -10,6 +10,8 @@ import type { UnifiedNotificationOptions } from '$lib/services/notifications/typ
 export type SendFailure =
 	/** Nothing left this computer */
 	| 'not-sent'
+	/** Nor did anything here: its audio couldn't be read */
+	| 'unreadable'
 	/** The API key is missing, or not of the right form: nothing left either */
 	| 'no-key'
 	/** The provider didn't accept the API key */

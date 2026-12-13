@@ -1,12 +1,12 @@
 /**
  * What the pending card (src-tauri/src/pending_card.rs) says about each
- * recording waiting for the user. The card only draws it: one short line per
+ * recording waiting for the user or not sent. The card only draws it: one short line per
  * recording, with the rest in its place under the mouse, so every text here
  * has to fit that line. They are in Turkish like the rest of the card.
  */
 
-import type { SendFailure } from '$lib/result';
 import type { Recording } from '$lib/workspace';
+import { type FailedSend, failedSendOf } from './failed-send';
 
 /** Must match `PendingRecording` in src-tauri/src/pending_card.rs */
 export type PendingItem = {
@@ -29,26 +29,46 @@ export type PendingItem = {
 	error?: string;
 };
 
-/** What is left of choices on the card that didn't work out */
-export type Failure = {
-	/** Why the last one didn't, if it was that */
-	error?: string;
-	/** An earlier try to send it failed */
-	retry: boolean;
-	/** An earlier try may have been charged for */
-	mayCostAgain: boolean;
-};
-
 type Waiting = Extract<NonNullable<Recording['hold']>, { state: 'waiting' }>;
+
+/**
+ * What the card asks about a recording, if anything: one that waits for an
+ * answer, or one whose audio is there but whose send failed.
+ */
+type Asked =
+	| { skipped: Waiting['skipped']; failed: FailedSend | undefined }
+	| { skipped: undefined; failed: FailedSend };
+
+export function askedAbout(recording: Recording): Asked | undefined {
+	const { hold, failedSend, transcriptionStatus, transcript } = recording;
+	if (hold?.state === 'waiting') {
+		return { skipped: hold.skipped, failed: failedSendOf(recording) };
+	}
+	// One that failed before how it did was kept isn't brought up unasked
+	if (hold || !failedSend || transcriptionStatus !== 'FAILED' || transcript) {
+		return undefined;
+	}
+	return { skipped: undefined, failed: failedSend };
+}
 
 /**
  * Everything the user's answer rests on, to the last digit: why the recording
  * waits, the amounts before rounding, the settings they were measured with,
- * and where it would go now. An answer given on one basis doesn't hold for
- * another, even if the card reads the same.
+ * where it would go now, and whether it may be paid for again. An answer
+ * given on one basis doesn't hold for another, even if the card reads the
+ * same. Undefined when nothing is asked.
  */
-export function basisOf(hold: Waiting, provider: string): string {
-	return JSON.stringify([hold.skipped, provider]);
+export function basisOf(
+	recording: Recording,
+	provider: string,
+): string | undefined {
+	const asked = askedAbout(recording);
+	if (!asked) return undefined;
+	return JSON.stringify([
+		asked.skipped ?? 'failed',
+		provider,
+		asked.failed?.mayHaveCharged ?? false,
+	]);
 }
 
 /** The recordings to ask about, in the order given */
@@ -58,7 +78,7 @@ export function pendingItems(
 		provider,
 		mayCharge,
 		isBusy,
-		failureOf,
+		noteOf,
 		now,
 	}: {
 		/** Where a recording would be sent now */
@@ -67,87 +87,57 @@ export function pendingItems(
 		mayCharge: boolean;
 		/** Being sent or deleted: nothing to ask at the moment */
 		isBusy: (recordingId: string) => boolean;
-		failureOf: (recordingId: string) => Failure | undefined;
+		/** Why what was last chosen on the card didn't work out, where the
+		 * recording itself doesn't say */
+		noteOf: (recordingId: string) => string | undefined;
 		now: Date;
 	},
 ): PendingItem[] {
 	return recordings.flatMap((recording) => {
-		const { id, hold } = recording;
-		if (hold?.state !== 'waiting' || isBusy(id)) return [];
+		const { id } = recording;
+		const asked = askedAbout(recording);
+		const basis = basisOf(recording, provider);
+		if (!asked || basis === undefined || isBusy(id)) return [];
+		const { skipped, failed } = asked;
+		// Why the last send failed, unless something else was asked since
 		const failure =
-			failureOf(id) ??
-			(recording.transcriptionStatus === 'FAILED'
-				? UNKNOWN_FAILURE
-				: undefined);
+			failed && recording.transcriptionStatus === 'FAILED'
+				? FAILURE_TEXTS[failed.kind]
+				: undefined;
+		const error = noteOf(id) ?? failure;
+		const retry = !skipped || (failed?.wentOut ?? false);
 		return [
 			{
 				recordingId: id,
 				title: titleOf(recording.recordedAt, now),
-				...lengthsOf(recording.duration, hold.skipped),
-				reason: reasonOf(hold.skipped),
-				sendHint: sendHintOf(failure, { provider, mayCharge }),
-				retry: failure?.retry ?? false,
-				basis: basisOf(hold, provider),
-				...(failure?.error === undefined ? {} : { error: failure.error }),
+				...lengthsOf(recording.duration, skipped),
+				reason: skipped ? reasonOf(skipped) : FAILURE_TEXTS[failed.kind],
+				sendHint:
+					failed?.mayHaveCharged && mayCharge
+						? 'Çift ücret riski'
+						: retry
+							? 'Yeniden dene'
+							: `→ ${provider}`,
+				retry,
+				basis,
+				...(error === undefined ? {} : { error }),
 			},
 		];
 	});
 }
 
-/** Tried before the app was restarted: why it failed is no longer known, nor
- * whether it was charged for */
-export const UNKNOWN_FAILURE: Failure = {
-	error: 'gönderilemedi',
-	retry: true,
-	mayCostAgain: true,
+const FAILURE_TEXTS: Record<FailedSend['kind'], string> = {
+	'not-sent': 'gönderilemedi',
+	unreadable: 'ses okunamadı',
+	'no-key': 'API anahtarı',
+	key: 'API anahtarı',
+	credits: 'kredi yetersiz',
+	refused: 'reddedildi',
+	busy: 'servis yoğun',
+	unavailable: 'servis arızası',
+	connection: 'yanıt alınamadı',
+	unknown: 'gönderilemedi',
 };
-
-const SEND_FAILURES: Record<
-	SendFailure | 'unknown',
-	{ error: string; wentOut: boolean; mayHaveCost: boolean }
-> = {
-	'not-sent': { error: 'gönderilemedi', wentOut: false, mayHaveCost: false },
-	'no-key': { error: 'API anahtarı', wentOut: false, mayHaveCost: false },
-	key: { error: 'API anahtarı', wentOut: true, mayHaveCost: false },
-	credits: { error: 'kredi yetersiz', wentOut: true, mayHaveCost: false },
-	refused: { error: 'reddedildi', wentOut: true, mayHaveCost: false },
-	busy: { error: 'servis yoğun', wentOut: true, mayHaveCost: false },
-	unavailable: { error: 'servis arızası', wentOut: true, mayHaveCost: true },
-	connection: { error: 'yanıt alınamadı', wentOut: true, mayHaveCost: true },
-	unknown: { error: 'gönderilemedi', wentOut: true, mayHaveCost: true },
-};
-
-/**
- * What is left after a try to send failed. What an earlier one may have cost
- * stays: no later try undoes it.
- */
-export function afterFailedSend(
-	before: Failure | undefined,
-	{
-		sendFailure,
-		mayCharge,
-	}: {
-		sendFailure?: SendFailure;
-		/** Of the provider that was tried */
-		mayCharge: boolean;
-	},
-): Failure {
-	const { error, wentOut, mayHaveCost } =
-		SEND_FAILURES[sendFailure ?? 'unknown'];
-	return {
-		error,
-		retry: wentOut || (before?.retry ?? false),
-		mayCostAgain: (mayHaveCost && mayCharge) || (before?.mayCostAgain ?? false),
-	};
-}
-
-function sendHintOf(
-	failure: Failure | undefined,
-	{ provider, mayCharge }: { provider: string; mayCharge: boolean },
-): string {
-	if (failure?.mayCostAgain && mayCharge) return 'Çift ücret riski';
-	return failure?.retry ? 'Yeniden dene' : `→ ${provider}`;
-}
 
 function titleOf(recordedAt: string, now: Date): string {
 	const at = new Date(recordedAt);
@@ -159,10 +149,10 @@ function titleOf(recordedAt: string, now: Date): string {
 
 function lengthsOf(
 	duration: number | undefined,
-	skipped: Waiting['skipped'],
+	skipped: Waiting['skipped'] | undefined,
 ): Pick<PendingItem, 'length' | 'sentLength'> {
 	const { originalSeconds, sendSeconds } =
-		skipped.reason === 'awaiting-confirmation'
+		skipped?.reason === 'awaiting-confirmation'
 			? skipped
 			: { originalSeconds: undefined, sendSeconds: undefined };
 	const seconds = duration ?? originalSeconds;

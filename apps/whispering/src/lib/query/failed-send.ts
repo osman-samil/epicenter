@@ -16,6 +16,7 @@ const FAILURES: Record<
 	Pick<FailedSend, 'wentOut' | 'mayHaveCharged'>
 > = {
 	'not-sent': { wentOut: false, mayHaveCharged: false },
+	unreadable: { wentOut: false, mayHaveCharged: false },
 	'no-key': { wentOut: false, mayHaveCharged: false },
 	key: { wentOut: true, mayHaveCharged: false },
 	credits: { wentOut: true, mayHaveCharged: false },
@@ -25,6 +26,17 @@ const FAILURES: Record<
 	connection: { wentOut: true, mayHaveCharged: true },
 	unknown: { wentOut: true, mayHaveCharged: true },
 };
+
+/** What earlier tries left on a recording, if any failed */
+export function failedSendOf(
+	recording: Pick<Recording, 'transcriptionStatus' | 'failedSend'>,
+): FailedSend | undefined {
+	if (recording.failedSend) return recording.failedSend;
+	// Failed in a build that didn't keep how
+	return recording.transcriptionStatus === 'FAILED'
+		? afterFailedSend(undefined, {})
+		: undefined;
+}
 
 /**
  * What is left once another try has failed. What an earlier one did stays: no
