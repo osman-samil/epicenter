@@ -1,5 +1,6 @@
 import { defineKv, defineTable, defineWorkspace, type InferTableRow } from '@epicenter/workspace';
 import { type } from 'arktype';
+import type { JsonValue } from 'wellcrafted/json';
 
 // ── Constant imports ─────────────────────────────────────────────────────────
 
@@ -43,6 +44,64 @@ const speechStats = type({
 	complete: 'boolean',
 });
 
+/** An amount that may be unknown. Written as a check of its own: arktype's
+ * `number | undefined` lets NaN through. */
+const knownAmount = type.number
+	.narrow((n, ctx) => (Number.isFinite(n) && n >= 0) || ctx.mustBe('an amount'))
+	.or('undefined');
+
+/**
+ * Why a recording wasn't sent on its own and waits for the user: the outcomes
+ * of `SkippedTranscription` (query/transcription.ts) that `holdsForUser`
+ * names, kept whole so the question can be asked again after a restart.
+ */
+const awaitingConfirmation = type({
+	kind: "'skipped'",
+	reason: "'awaiting-confirmation'",
+	'originalSeconds?': knownAmount,
+	'sendSeconds?': knownAmount,
+	settings: 'string',
+	provider: 'string',
+	removesSilence: 'boolean',
+});
+const heldTranscription = awaitingConfirmation
+	.and({ why: "'little-speech'", speechShare: 'number >= 0' })
+	.or(
+		awaitingConfirmation.and({
+			why: "'long-recording'",
+			'ownSpeechSeconds?': knownAmount,
+		}),
+	)
+	.or(awaitingConfirmation.and({ why: "'unknown-length'" }))
+	.or({
+		kind: "'skipped'",
+		reason: "'compression-failed'",
+		message: 'string',
+	})
+	.or({ kind: "'skipped'", reason: "'trim-unverified'" })
+	.or({
+		kind: "'skipped'",
+		reason: "'damaged-recording'",
+		message: 'string',
+		savedAudio: "'some'",
+	});
+
+/** A recording not sent on its own: the user is asked, or has said no. */
+const recordingHold = type({
+	state: "'waiting'",
+	skipped: heldTranscription,
+}).or({ state: "'declined'" });
+
+/**
+ * Reads a hold, leaving out one that isn't valid (written by another build,
+ * say): a row that fails its schema isn't listed at all, and the recording
+ * matters more than the question about it.
+ */
+const readableHold = type.unknown.as<JsonValue | undefined>().pipe((value) => {
+	const hold = recordingHold(value);
+	return hold instanceof type.errors ? undefined : hold;
+});
+
 /** Audio recordings captured by the user. One row per recording session. */
 const recordings = defineTable(
 	type({
@@ -73,6 +132,9 @@ const recordings = defineTable(
 		// decides whether it is sent without asking. Added within version 2
 		// the same way
 		'speech?': speechStats.or('undefined'),
+		// Set when it wasn't sent on its own and the user decides, until it is
+		// transcribed. Added within version 2 the same way
+		'hold?': readableHold,
 		_v: '2',
 	}),
 ).migrate((row) => {

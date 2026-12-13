@@ -3,10 +3,11 @@
  *
  * Recordings not transcribed yet (waiting for the user's OK, skipped, failed)
  * are left out of the count for a week, so one isn't deleted before the user
- * gets to it. When those together grow past 1 GB, the user is warned; nothing
- * is deleted for it, and the limit may be exceeded meanwhile. Deleting goes
- * through `deleteRecordings`: a row goes only once its audio is gone. A
- * recording being transcribed or deleted is left for a later run.
+ * gets to it; one the user chose not to send counts right away. When those
+ * left out grow past 1 GB together, the user is warned; nothing is deleted
+ * for it, and the limit may be exceeded meanwhile. Deleting goes through
+ * `deleteRecordings`: a row goes only once its audio is gone. A recording
+ * being transcribed or deleted is left for a later run.
  */
 
 import { Err, tryAsync } from 'wellcrafted/result';
@@ -56,6 +57,8 @@ export function planRetention(
 
 function isPending(recording: Recording, now: number): boolean {
 	if (recording.transcriptionStatus === 'DONE') return false;
+	// The user has got to it
+	if (recording.hold?.state === 'declined') return false;
 	const recordedAt = Date.parse(recording.recordedAt);
 	// Of unknown age: kept rather than deleted unasked
 	if (Number.isNaN(recordedAt)) return true;
