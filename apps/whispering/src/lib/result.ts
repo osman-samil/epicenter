@@ -3,6 +3,29 @@ import { Err, type Ok } from 'wellcrafted/result';
 import type { UnifiedNotificationOptions } from '$lib/services/notifications/types';
 
 /**
+ * What kept a recording from being transcribed, as far as it matters to
+ * whoever offers to send it again: what to say in a word or two, and whether
+ * the provider may have charged for the try that failed.
+ */
+export type SendFailure =
+	/** Nothing left this computer */
+	| 'not-sent'
+	/** The API key is missing, or not of the right form: nothing left either */
+	| 'no-key'
+	/** The provider didn't accept the API key */
+	| 'key'
+	/** Not enough credits, or a payment is due */
+	| 'credits'
+	/** The provider turned this recording or its settings down */
+	| 'refused'
+	/** Too many requests for now */
+	| 'busy'
+	/** The provider had a problem of its own: it may have got the audio */
+	| 'unavailable'
+	/** No answer came back: the provider may have got the audio */
+	| 'connection';
+
+/**
  * Custom error type for the Whispering application that combines error information
  * with notification display options. This error type is designed to be user-facing,
  * providing both error details and UI presentation information.
@@ -11,6 +34,8 @@ export type WhisperingError = {
 	readonly name: 'WhisperingError';
 } & Omit<UnifiedNotificationOptions, 'variant'> & {
 		severity: 'error' | 'warning';
+		/** Only on errors from transcribing; unknown if left out */
+		sendFailure?: SendFailure;
 	};
 
 /**

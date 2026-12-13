@@ -9,6 +9,12 @@ export function elevenlabsErrorToWhisperingErr(error: ElevenLabsError) {
 			return WhisperingErr(shared.apiKeyRequired('ElevenLabs'));
 		case 'FileTooLarge':
 			return WhisperingErr(shared.fileTooLarge(error));
+		case 'Connection':
+			return WhisperingErr({
+				...shared.connectionIssue('ElevenLabs', error),
+				description:
+					'ElevenLabs did not answer, so the recording may or may not have reached it. Please check your connection and try again.',
+			});
 		case 'Unexpected':
 			return WhisperingErr({
 				title: '🔧 Transcription Failed',
@@ -34,8 +40,14 @@ function describeApiError(
 	error: Extract<ElevenLabsError, { name: 'ApiError' }>,
 ) {
 	const { status, body } = error;
-	if (OUT_OF_CREDITS.has(errorCodeOf(body))) {
+	// Only where it is the reason: a service in trouble may say it too, and
+	// may have charged
+	if (
+		(status === 401 || status === 402) &&
+		OUT_OF_CREDITS.has(errorCodeOf(body))
+	) {
 		return {
+			sendFailure: 'credits' as const,
 			title: '💳 Insufficient ElevenLabs credits',
 			description:
 				"Your ElevenLabs account doesn't have enough credits for this recording. Add credits there, then try again.",
@@ -47,7 +59,13 @@ function describeApiError(
 			description: `The ElevenLabs service had a problem (error ${status}). Please try again later.`,
 		};
 	}
+	const refused = {
+		...shared.badRequest('ElevenLabs', error),
+		description: `ElevenLabs refused the request (error ${status}).`,
+	};
 	switch (status) {
+		case 400:
+			return refused;
 		case 401:
 			return {
 				...shared.unauthorized(error),
@@ -56,6 +74,7 @@ function describeApiError(
 			};
 		case 402:
 			return {
+				sendFailure: 'credits' as const,
 				title: '💳 Payment Required',
 				description:
 					'ElevenLabs asks for a payment first. Please check your plan and billing there.',
@@ -84,10 +103,8 @@ function describeApiError(
 					'ElevenLabs is getting too many requests. Please try again in a moment.',
 			};
 		default:
-			return {
-				...shared.badRequest('ElevenLabs', error),
-				description: `ElevenLabs refused the request (error ${status}).`,
-			};
+			// Not an answer we know, so not known to be free either
+			return { ...refused, sendFailure: undefined };
 	}
 }
 

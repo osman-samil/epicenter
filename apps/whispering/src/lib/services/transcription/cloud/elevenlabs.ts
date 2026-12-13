@@ -128,6 +128,11 @@ export const ElevenLabsError = defineErrors({
 		status,
 		body,
 	}),
+	/** No answer came back. Whether the audio got there isn't known. */
+	Connection: ({ cause }: { cause: unknown }) => ({
+		message: extractErrorMessage(cause),
+		cause,
+	}),
 	Unexpected: ({ cause }: { cause: unknown }) => ({
 		message: extractErrorMessage(cause),
 		cause,
@@ -191,7 +196,7 @@ export const ElevenLabsTranscriptionServiceLive = {
 					headers: { 'xi-api-key': options.apiKey },
 					body: formData,
 				}),
-			catch: (cause) => ElevenLabsError.Unexpected({ cause }),
+			catch: (cause) => ElevenLabsError.Connection({ cause }),
 		});
 		if (fetchError) return Err(fetchError);
 

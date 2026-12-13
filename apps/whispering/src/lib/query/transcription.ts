@@ -644,6 +644,7 @@ async function transcribeAndUpdateRecording(
 	if (marked.status !== 'updated') {
 		return WhisperingErr({
 			title: '⚠️ Recording could not be updated',
+			sendFailure: 'not-sent',
 			description:
 				'The recording could not be marked as transcribing, so it was not sent.',
 			action: { type: 'more-details', error: marked },
@@ -749,6 +750,7 @@ async function savedRecordingAudio(
 	if (getBlobError) {
 		return WhisperingErr({
 			title: '⚠️ Failed to fetch audio',
+			sendFailure: 'not-sent',
 			description: `Unable to load audio for recording: ${getBlobError.message}`,
 			...(locateError
 				? {
@@ -846,6 +848,7 @@ export async function transcribeBlob(
 			// The file stays where it is
 			return WhisperingErr({
 				title: '❌ Recording could not be read',
+				sendFailure: 'not-sent',
 				description: filePath
 					? `It is saved at ${filePath}, but couldn't be loaded for transcription.`
 					: "It couldn't be loaded for transcription.",
@@ -1132,6 +1135,7 @@ export async function transcribeBlob(
 				default:
 					return WhisperingErr({
 						title: '⚠️ No transcription service selected',
+						sendFailure: 'not-sent',
 						description: 'Please select a transcription service in settings.',
 					});
 			}
