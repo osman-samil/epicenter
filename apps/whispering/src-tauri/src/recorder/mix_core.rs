@@ -39,6 +39,16 @@ const MAX_DRIFT_CORRECTION: f64 = 0.005;
 /// Resampler input chunk; short so little audio waits in the buffer
 const CHUNK_SECONDS: f64 = 0.01;
 
+/// The writer is never further than this behind the audio it is given, nor
+/// fills more silence than this at once: further means the recorder stood
+/// still (the computer slept, or the worker stalled). The empty time is then
+/// left out of the recording instead of being held in memory and written.
+const MAX_SPAN_SECONDS: f64 = 30.0;
+
+/// After such a stop, the recording goes on this far before the audio that
+/// woke it, so the other sources' first audio after it still has its place
+const RESUME_MARGIN_SECONDS: f64 = 1.0;
+
 /// Mixed samples above this level are compressed instead of clipped
 const LIMITER_KNEE: f32 = 0.9;
 
@@ -82,6 +92,14 @@ pub struct Drained {
     pub mix: Vec<f32>,
     pub microphone: Vec<f32>,
     pub system: Vec<f32>,
+}
+
+impl Drained {
+    fn append(&mut self, mut later: Drained) {
+        self.mix.append(&mut later.mix);
+        self.microphone.append(&mut later.microphone);
+        self.system.append(&mut later.system);
+    }
 }
 
 /// Describes one buffer of interleaved samples from a stream callback.
@@ -138,6 +156,11 @@ impl MixBuffer {
             }
             samples[index] += sample;
         }
+    }
+
+    /// Timeline sample right after the last one buffered
+    fn buffered_end(&self) -> i64 {
+        self.written + self.microphone.len().max(self.system.len()) as i64
     }
 
     /// Takes everything before timeline sample `until`, padding with silence.
@@ -356,6 +379,9 @@ pub struct Timeline {
     overlap_frames: u64,
     gaps_filled: u64,
     mono: Vec<f32>,
+    /// Stretches (seconds from the start) left out because the recorder
+    /// stood still, not yet reported
+    skipped: Vec<(f64, f64)>,
 }
 
 impl Timeline {
@@ -372,7 +398,41 @@ impl Timeline {
             overlap_frames: 0,
             gaps_filled: 0,
             mono: Vec::new(),
+            skipped: Vec::new(),
         }
+    }
+
+    /// Stretches left out since the last call (see `MAX_SPAN_SECONDS`)
+    pub fn take_skipped(&mut self) -> Vec<(f64, f64)> {
+        std::mem::take(&mut self.skipped)
+    }
+
+    /// The recorder stood still: everything placed so far (and what the
+    /// sources still hold), up to `limit` if given, is returned for writing,
+    /// and the timeline goes on at `target`, leaving the empty time before
+    /// it out. Never goes back.
+    fn skip_to(&mut self, target: i64, limit: Option<i64>) -> Result<Drained, String> {
+        let output_rate = self.output_rate as f64;
+        for track in self.tracks.iter_mut().flatten() {
+            if track.place_held_after_gap(&mut self.mix, output_rate)? {
+                self.gaps_filled += 1;
+            }
+            if track.dirty {
+                track.flush(&mut self.mix)?;
+            }
+        }
+        let end = self.mix.buffered_end();
+        let before = self
+            .mix
+            .take_until(limit.map_or(end, |limit| end.min(limit)));
+        if target > self.mix.written {
+            self.skipped.push((
+                self.mix.written as f64 / output_rate,
+                target as f64 / output_rate,
+            ));
+            self.mix.written = target;
+        }
+        Ok(before)
     }
 
     pub fn stats(&self) -> TimelineStats {
@@ -383,21 +443,42 @@ impl Timeline {
         }
     }
 
-    /// Adds one callback buffer of interleaved samples.
-    pub fn push(&mut self, info: BlockInfo, interleaved: &[f32]) -> Result<(), String> {
+    /// Adds one callback buffer of interleaved samples. Returns audio to
+    /// write right away if this block came after the recorder stood still
+    /// (see `MAX_SPAN_SECONDS`).
+    pub fn push(
+        &mut self,
+        info: BlockInfo,
+        interleaved: &[f32],
+    ) -> Result<Option<Drained>, String> {
         let output_rate = self.output_rate as f64;
         let index = info.input.index();
         if index >= self.tracks.len() {
             self.tracks.resize_with(index + 1, || None);
         }
-        let slot = &mut self.tracks[index];
 
-        let is_stale = slot
+        let is_stale = self.tracks[index]
             .as_ref()
             .is_some_and(|track| info.generation < track.generation);
         if is_stale {
-            return Ok(());
+            return Ok(None);
         }
+        // Far beyond what is written: hand over what came before and leave
+        // the empty time out
+        let position = (info.start_secs * output_rate).round() as i64;
+        let mut handed_over = None;
+        if position - self.mix.written > (MAX_SPAN_SECONDS * output_rate) as i64 {
+            let target = position - (RESUME_MARGIN_SECONDS * output_rate) as i64;
+            handed_over = Some(self.skip_to(target, None)?);
+        }
+        self.place(info, interleaved)?;
+        Ok(handed_over)
+    }
+
+    fn place(&mut self, info: BlockInfo, interleaved: &[f32]) -> Result<(), String> {
+        let output_rate = self.output_rate as f64;
+        let index = info.input.index();
+        let slot = &mut self.tracks[index];
         let needs_new_track = slot.as_ref().map_or(true, |track| {
             info.generation > track.generation
                 || info.sample_rate != track.sample_rate
@@ -500,6 +581,14 @@ impl Timeline {
     pub fn drain_sources_until(&mut self, until_secs: f64) -> Result<Drained, String> {
         let output_rate = self.output_rate as f64;
         let until = (until_secs * output_rate).floor() as i64;
+        // More silence to fill than the recorder can have been away for:
+        // write what came before and leave the empty time out
+        let mut drained = Drained::default();
+        if until - self.mix.written > (MAX_SPAN_SECONDS * output_rate) as i64 {
+            let target = until - (RESUME_MARGIN_SECONDS * output_rate) as i64;
+            // Never past `until` (the stop, when finishing)
+            drained = self.skip_to(target, Some(until))?;
+        }
         for track in self.tracks.iter_mut().flatten() {
             // No later block came to decide a held one before the writer
             // would pass where it continues: its own time says after a gap
@@ -517,7 +606,8 @@ impl Timeline {
                 track.flush(&mut self.mix)?;
             }
         }
-        Ok(self.mix.take_until(until))
+        drained.append(self.mix.take_until(until));
+        Ok(drained)
     }
 
     /// Flushes every source and returns the rest of the recording, up to
@@ -1184,6 +1274,176 @@ mod tests {
         let out = timeline.finish(2.0).unwrap();
         assert!((peak(&out) - at_rate(impulse)).abs() <= 1, "reopen");
         assert_eq!(timeline.stats().gaps_filled, 1);
+    }
+
+    /// Pushes 10 ms microphone blocks from `from` to `to` with impulses;
+    /// returns whatever audio the pushes handed over
+    fn push_span(timeline: &mut Timeline, from: f64, to: f64, impulses: &[f64]) -> Drained {
+        let mut handed = Drained::default();
+        let first = (from * RATE as f64).round() as usize;
+        let last = (to * RATE as f64).round() as usize;
+        for f in (first..last).step_by(160) {
+            let mut data = vec![0.0; 160];
+            for &t in impulses {
+                let at = (t * RATE as f64).round() as usize;
+                if (f..f + 160).contains(&at) {
+                    data[at - f] = 0.9;
+                }
+            }
+            let block = info(MixInput::Microphone, f as f64 / RATE as f64, RATE, 1);
+            if let Some(earlier) = timeline.push(block, &data).unwrap() {
+                handed.append(earlier);
+            }
+        }
+        handed
+    }
+
+    fn peaks(samples: &[f32]) -> Vec<usize> {
+        (0..samples.len()).filter(|&i| samples[i] > 0.5).collect()
+    }
+
+    /// What a source still held (the resampler's tail, up to a chunk) goes
+    /// out with the audio before a long stop
+    fn assert_len_with_tail(samples: &[f32], len: usize) {
+        assert!(
+            (len..=len + 160).contains(&samples.len()),
+            "{} samples, expected {} and a tail",
+            samples.len(),
+            len
+        );
+    }
+
+    fn buffered(timeline: &Timeline) -> usize {
+        timeline.mix.microphone.len().max(timeline.mix.system.len())
+    }
+
+    #[test]
+    fn a_long_stop_is_left_out_without_holding_it() {
+        // 2 s, then (no writing in between: the computer slept) a block an
+        // hour later
+        let mut timeline = Timeline::new(RATE);
+        let before = push_span(&mut timeline, 0.0, 2.0, &[1.5]);
+        assert!(before.mix.is_empty());
+        let earlier = push_span(&mut timeline, 3600.0, 3600.01, &[3600.005]);
+        // What came before is handed over at once, and nothing of the hour
+        // is held
+        assert_len_with_tail(&earlier.mix, 32_000);
+        assert_eq!(peaks(&earlier.mix), [24_000]);
+        assert!(buffered(&timeline) < 2 * 16_000);
+        let skipped = timeline.take_skipped();
+        assert_eq!(skipped.len(), 1);
+        assert!((skipped[0].0 - 2.0).abs() < 0.011 && skipped[0].1 == 3599.0);
+        // The recording goes on a second before the block that woke it
+        let rest = timeline.finish(3601.0).unwrap();
+        assert_eq!(rest.len(), 32_000);
+        assert_eq!(peaks(&rest), [16_080]);
+        assert!(timeline.take_skipped().is_empty());
+    }
+
+    #[test]
+    fn two_long_stops_in_a_row_hand_over_each_time() {
+        let mut timeline = Timeline::new(RATE);
+        push_span(&mut timeline, 0.0, 1.0, &[0.5]);
+        let first = push_span(&mut timeline, 1000.0, 1000.5, &[1000.25]);
+        assert_eq!(peaks(&first.mix), [8_000]);
+        let second = push_span(&mut timeline, 2000.0, 2000.01, &[]);
+        // From a second before 1000 s to where the audio ended
+        assert_len_with_tail(&second.mix, 24_000);
+        assert_eq!(peaks(&second.mix), [16_000 + 4_000]);
+        assert!(buffered(&timeline) < 2 * 16_000);
+        let skipped = timeline.take_skipped();
+        assert_eq!(skipped.len(), 2);
+        assert!((skipped[0].0 - 1.0).abs() < 0.011 && skipped[0].1 == 999.0);
+        assert!((skipped[1].0 - 1000.5).abs() < 0.011 && skipped[1].1 == 1999.0);
+    }
+
+    #[test]
+    fn audio_already_buffered_is_never_skipped() {
+        // The writer has stood still while 29.9 s arrived; a block just past
+        // the limit then comes: all of it is handed over, nothing is left out
+        // and the timeline doesn't go back
+        let mut timeline = Timeline::new(RATE);
+        push_span(&mut timeline, 0.0, 29.9, &[10.0, 29.85]);
+        let none = push_span(&mut timeline, 29.9, 29.95, &[]);
+        assert!(none.mix.is_empty(), "within the limit: nothing handed over");
+        let earlier = push_span(&mut timeline, 30.02, 30.03, &[]);
+        assert_len_with_tail(&earlier.mix, (29.95 * 16_000.0) as usize);
+        // Each impulse once, where it was (the drift control moves 30 s of
+        // audio by a sample or two)
+        for (from, impulse) in [(150_000, 160_000), (467_600, 477_600)] {
+            let to = (from + 20_000).min(earlier.mix.len());
+            let at = from as i64 + peak(&earlier.mix[from..to]);
+            assert!((at - impulse).abs() <= 2, "{at} for {impulse}");
+        }
+        assert!(peaks(&earlier.mix).len() <= 4);
+        assert!(timeline.take_skipped().is_empty());
+        // The rest up to the stop: no sample twice, none left out
+        let rest = timeline.finish(30.03).unwrap();
+        assert_eq!(earlier.mix.len() + rest.len(), (30.03 * 16_000.0) as usize);
+    }
+
+    #[test]
+    fn finishing_at_the_limit_ends_exactly_at_the_stop() {
+        // 30 s never written (the last block ends right at the limit), then
+        // a stop just past it: the old audio is handed over in one go, and
+        // the sources' tails (up to 8 ms) don't carry it past the stop
+        let mut timeline = Timeline::new(RATE);
+        let none = push_span(&mut timeline, 0.0, 30.0, &[29.995]);
+        assert!(none.mix.is_empty());
+        let out = timeline.finish(30.005).unwrap();
+        assert_eq!(out.len(), 480_080);
+        let at = 470_000 + peak(&out[470_000..]);
+        assert!(at.abs_diff(479_920) <= 2, "{at}");
+        assert!(timeline.take_skipped().is_empty());
+    }
+
+    #[test]
+    fn writing_far_ahead_leaves_the_empty_time_out() {
+        // Stop right after waking, before any audio came
+        let mut timeline = Timeline::new(RATE);
+        push_span(&mut timeline, 0.0, 1.0, &[0.75]);
+        let first = timeline.drain_until(0.5).unwrap();
+        assert_eq!(first.len(), 8_000);
+        let rest = timeline.finish(3600.0).unwrap();
+        assert_len_with_tail(&rest, 8_000 + 16_000);
+        assert_eq!(peaks(&rest), [4_000]);
+        let skipped = timeline.take_skipped();
+        assert_eq!(skipped.len(), 1);
+        assert!((skipped[0].0 - 1.0).abs() < 0.011 && skipped[0].1 == 3599.0);
+    }
+
+    #[test]
+    fn steady_writing_keeps_long_quiet_time() {
+        // Loopback alone, idle for a minute, written every 20 ms as the
+        // worker does: that time is kept
+        let mut timeline = Timeline::new(RATE);
+        let mut written = 0;
+        for i in 1..=3_000 {
+            written += timeline.drain_until(i as f64 * 0.02).unwrap().len();
+        }
+        assert_eq!(written, 60 * 16_000);
+        assert!(timeline.take_skipped().is_empty());
+    }
+
+    #[test]
+    fn a_held_block_goes_out_before_a_long_stop() {
+        // A short gap's block waits for the next one; the next comes an
+        // hour later
+        let mut timeline = Timeline::new(RATE);
+        let mut stamped = blocks(0.0, 1.0, RATE);
+        stamped.extend(blocks(1.04, 1.05, RATE));
+        push_stamped(
+            &mut timeline,
+            MixInput::Output(0),
+            (RATE, 1),
+            &stamped,
+            &[1.045],
+        );
+        let earlier = timeline
+            .push(info(MixInput::Output(0), 3600.0, RATE, 1), &[0.0; 160])
+            .unwrap()
+            .unwrap();
+        assert_eq!(peaks(&earlier.mix), [at_rate(1.045) as usize]);
     }
 
     #[test]

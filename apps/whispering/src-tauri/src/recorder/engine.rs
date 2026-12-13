@@ -484,6 +484,20 @@ fn await_start(
     }
 }
 
+/// A stretch of time as the user reads it: seconds, minutes, or hours and
+/// minutes.
+fn span_text(secs: f64) -> String {
+    let seconds = secs.round() as u64;
+    let minutes = (secs / 60.0).round() as u64;
+    if seconds < 60 {
+        format!("{} sn", seconds)
+    } else if minutes < 60 {
+        format!("{} dk", minutes)
+    } else {
+        format!("{} sa {} dk", minutes / 60, minutes % 60)
+    }
+}
+
 /// Whether a recording may start once the outputs' first failures are in:
 /// with a microphone it may, and system audio alone needs an output still
 /// running (else the reasons the outputs gave say why not).
@@ -932,8 +946,15 @@ impl Worker {
             self.source_started(index);
         }
 
-        if let Err(e) = self.timeline.push(info, &block.samples) {
-            error!("Failed to mix {:?} audio: {}", info.input, e);
+        match self.timeline.push(info, &block.samples) {
+            // The recorder stood still before this block: what came before
+            // goes out now, so nothing piles up across such stops
+            Ok(Some(earlier)) => {
+                self.write_drained(earlier);
+                self.report_skipped();
+            }
+            Ok(None) => {}
+            Err(e) => error!("Failed to mix {:?} audio: {}", info.input, e),
         }
         if let Ok(mut pool) = self.shared.pool.lock() {
             if pool.len() < AUDIO_CHANNEL_BLOCKS {
@@ -956,7 +977,10 @@ impl Worker {
             if self.shared.accepting.load(Ordering::Acquire) {
                 let until = start.elapsed().as_secs_f64() - WRITE_DELAY_SECONDS;
                 match self.timeline.drain_sources_until(until) {
-                    Ok(drained) => self.write_drained(drained),
+                    Ok(drained) => {
+                        self.write_drained(drained);
+                        self.report_skipped();
+                    }
                     Err(e) => error!("Failed to mix audio: {}", e),
                 }
             }
@@ -1008,6 +1032,7 @@ impl Worker {
 
         let drained = self.timeline.finish_sources(stop_secs)?;
         self.write_drained(drained);
+        self.report_skipped();
         let stats = self.timeline.stats();
         if stats != TimelineStats::default() {
             info!("Recording timeline: {:?}", stats);
@@ -1086,6 +1111,37 @@ impl Worker {
         }
         if let Some(mut writer) = self.writer.take() {
             let _ = writer.finalize();
+        }
+    }
+
+    /// Tells the user about time left out because the recorder stood still
+    /// (see `mix_core::MAX_SPAN_SECONDS`), and keeps it in the quality
+    /// summary as an outage of every source that was recording. Judged by
+    /// state, not by an open stream: at the stop the streams are closed first.
+    fn report_skipped(&mut self) {
+        for (from_secs, to_secs) in self.timeline.take_skipped() {
+            warn!(
+                "Recorder stood still from {:.1} s to {:.1} s; that time is left out",
+                from_secs, to_secs
+            );
+            let recording = self.sources.iter().filter(|source| {
+                matches!(
+                    source.state,
+                    SourceState::Active | SourceState::Starting { .. }
+                )
+            });
+            for source in recording {
+                self.quality.outages.push(Outage {
+                    source: source.kind(),
+                    device: source.label.clone(),
+                    from_secs,
+                    to_secs,
+                });
+            }
+            (self.on_warning)(Warning::notice(format!(
+                "Kayıt {} boyunca ses almadı (bilgisayar uykuda kalmış olabilir); bu süre kayda eklenmedi.",
+                span_text(to_secs - from_secs)
+            )));
         }
     }
 
@@ -1806,6 +1862,103 @@ mod tests {
             start_with_outputs(false, 0, &[]),
             Err("No output device to record system audio from".to_string())
         );
+    }
+
+    #[test]
+    fn a_stop_right_after_waking_keeps_the_left_out_time() {
+        let dir = std::env::temp_dir().join(format!("enginecheck-woke-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("woke.wav");
+        let _ = std::fs::remove_file(&path);
+        let shared = Arc::new(Shared::default());
+        // The recording began 40 s ago and nothing was written since: the
+        // computer slept right after its first second
+        let start = Instant::now().checked_sub(Duration::from_secs(40)).unwrap();
+        shared.start.set(start).unwrap();
+        shared.accepting.store(true, Ordering::Release);
+        let (audio_tx, audio_rx) = mpsc::sync_channel(8);
+        let (control_tx, _control_rx) = mpsc::channel();
+        let warnings = Arc::new(Mutex::new(Vec::new()));
+        let sink = warnings.clone();
+        let mut worker = Worker {
+            spec: CaptureSpec {
+                microphone: Some("mic".into()),
+                system_audio: false,
+                output_rate: 16_000,
+                speech_model: None,
+            },
+            host: cpal::default_host(),
+            timeline: Timeline::new(16_000),
+            writer: Some(WavWriter::new(path.clone(), 16_000, 1).unwrap()),
+            shared: shared.clone(),
+            callbacks: CallbackContext {
+                shared,
+                audio: audio_tx,
+                control: control_tx,
+            },
+            on_warning: Box::new(move |warning| sink.lock().unwrap().push(warning.message)),
+            sources: vec![SourceSlot {
+                input: MixInput::Microphone,
+                label: "mic".into(),
+                device: None,
+                generation: 1,
+                stream: None,
+                state: SourceState::Active,
+                last_attempt: Instant::now(),
+                outage_from: None,
+            }],
+            _device_watch: None,
+            next_output: 0,
+            quality: RecordingQuality::default(),
+            capture_failed: false,
+            warned_no_outputs: false,
+            reported_dropped: 0,
+            last_dropped_report: None,
+            last_device_poll: Instant::now(),
+            latest_block_end: HashMap::new(),
+            speech: None,
+        };
+        for i in 0..100 {
+            let block = BlockInfo {
+                input: MixInput::Microphone,
+                generation: 1,
+                start_secs: i as f64 * 0.01,
+                timed_by_capture: true,
+                sample_rate: 16_000,
+                channels: 1,
+            };
+            worker.timeline.push(block, &[0.1; 160]).unwrap();
+        }
+        let finished = worker.finish(Instant::now(), &audio_rx).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        // The second before the sleep and one after it; the rest left out,
+        // and the outage kept although the stop closed the streams first
+        assert!(
+            (2.0..2.02).contains(&finished.duration_seconds),
+            "{}",
+            finished.duration_seconds
+        );
+        assert_eq!(finished.quality.outages.len(), 1);
+        let outage = &finished.quality.outages[0];
+        assert_eq!(
+            (outage.source, outage.device.as_str()),
+            ("microphone", "mic")
+        );
+        assert!((outage.from_secs - 1.0).abs() < 0.02 && outage.to_secs > 38.9);
+        let warnings = warnings.lock().unwrap();
+        assert_eq!(warnings.len(), 1);
+        assert!(
+            warnings[0].starts_with("Kayıt 38 sn boyunca ses almadı"),
+            "{}",
+            warnings[0]
+        );
+    }
+
+    #[test]
+    fn a_left_out_stretch_reads_naturally() {
+        assert_eq!(span_text(42.4), "42 sn");
+        assert_eq!(span_text(95.0), "2 dk");
+        assert_eq!(span_text(8.0 * 3600.0 + 125.0), "8 sa 2 dk");
     }
 
     #[test]
