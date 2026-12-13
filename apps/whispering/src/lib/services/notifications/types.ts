@@ -139,6 +139,15 @@ export type UnifiedNotificationOptions = {
 	 * @note Only applies to toast notifications, not OS notifications
 	 */
 	persist?: boolean;
+
+	/**
+	 * The recording the notification is about: clicking it opens that
+	 * recording in the app
+	 * @tauri Windows: the app's own silent notification; where that can't be
+	 *   shown, the plugin's (which a click doesn't report)
+	 * @others Ignored
+	 */
+	opensRecording?: string;
 };
 
 export type NotificationService = {

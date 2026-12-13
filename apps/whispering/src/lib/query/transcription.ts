@@ -56,6 +56,8 @@ export type SkippedTranscription =
 	| { kind: 'skipped'; reason: 'recording-deleted' }
 	/** Another transcription of this recording is already under way */
 	| { kind: 'skipped'; reason: 'already-transcribing' }
+	/** Asked from a notice, but the recording was sent since it appeared */
+	| { kind: 'skipped'; reason: 'already-transcribed' }
 	/** Silence was removed, but whether any audio is left couldn't be told */
 	| { kind: 'skipped'; reason: 'trim-unverified' }
 	/** Not sent without the user's OK (see `autoSendDecision`); the numbers
@@ -260,6 +262,13 @@ export function describeSkippedTranscription(skipped: SkippedTranscription): {
 					'This recording is already being transcribed, so it was not sent a second time.',
 				retry: null,
 			};
+		case 'already-transcribed':
+			return {
+				title: '✅ Already transcribed',
+				description:
+					"This recording was transcribed after this notice appeared, so it wasn't sent again. To send it again, use its button in Recordings.",
+				retry: null,
+			};
 		case 'awaiting-confirmation': {
 			const length =
 				skipped.originalSeconds === undefined
@@ -396,6 +405,11 @@ const inFlight = new SvelteSet<string>();
  * the first one has already finished and released */
 const bulk = new SvelteSet<'bulk'>();
 
+/** Saved recordings' successful transcriptions in this session, counted
+ * when the provider answers (paid for even if the transcript isn't stored).
+ * Memory is enough: a notice's button lives no longer. */
+const sent = new Map<string, number>();
+
 export const transcriptionInFlight = {
 	/** Reactive: components re-render when the recording is claimed or released */
 	has(recordingId: string): boolean {
@@ -415,6 +429,12 @@ export const transcriptionInFlight = {
 	batchRunning(): boolean {
 		return bulk.has('bulk');
 	},
+	/** How many times a saved recording's audio has been transcribed in this
+	 * session: a notice's button remembers it, so it doesn't resend a
+	 * recording sent since the notice appeared */
+	sentCount(recordingId: string): number {
+		return sent.get(recordingId) ?? 0;
+	},
 };
 
 export const transcription = {
@@ -431,17 +451,27 @@ export const transcription = {
 			recordingId,
 			useOriginalAudio = false,
 			approved,
+			unlessTranscribedSince,
 		}: {
 			recordingId: string;
 			/** Send the recording as is: no silence removal, no compression */
 			useOriginalAudio?: boolean;
 			/** The user's OK to a recording that waited for it */
 			approved?: { settings: string; ask: AskReason };
+			/** Asked from a notice: its `sentCount` when it appeared. Not sent
+			 * if the recording has been transcribed since. */
+			unlessTranscribedSince?: number;
 		}): Promise<Result<TranscriptionOutcome, WhisperingError>> => {
 			if (!transcriptionInFlight.claim(recordingId)) {
 				return Ok({ kind: 'skipped', reason: 'already-transcribing' });
 			}
 			try {
+				if (
+					unlessTranscribedSince !== undefined &&
+					transcriptionInFlight.sentCount(recordingId) > unlessTranscribedSince
+				) {
+					return Ok({ kind: 'skipped', reason: 'already-transcribed' });
+				}
 				return await transcribeAndUpdateRecording(recordingId, {
 					useOriginalAudio,
 					approved,
@@ -597,6 +627,8 @@ async function transcribeAndUpdateRecording(
 		return Ok(outcome);
 	}
 
+	// Paid for from here, whether or not the transcript can be stored
+	sent.set(recordingId, transcriptionInFlight.sentCount(recordingId) + 1);
 	const stored = recordings.update(recordingId, {
 		transcript: outcome.text,
 		transcriptionStatus: 'DONE',

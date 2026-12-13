@@ -862,11 +862,14 @@ export const actions = {
 			recordingId,
 			useOriginalAudio = false,
 			approved,
+			unlessTranscribedSince,
 		}: {
 			recordingId: string;
 			useOriginalAudio?: boolean;
 			/** The user's OK to a recording that waited for it */
 			approved?: { settings: string; ask: AskReason };
+			/** Asked from a notice: not sent if transcribed since it appeared */
+			unlessTranscribedSince?: number;
 		}) => {
 			const toastId = nanoid();
 			if (!recordings.get(recordingId)) {
@@ -890,6 +893,7 @@ export const actions = {
 					recordingId,
 					useOriginalAudio,
 					approved,
+					unlessTranscribedSince,
 				});
 			if (transcribeError) {
 				notifyTranscriptionError(toastId, transcribeError, {
@@ -1182,6 +1186,7 @@ const BULK_SKIP_LABELS: Record<SkippedTranscription['reason'], string> = {
 	'damaged-recording': 'incomplete',
 	'recording-deleted': 'deleted before sending',
 	'already-transcribing': 'already being transcribed',
+	'already-transcribed': 'already transcribed',
 	'trim-unverified': 'unchecked after trimming',
 	'awaiting-confirmation': 'waiting for your OK',
 };
@@ -1204,21 +1209,29 @@ function askReasonOf(reason: AskReason): AskReason {
 /**
  * The button a skipped transcription's notice offers: the OK to send a
  * recording that waited for it (good for the settings it was measured
- * with), or sending the original as is; none after an as-is send.
+ * with), or sending the original as is; none after an as-is send. Either
+ * sends nothing if the recording has been transcribed since the notice
+ * appeared (the notice may stay up long after).
  */
-function retryButton(
+export function retryButton(
 	recordingId: string,
 	skipped: SkippedTranscription,
 	{ sentAsIs = false }: { sentAsIs?: boolean } = {},
 ) {
 	const { retry } = describeSkippedTranscription(skipped);
+	// Read now, when the notice appears, not when the button is pressed
+	const unlessTranscribedSince = transcriptionInFlight.sentCount(recordingId);
 	if (retry === 'confirm' && skipped.reason === 'awaiting-confirmation') {
 		const approved = { settings: skipped.settings, ask: askReasonOf(skipped) };
 		return {
 			type: 'button',
 			label: 'Transcribe',
 			onClick: () => {
-				void actions.transcribeSavedRecording({ recordingId, approved });
+				void actions.transcribeSavedRecording({
+					recordingId,
+					approved,
+					unlessTranscribedSince,
+				});
 			},
 		} as const;
 	}
@@ -1230,11 +1243,31 @@ function retryButton(
 				void actions.transcribeSavedRecording({
 					recordingId,
 					useOriginalAudio: true,
+					unlessTranscribedSince,
 				});
 			},
 		} as const;
 	}
 	return undefined;
+}
+
+/**
+ * Whether a recording that wasn't sent automatically waits for the user:
+ * its notice then stays until dismissed and, on Windows, opens the
+ * recording when clicked. Not after trimming left no audio: an accidental
+ * press would leave a notice behind.
+ */
+export function holdsForUser(skipped: SkippedTranscription): boolean {
+	switch (skipped.reason) {
+		case 'awaiting-confirmation':
+		case 'compression-failed':
+		case 'trim-unverified':
+			return true;
+		case 'damaged-recording':
+			return skipped.savedAudio === 'some';
+		default:
+			return false;
+	}
 }
 
 /** Shows a transcription error in the given toast: our own errors as they
@@ -1448,6 +1481,12 @@ async function processRecordingPipeline({
 				title,
 				description: `${description} ${saved} is ${retry ? 'saved' : 'kept'} in Recordings.`,
 				action: retryButton(recording.id, outcome),
+				...(holdsForUser(outcome)
+					? {
+							persist: true,
+							opensRecording: recording.id,
+						}
+					: {}),
 			});
 			return;
 		}

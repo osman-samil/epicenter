@@ -14,6 +14,7 @@
 	import BottomNav from './_components/BottomNav.svelte';
 	import VerticalNav from './_components/VerticalNav.svelte';
 	import { registerRecorderWarnings } from './_layout-utils/register-recorder-warnings';
+	import { registerRecordingNotice } from './_layout-utils/register-recording-notice';
 
 	// Migrate old monolithic settings blob to per-key stores (one-time, idempotent),
 	// then rename a saved device entry listed under a new name (every start,
@@ -39,6 +40,9 @@
 	// rebuilt when the window crosses the narrow breakpoint). Once they are
 	// heard, a recording a reload lost track of is picked up again.
 	$effect(() => registerRecorderWarnings(restoreManualRecording));
+
+	// A clicked notice about a recording (Windows) opens that recording
+	$effect(() => registerRecordingNotice());
 
 	// The clipboard transformation window has no recording state, so this
 	// window plays its completion sound (silent during system audio capture)

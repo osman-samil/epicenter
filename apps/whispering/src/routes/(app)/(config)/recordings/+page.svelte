@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { createPersistedState } from '@epicenter/svelte';
+	import * as Alert from '@epicenter/ui/alert';
 	import { Badge } from '@epicenter/ui/badge';
 	import { Button, buttonVariants } from '@epicenter/ui/button';
 	import * as ButtonGroup from '@epicenter/ui/button-group';
@@ -43,7 +44,9 @@
 	} from '@tanstack/table-core';
 	import { type } from 'arktype';
 	import { format } from 'date-fns';
-	import { createRawSnippet } from 'svelte';
+	import { createRawSnippet, untrack } from 'svelte';
+	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
 	import TranscriptDialog from '$lib/components/copyable/TranscriptDialog.svelte';
 	import OpenFolderButton from '$lib/components/OpenFolderButton.svelte';
 	import { PATHS } from '$lib/constants/paths';
@@ -232,10 +235,32 @@
 	let pagination = $state<PaginationState>({ pageIndex: 0, pageSize: 10 });
 	let globalFilter = $state('');
 
+	/** The recording a clicked notice opened (`?recording=<id>`): shown alone,
+	 * with the search and filters set aside until all are shown again */
+	const openedId = $derived(page.url.searchParams.get('recording'));
+	const openedExists = $derived(
+		openedId !== null && recordings.get(openedId) !== undefined,
+	);
+	const shownRecordings = $derived(
+		openedId === null
+			? recordings.sorted
+			: recordings.sorted.filter((recording) => recording.id === openedId),
+	);
+	/** One array, so the table doesn't see a new filter on every read */
+	const NO_COLUMN_FILTERS: ColumnFiltersState = [];
+	$effect(() => {
+		openedId;
+		// Its single row is on the first page
+		pagination = {
+			pageIndex: 0,
+			pageSize: untrack(() => pagination.pageSize),
+		};
+	});
+
 	const table = createSvelteTable({
 		getRowId: (originalRow) => originalRow.id,
 		get data() {
-			return recordings.sorted;
+			return shownRecordings;
 		},
 		columns,
 		getCoreRowModel: getCoreRowModel(),
@@ -289,7 +314,7 @@
 				return sorting.current;
 			},
 			get columnFilters() {
-				return columnFilters;
+				return openedId === null ? columnFilters : NO_COLUMN_FILTERS;
 			},
 			get columnVisibility() {
 				return columnVisibility.current;
@@ -301,7 +326,7 @@
 				return pagination;
 			},
 			get globalFilter() {
-				return globalFilter;
+				return openedId === null ? globalFilter : '';
 			},
 		},
 	});
@@ -348,13 +373,33 @@
 		</SectionHeader.Description>
 	</SectionHeader.Root>
 	<Card class="flex flex-col gap-4 p-6">
+		{#if openedId !== null}
+			<Alert.Root>
+				<Alert.Description
+					class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"
+				>
+					{openedExists
+						? 'Showing the recording from the notice.'
+						: 'That recording no longer exists.'}
+					<Button
+						variant="outline"
+						size="sm"
+						onclick={() => goto('/recordings', { replaceState: true })}
+					>
+						Show all recordings
+					</Button>
+				</Alert.Description>
+			</Alert.Root>
+		{/if}
 		<div class="flex flex-col md:flex-row items-center justify-between gap-2">
-			<Input
-				placeholder="Filter transcripts..."
-				type="text"
-				class="w-full md:max-w-sm"
-				bind:value={globalFilter}
-			/>
+			{#if openedId === null}
+				<Input
+					placeholder="Filter transcripts..."
+					type="text"
+					class="w-full md:max-w-sm"
+					bind:value={globalFilter}
+				/>
+			{/if}
 			<div class="flex w-full items-center justify-between gap-2">
 				{#if selectedRecordingRows.length > 0}
 					<Button
@@ -531,26 +576,28 @@
 								<Empty.Root class="py-8">
 									<Empty.Header>
 										<Empty.Media variant="icon">
-											{#if globalFilter}
+											{#if globalFilter || openedId !== null}
 												<SearchIcon />
 											{:else}
 												<MicIcon />
 											{/if}
 										</Empty.Media>
 										<Empty.Title>
-											{#if globalFilter}
+											{#if globalFilter || openedId !== null}
 												No recordings found
 											{:else}
 												No recordings yet
 											{/if}
 										</Empty.Title>
-										<Empty.Description>
-											{#if globalFilter}
-												Try adjusting your search or filters.
-											{:else}
-												Start recording to add one.
-											{/if}
-										</Empty.Description>
+										{#if openedId === null}
+											<Empty.Description>
+												{#if globalFilter}
+													Try adjusting your search or filters.
+												{:else}
+													Start recording to add one.
+												{/if}
+											</Empty.Description>
+										{/if}
 									</Empty.Header>
 								</Empty.Root>
 							</Table.Cell>

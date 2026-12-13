@@ -25,6 +25,9 @@ use transcription::{
     transcribe_audio_moonshine, transcribe_audio_parakeet, transcribe_audio_whisper, ModelManager,
 };
 
+pub mod notice;
+use notice::show_recording_notice;
+
 pub mod windows_path;
 use windows_path::fix_windows_path;
 
@@ -182,6 +185,8 @@ pub async fn run() {
         start_recording,
         stop_recording,
         cancel_recording,
+        // Notice that opens a recording when clicked (Windows)
+        show_recording_notice,
         transcribe_audio_whisper,
         transcribe_audio_parakeet,
         transcribe_audio_moonshine,

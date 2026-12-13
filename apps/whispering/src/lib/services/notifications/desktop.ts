@@ -1,3 +1,4 @@
+import { invoke } from '@tauri-apps/api/core';
 import {
 	active,
 	isPermissionGranted,
@@ -13,6 +14,33 @@ import {
 	NotificationError,
 	toTauriNotification,
 } from './types';
+
+/**
+ * Shows the app's own notification about a recording, which opens the
+ * recording when clicked (Windows only). False when it wasn't shown.
+ *
+ * The plugin doesn't list it among its active notifications, so `clear`
+ * leaves it be.
+ */
+async function showRecordingNotice(
+	options: UnifiedNotificationOptions,
+	recordingId: string,
+): Promise<boolean> {
+	try {
+		await invoke('show_recording_notice', {
+			title: options.title,
+			body: options.description,
+			recordingId,
+		});
+		return true;
+	} catch (error) {
+		console.warn(
+			'[Notification] Recording notice not shown, using the plain one:',
+			error,
+		);
+		return false;
+	}
+}
 
 /**
  * Creates a desktop notification service implementation using Tauri's notification plugin.
@@ -68,13 +96,20 @@ export function createNotificationServiceDesktop(): NotificationService {
 						const permission = await requestPermission();
 						permissionGranted = permission === 'granted';
 					}
-					if (permissionGranted) {
-						const tauriOptions = toTauriNotification(options);
-						sendNotification({
-							...tauriOptions,
-							id, // Override with our numeric id
-						});
+					if (!permissionGranted) return;
+					// A notification about a recording opens it when clicked; where
+					// that one can't be shown, the plugin's below is
+					if (
+						options.opensRecording &&
+						(await showRecordingNotice(options, options.opensRecording))
+					) {
+						return;
 					}
+					const tauriOptions = toTauriNotification(options);
+					sendNotification({
+						...tauriOptions,
+						id, // Override with our numeric id
+					});
 				},
 				catch: (error) => NotificationError.SendFailed({ cause: error }),
 			});
