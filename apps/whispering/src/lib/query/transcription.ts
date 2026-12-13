@@ -60,6 +60,8 @@ export type SkippedTranscription =
 	| { kind: 'skipped'; reason: 'already-transcribing' }
 	/** Asked from a notice, but the recording was sent since it appeared */
 	| { kind: 'skipped'; reason: 'already-transcribed' }
+	/** Meant for one provider only, but it would go to another by now */
+	| { kind: 'skipped'; reason: 'provider-changed' }
 	/** Silence was removed, but whether any audio is left couldn't be told */
 	| { kind: 'skipped'; reason: 'trim-unverified' }
 	/** Not sent without the user's OK (see `autoSendDecision`); the numbers
@@ -89,6 +91,21 @@ export type AskReason =
 	| { why: 'long-recording'; ownSpeechSeconds?: number }
 	/** Its length isn't known, so it isn't taken for a short one */
 	| { why: 'unknown-length' };
+
+/** An ask reason without the decision it came with */
+export function askReasonOf(reason: AskReason): AskReason {
+	switch (reason.why) {
+		case 'little-speech':
+			return { why: 'little-speech', speechShare: reason.speechShare };
+		case 'long-recording':
+			return {
+				why: 'long-recording',
+				ownSpeechSeconds: reason.ownSpeechSeconds,
+			};
+		case 'unknown-length':
+			return { why: 'unknown-length' };
+	}
+}
 
 /**
  * When a recording goes out on its own. Thresholds to be tuned on real
@@ -269,6 +286,13 @@ export function describeSkippedTranscription(skipped: SkippedTranscription): {
 				title: '✅ Already transcribed',
 				description:
 					"This recording was transcribed after this notice appeared, so it wasn't sent again. To send it again, use its button in Recordings.",
+				retry: null,
+			};
+		case 'provider-changed':
+			return {
+				title: '↪️ Provider changed',
+				description:
+					'The transcription provider has changed since you agreed to send this recording, so nothing was sent.',
 				retry: null,
 			};
 		case 'awaiting-confirmation': {
@@ -474,12 +498,16 @@ export const transcription = {
 		mutationFn: async ({
 			recordingId,
 			useOriginalAudio = false,
+			onlyTo,
 			approved,
 			unlessTranscribedSince,
 		}: {
 			recordingId: string;
 			/** Send the recording as is: no silence removal, no compression */
 			useOriginalAudio?: boolean;
+			/** The provider the user agreed to: not sent if it would go to
+			 * another by the time it is sent */
+			onlyTo?: string;
 			/** The user's OK to a recording that waited for it */
 			approved?: { settings: string; ask: AskReason };
 			/** Asked from a notice: its `sentCount` when it appeared. Not sent
@@ -498,6 +526,7 @@ export const transcription = {
 				}
 				return await transcribeAndUpdateRecording(recordingId, {
 					useOriginalAudio,
+					onlyTo,
 					approved,
 				});
 			} finally {
@@ -581,9 +610,11 @@ async function transcribeAndUpdateRecording(
 	recordingId: string,
 	{
 		useOriginalAudio = false,
+		onlyTo,
 		approved,
 	}: {
 		useOriginalAudio?: boolean;
+		onlyTo?: string;
 		approved?: { settings: string; ask: AskReason };
 	} = {},
 ): Promise<Result<TranscriptionOutcome, WhisperingError>> {
@@ -623,6 +654,7 @@ async function transcribeAndUpdateRecording(
 	try {
 		result = await transcribeBlob(audio, {
 			useOriginalAudio,
+			onlyTo,
 			durationSeconds: current.duration,
 			stillWanted: isWanted,
 			speech: current.speech,
@@ -663,12 +695,36 @@ async function transcribeAndUpdateRecording(
 					: 'The transcript could not be saved to the recording.',
 			action: {
 				type: 'more-details',
-				error: { recordingId, transcript: outcome.text, update: stored },
+				error: {
+					recordingId,
+					transcript: outcome.text,
+					update: stored,
+				} satisfies UnstoredTranscript,
 			},
 		});
 	}
 	return Ok(outcome);
 }
+
+/**
+ * The transcript in the error of a recording that was transcribed (and paid
+ * for) but couldn't keep it; undefined for any other error
+ */
+export function unstoredTranscript(error: unknown): string | undefined {
+	const { action } = error as Partial<WhisperingError>;
+	if (action?.type !== 'more-details') return undefined;
+	const details = action.error as Partial<UnstoredTranscript> | undefined;
+	return details?.update && typeof details.transcript === 'string'
+		? details.transcript
+		: undefined;
+}
+
+type UnstoredTranscript = {
+	recordingId: string;
+	transcript: string;
+	/** Why the recording didn't take it */
+	update: unknown;
+};
 
 /**
  * A saved recording's audio: its file when it has one, so FFmpeg reads it
@@ -728,6 +784,7 @@ export async function transcribeBlob(
 	audio: AudioSource,
 	{
 		useOriginalAudio = false,
+		onlyTo,
 		durationSeconds,
 		sourcePath,
 		stillWanted,
@@ -736,6 +793,8 @@ export async function transcribeBlob(
 		approved,
 	}: {
 		useOriginalAudio?: boolean;
+		/** The provider the user agreed to, if to one only */
+		onlyTo?: string;
 		durationSeconds?: number;
 		sourcePath?: string;
 		stillWanted?: () => boolean;
@@ -751,6 +810,11 @@ export async function transcribeBlob(
 	} = {},
 ): Promise<Result<TranscriptionOutcome, WhisperingError>> {
 	const selectedService = settings.get('transcription.service');
+	// Checked against the very value the audio is sent by: the setting may
+	// have changed while a saved recording's audio was looked up
+	if (onlyTo !== undefined && onlyTo !== selectedService) {
+		return Ok({ kind: 'skipped', reason: 'provider-changed' });
+	}
 	const compressing =
 		!useOriginalAudio && settings.get('transcription.compressionEnabled');
 	const compressionOptions = settings.get('transcription.compressionOptions');

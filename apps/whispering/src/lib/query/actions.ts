@@ -39,6 +39,7 @@ import { sound } from './sound';
 import { text } from './text';
 import {
 	type AskReason,
+	askReasonOf,
 	autoSendDecision,
 	describeSkippedTranscription,
 	type SkippedTranscription,
@@ -1199,24 +1200,10 @@ const BULK_SKIP_LABELS: Record<SkippedTranscription['reason'], string> = {
 	'recording-deleted': 'deleted before sending',
 	'already-transcribing': 'already being transcribed',
 	'already-transcribed': 'already transcribed',
+	'provider-changed': 'for another provider',
 	'trim-unverified': 'unchecked after trimming',
 	'awaiting-confirmation': 'waiting for your OK',
 };
-
-/** An ask reason without the decision it came with */
-function askReasonOf(reason: AskReason): AskReason {
-	switch (reason.why) {
-		case 'little-speech':
-			return { why: 'little-speech', speechShare: reason.speechShare };
-		case 'long-recording':
-			return {
-				why: 'long-recording',
-				ownSpeechSeconds: reason.ownSpeechSeconds,
-			};
-		case 'unknown-length':
-			return { why: 'unknown-length' };
-	}
-}
 
 /**
  * The button a skipped transcription's notice offers: the OK to send a
