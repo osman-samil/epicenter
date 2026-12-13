@@ -1460,7 +1460,16 @@ async function processRecordingPipeline({
 					});
 
 		// Await transcription first (latency-critical path)
-		const { data: outcome, error: transcribeError } = await transcribePromise;
+		const { data: outcome, error: transcribeError } =
+			await transcribePromise.catch((cause) =>
+				// Nothing it should do, but the recording must still be marked and
+				// the user told
+				WhisperingErr({
+					title: '❌ Failed to transcribe recording',
+					description: 'Your recording could not be transcribed.',
+					action: { type: 'more-details', error: cause },
+				}),
+			);
 
 		if (transcribeError) {
 			// Transcription failed - update status
