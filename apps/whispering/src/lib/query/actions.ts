@@ -5,6 +5,7 @@ import { rpc } from '$lib/query';
 import { defineMutation } from '$lib/query/client';
 import { WhisperingErr, type WhisperingError } from '$lib/result';
 import { services } from '$lib/services';
+import { type AudioSource, loadAudio } from '$lib/services/blob-store/types';
 import { currentNativeRecording } from '$lib/services/desktop/recorder/cpal';
 import {
 	hasQualityNotes,
@@ -501,7 +502,7 @@ async function stopHolding(release: () => boolean): Promise<void> {
 	// Pipeline runs after mutex is released - new recordings can start
 	// while transcription/transformation are in progress
 	await processRecordingPipeline({
-		blob,
+		audio: blob,
 		recordingId,
 		// What the recorder wrote; otherwise the wall-clock length
 		durationSeconds:
@@ -703,7 +704,7 @@ const startVadRecording = defineMutation({
 					});
 
 					await processRecordingPipeline({
-						blob,
+						audio: blob,
 						origin: 'vad',
 						toastId,
 						completionTitle: '✨ Voice activated capture complete!',
@@ -1049,7 +1050,7 @@ export const actions = {
 					// Each file gets its own toast notification
 					const toastId = nanoid();
 					await processRecordingPipeline({
-						blob: audioBlob,
+						audio: audioBlob,
 						origin: 'upload',
 						toastId,
 						completionTitle: '📁 File uploaded successfully!',
@@ -1299,9 +1300,10 @@ function isWhisperingError(error: unknown): error is WhisperingError {
 }
 
 /** The skip outcome for a damaged recording; the file's own bytes tell
- * whether any audio was saved before the failure. */
+ * whether any audio was saved before the failure. Audio still in a file is
+ * read for that. */
 async function skipDamagedRecording(
-	blob: Blob,
+	audio: AudioSource,
 	quality: RecordingQuality | undefined,
 ): Promise<Ok<TranscriptionOutcome>> {
 	const message =
@@ -1312,7 +1314,10 @@ async function skipDamagedRecording(
 	// audio, whatever the header (maybe never updated) claims. A header that
 	// can't be parsed, or a file that can't be read, leaves it unknown.
 	const { data: saved } = await tryAsync({
-		try: () => wavAudioOnDisk(blob),
+		try: async () => {
+			const { data: blob, error } = await loadAudio(audio);
+			return error ? null : await wavAudioOnDisk(blob);
+		},
 		catch: () => Ok(null),
 	});
 	const savedAudio =
@@ -1326,7 +1331,7 @@ async function skipDamagedRecording(
 }
 
 async function processRecordingPipeline({
-	blob,
+	audio,
 	recordingId,
 	durationSeconds,
 	sourcePath,
@@ -1337,7 +1342,8 @@ async function processRecordingPipeline({
 	completionTitle,
 	completionDescription,
 }: {
-	blob: Blob;
+	/** The audio, in memory or still only in its file */
+	audio: AudioSource;
 	/** Where the audio came from: a recording started by hand (any method;
 	 * only the native one measures speech), a voice-activated capture, or an
 	 * uploaded file */
@@ -1347,7 +1353,7 @@ async function processRecordingPipeline({
 	recordingId?: string;
 	/** Length of the audio in seconds, when known */
 	durationSeconds?: number;
-	/** The file the recorder wrote the blob to, if any */
+	/** The file the recorder wrote a blob's audio to, if any */
 	sourcePath?: string;
 	/** What went wrong while recording (native recorder only) */
 	quality?: RecordingQuality;
@@ -1385,7 +1391,7 @@ async function processRecordingPipeline({
 	// Tracked so a deletion of this recording waits for the file to be saved
 	const saveAudioPromise = trackAudioSave(
 		recording.id,
-		services.blobs.audio.save(recording.id, blob, { sourcePath }),
+		services.blobs.audio.save(recording.id, audio, { sourcePath }),
 	);
 	/** Gone, or being deleted (its row stays until its audio is gone) */
 	const isWanted = () =>
@@ -1410,8 +1416,8 @@ async function processRecordingPipeline({
 		> = !claimed
 			? Promise.resolve(Ok({ kind: 'skipped', reason: 'already-transcribing' }))
 			: isDamagedRecording(quality)
-				? skipDamagedRecording(blob, quality)
-				: transcribeBlob(blob, {
+				? skipDamagedRecording(audio, quality)
+				: transcribeBlob(audio, {
 						durationSeconds,
 						sourcePath,
 						// Deleted while being compressed: not sent
