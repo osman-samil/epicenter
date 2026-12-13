@@ -150,17 +150,19 @@ async function sendApproved(
 	skipped: HeldTranscription,
 	provider: string,
 ) {
-	const { data: outcome, error } = await transcription.transcribeRecording(
-		skipped.reason === 'awaiting-confirmation'
+	const { data: outcome, error } = await transcription.transcribeRecording({
+		recordingId,
+		// The one the card named, which needn't be the one it was measured for
+		onlyTo: provider,
+		...(skipped.reason === 'awaiting-confirmation'
 			? {
-					recordingId,
 					approved: {
 						settings: skipped.settings,
 						ask: askReasonOf(skipped),
 					},
 				}
-			: { recordingId, useOriginalAudio: true, onlyTo: provider },
-	);
+			: { useOriginalAudio: true }),
+	});
 
 	if (error) {
 		const transcript = unstoredTranscript(error);
