@@ -55,13 +55,12 @@ pub async fn init_recording_session(
     device_identifier: String,
     recording_id: String,
     output_folder: String,
-    sample_rate: Option<u32>,
     state: State<'_, AppData>,
     app_handle: tauri::AppHandle,
 ) -> Result<()> {
     info!(
-        "Initializing recording session: device={}, id={}, folder={}, sample_rate={:?}",
-        device_identifier, recording_id, output_folder, sample_rate
+        "Initializing recording session: device={}, id={}, folder={}",
+        device_identifier, recording_id, output_folder
     );
 
     // Use the provided output folder
@@ -112,7 +111,6 @@ pub async fn init_recording_session(
         }
     });
 
-    // Initialize the session with optional sample rate
     let mut recorder = state
         .recorder
         .lock()
@@ -121,7 +119,6 @@ pub async fn init_recording_session(
         device_identifier,
         recordings_dir,
         recording_id,
-        sample_rate,
         speech_model,
         on_warning,
     )

@@ -52,10 +52,6 @@ const DEVICE_DEFINITIONS = {
 		DEFAULT_BITRATE_KBPS,
 	),
 	'recording.cpal.outputFolder': defineEntry(type('string | null'), null),
-	'recording.cpal.sampleRate': defineEntry(
-		type("'16000' | '44100' | '48000'"),
-		'16000',
-	),
 	'recording.ffmpeg.globalOptions': defineEntry(
 		type('string'),
 		FFMPEG_DEFAULT_GLOBAL_OPTIONS,

@@ -1,6 +1,6 @@
 use crate::recorder::engine::{Engine, RecordingQuality, WarningSink};
 use crate::recorder::system_audio;
-use crate::recorder::vad::SpeechStats;
+use crate::recorder::vad::{self, SpeechStats};
 use crate::recorder::wav_writer::WavWriter;
 use cpal::traits::{DeviceTrait, HostTrait};
 use log::{debug, info, warn};
@@ -10,9 +10,14 @@ use std::path::PathBuf;
 /// Simple result type using String for errors
 pub type Result<T> = std::result::Result<T, String>;
 
-/// Every recording is written as mono at this rate unless the frontend asks
-/// for another one; transcription services expect 16 kHz speech
-const DEFAULT_SAMPLE_RATE: u32 = 16_000;
+/// Every recording is written as mono at this rate, whatever the devices
+/// run at: transcription services expect 16 kHz speech, and more would only
+/// make larger files
+const SAMPLE_RATE: u32 = 16_000;
+
+// The speech detector only runs at its own rate; at any other, recordings
+// would silently go unmeasured
+const _: () = assert!(SAMPLE_RATE == vad::SAMPLE_RATE);
 
 /// Audio recording metadata - returned to frontend
 #[derive(Debug, Clone, Serialize)]
@@ -130,7 +135,6 @@ impl RecorderState {
         device_name: String,
         output_folder: PathBuf,
         recording_id: String,
-        preferred_sample_rate: Option<u32>,
         speech_model: Option<PathBuf>,
         on_warning: WarningSink,
     ) -> Result<()> {
@@ -146,10 +150,7 @@ impl RecorderState {
         }
 
         let file_path = output_folder.join(format!("{}.wav", recording_id));
-        let mut spec = system_audio::capture_spec(
-            &device_name,
-            preferred_sample_rate.unwrap_or(DEFAULT_SAMPLE_RATE),
-        );
+        let mut spec = system_audio::capture_spec(&device_name, SAMPLE_RATE);
         spec.speech_model = speech_model;
         let captures_system_audio = spec.system_audio;
 
@@ -321,7 +322,6 @@ mod tests {
             device.to_string(),
             folder.clone(),
             id.to_string(),
-            None,
             None,
             Box::new(|_| {}),
         )

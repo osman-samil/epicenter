@@ -381,7 +381,6 @@ const DEVICE_KEY_MAP: readonly { oldKey: string; newKey: string }[] = [
 		oldKey: 'recording.cpal.outputFolder',
 		newKey: 'recording.cpal.outputFolder',
 	},
-	{ oldKey: 'recording.cpal.sampleRate', newKey: 'recording.cpal.sampleRate' },
 	{
 		oldKey: 'recording.ffmpeg.globalOptions',
 		newKey: 'recording.ffmpeg.globalOptions',

@@ -331,7 +331,6 @@ export const recorder = {
 						// The same selection the system audio check used
 						selectedDeviceId: parseDeviceId(selectedCpalDeviceId),
 						outputFolder,
-						sampleRate: deviceConfig.get('recording.cpal.sampleRate'),
 					},
 				} as const;
 

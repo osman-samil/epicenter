@@ -8,7 +8,6 @@
 	import {
 		BITRATE_OPTIONS,
 		RECORDING_MODE_OPTIONS,
-		SAMPLE_RATE_OPTIONS,
 	} from '$lib/constants/audio';
 	import { IS_LINUX, IS_MACOS, PLATFORM_TYPE } from '$lib/constants/platform';
 	import { TRANSCRIPTION_SERVICE_ID_TO_LABEL } from '$lib/constants/transcription';
@@ -37,12 +36,6 @@
 		)?.label,
 	);
 
-	const sampleRateLabel = $derived(
-		SAMPLE_RATE_OPTIONS.find(
-			(o) => o.value === deviceConfig.get('recording.cpal.sampleRate'),
-		)?.label,
-	);
-
 	const bitrateLabel = $derived(
 		BITRATE_OPTIONS.find(
 			(o) => o.value === deviceConfig.get('recording.navigator.bitrateKbps'),
@@ -54,8 +47,8 @@
 			value: 'cpal',
 			label: 'CPAL',
 			description: IS_MACOS
-				? 'Native Rust audio method. Records uncompressed WAV, reliable with shortcuts. Works with all transcription methods.'
-				: 'Native Rust audio method. Records uncompressed WAV format. Works with all transcription methods.',
+				? 'Native Rust audio method. Records 16 kHz mono WAV, reliable with shortcuts. Works with all transcription methods.'
+				: 'Native Rust audio method. Records 16 kHz mono WAV. Works with all transcription methods.',
 		},
 		{
 			value: 'ffmpeg',
@@ -392,31 +385,7 @@
 						(v) => deviceConfig.set('recording.ffmpeg.outputOptions', v)}
 				/>
 			{:else}
-				<!-- CPAL method settings -->
-				<Field.Field>
-					<Field.Label for="sample-rate">Sample Rate</Field.Label>
-					<Select.Root
-						type="single"
-						bind:value={() => deviceConfig.get('recording.cpal.sampleRate'),
-							(selected) => {
-								if (selected)
-							deviceConfig.set('recording.cpal.sampleRate', selected);
-							}}
-					>
-						<Select.Trigger id="sample-rate" class="w-full">
-							{sampleRateLabel ?? 'Select sample rate'}
-						</Select.Trigger>
-						<Select.Content>
-							{#each SAMPLE_RATE_OPTIONS as item}
-								<Select.Item value={item.value} label={item.label} />
-							{/each}
-						</Select.Content>
-					</Select.Root>
-					<Field.Description>
-						Higher sample rates provide better quality but create larger files
-					</Field.Description>
-				</Field.Field>
-
+				<!-- CPAL method settings (no sample rate: always 16 kHz mono) -->
 				<Field.Field>
 					<Field.Label for="output-folder">Recording Output Folder</Field.Label>
 					<DesktopOutputFolder></DesktopOutputFolder>

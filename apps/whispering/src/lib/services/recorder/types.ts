@@ -81,12 +81,12 @@ type BaseRecordingParams = {
 };
 
 /**
- * CPAL (native Rust) recording parameters
+ * CPAL (native Rust) recording parameters. No sample rate: the native
+ * recorder always writes 16 kHz mono.
  */
 export type CpalRecordingParams = BaseRecordingParams & {
 	method: 'cpal';
 	outputFolder: string;
-	sampleRate: string;
 };
 
 /**

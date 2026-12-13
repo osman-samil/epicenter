@@ -236,7 +236,7 @@ export const CpalRecorderServiceLive: RecorderService = {
 	 * Starts a recording session with the specified parameters.
 	 * Handles device selection, fallback logic, and recording initialization.
 	 *
-	 * @param params - Recording parameters including device ID, recording ID, output folder, and sample rate
+	 * @param params - Recording parameters including device ID, recording ID and output folder
 	 * @param callbacks - Callback functions for status updates
 	 */
 	startRecording: async (
@@ -244,7 +244,6 @@ export const CpalRecorderServiceLive: RecorderService = {
 			selectedDeviceId,
 			recordingId,
 			outputFolder,
-			sampleRate,
 		}: CpalRecordingParams,
 		{ sendStatus },
 	): Promise<Result<StartedRecording, RecorderError>> => {
@@ -270,18 +269,12 @@ export const CpalRecorderServiceLive: RecorderService = {
 					: 'Initializing your recording session and checking microphone access...',
 		});
 
-		// Convert sample rate string to number if provided
-		const sampleRateNum = sampleRate
-			? Number.parseInt(sampleRate, 10)
-			: undefined;
-
 		const { error: initRecordingSessionError } = await invoke(
 			'init_recording_session',
 			{
 				deviceIdentifier,
 				recordingId,
 				outputFolder,
-				sampleRate: sampleRateNum,
 			},
 		);
 		if (initRecordingSessionError) {
