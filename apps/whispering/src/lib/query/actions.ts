@@ -30,6 +30,7 @@ import { delivery } from './delivery';
 import { notify } from './notify';
 import { currentRecordingId, recorder, restoreRecording } from './recorder';
 import { isBeingDeleted, trackAudioSave } from './recording-deletion';
+import { holdRecording, holdsForUser } from './recording-hold';
 import {
 	clearLongRecordingReminder,
 	remindWhenLong,
@@ -1262,25 +1263,6 @@ export function retryButton(
 	return undefined;
 }
 
-/**
- * Whether a recording that wasn't sent automatically waits for the user:
- * its notice then stays until dismissed and, on Windows, opens the
- * recording when clicked. Not after trimming left no audio: an accidental
- * press would leave a notice behind.
- */
-export function holdsForUser(skipped: SkippedTranscription): boolean {
-	switch (skipped.reason) {
-		case 'awaiting-confirmation':
-		case 'compression-failed':
-		case 'trim-unverified':
-			return true;
-		case 'damaged-recording':
-			return skipped.savedAudio === 'some';
-		default:
-			return false;
-	}
-}
-
 /** Shows a transcription error in the given toast: our own errors as they
  * are (a warning stays a warning), anything else as the fallback with its
  * details */
@@ -1549,6 +1531,7 @@ async function processRecordingPipeline({
 				});
 				return;
 			}
+			holdRecording(recording.id, outcome);
 			notify.info({
 				id: transcribeToastId,
 				title,

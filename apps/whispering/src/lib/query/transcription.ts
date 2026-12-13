@@ -21,6 +21,7 @@ import { recordings } from '$lib/state/recordings.svelte';
 import { settings } from '$lib/state/settings.svelte';
 import { notify } from './notify';
 import { isBeingDeleted } from './recording-deletion';
+import { holdRecording } from './recording-hold';
 import { deepgramErrorToWhisperingErr } from './transcription-errors/deepgram';
 import { elevenlabsErrorToWhisperingErr } from './transcription-errors/elevenlabs';
 import { groqErrorToWhisperingErr } from './transcription-errors/groq';
@@ -571,7 +572,8 @@ async function transcribeInTurn(recordingIds: string[]) {
 /**
  * Transcribes a saved recording and writes the result to it: the transcript
  * and DONE, or FAILED on an error. When nothing was sent, the transcript and
- * status it had are kept. The recording is read when its turn comes, so one
+ * status it had are kept, and it waits for the user if that is why (see
+ * recording-hold.ts). The recording is read when its turn comes, so one
  * deleted meanwhile isn't sent; the caller must hold it in
  * `transcriptionInFlight`.
  */
@@ -640,6 +642,7 @@ async function transcribeAndUpdateRecording(
 	if (outcome.kind === 'skipped') {
 		// Nothing was sent: keep the transcript and status it had
 		recordings.update(recordingId, { transcriptionStatus: previousStatus });
+		holdRecording(recordingId, outcome);
 		return Ok(outcome);
 	}
 
@@ -648,6 +651,7 @@ async function transcribeAndUpdateRecording(
 	const stored = recordings.update(recordingId, {
 		transcript: outcome.text,
 		transcriptionStatus: 'DONE',
+		hold: undefined,
 	});
 	if (stored.status !== 'updated') {
 		// Paid for but not kept: the text stays reachable from the error
