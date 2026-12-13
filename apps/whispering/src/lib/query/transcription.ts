@@ -12,6 +12,7 @@ import {
 	WhisperingWarningErr,
 } from '$lib/result';
 import { services } from '$lib/services';
+import { type AudioSource, loadAudio } from '$lib/services/blob-store/types';
 import { desktopServices } from '$lib/services/desktop';
 import { trimsSilence } from '$lib/services/desktop/recorder/ffmpeg';
 import type { SpeechStats } from '$lib/services/recorder/types';
@@ -302,16 +303,25 @@ export function describeSkippedTranscription(skipped: SkippedTranscription): {
 }
 
 /**
+ * Bytes at the start of a WAV file searched for its `fmt ` and `data` chunk
+ * headers. A WAV file with no audio frames ends within them, so a longer
+ * file is never an empty one.
+ */
+const WAV_HEADER_SCAN_BYTES = 512;
+
+/**
  * Complete audio frames actually present after a WAV file's data chunk
  * header, whatever the header claims (a file that wasn't closed properly may
  * claim more or less); a trailing partial frame doesn't count. Null when the
  * blob isn't a WAV file with a valid `fmt ` chunk followed by a `data` chunk
- * in its first 512 bytes.
+ * in its first `WAV_HEADER_SCAN_BYTES`.
  */
 export async function wavAudioOnDisk(
 	blob: Blob,
 ): Promise<{ frames: number; seconds: number } | null> {
-	const header = new DataView(await blob.slice(0, 512).arrayBuffer());
+	const header = new DataView(
+		await blob.slice(0, WAV_HEADER_SCAN_BYTES).arrayBuffer(),
+	);
 	const tag = (offset: number) =>
 		String.fromCharCode(
 			header.getUint8(offset),
@@ -354,7 +364,9 @@ export async function wavAudioOnDisk(
  * still has bytes after it). Anything else counts as not empty.
  */
 export async function isEmptyWav(blob: Blob): Promise<boolean> {
-	const header = new DataView(await blob.slice(0, 512).arrayBuffer());
+	const header = new DataView(
+		await blob.slice(0, WAV_HEADER_SCAN_BYTES).arrayBuffer(),
+	);
 	const tag = (offset: number) =>
 		String.fromCharCode(
 			header.getUint8(offset),
@@ -375,6 +387,17 @@ export async function isEmptyWav(blob: Blob): Promise<boolean> {
 		offset += 8 + size + (size % 2);
 	}
 	return false;
+}
+
+/**
+ * Whether audio holds nothing to send: no bytes, or a WAV file with no
+ * frames (only a file this short can be one, so a longer one isn't checked).
+ */
+async function isEmptySource(audio: Blob): Promise<boolean> {
+	return (
+		audio.size === 0 ||
+		(audio.size <= WAV_HEADER_SCAN_BYTES && (await isEmptyWav(audio)))
+	);
 }
 
 const transcriptionKeys = {
@@ -651,20 +674,24 @@ async function transcribeAndUpdateRecording(
 }
 
 /**
- * Transcribe an audio blob directly without any database operations.
+ * Transcribe audio directly without any database operations.
  * Use this when you need parallel execution and will handle DB updates separately.
  *
- * With `useOriginalAudio`, the blob is sent as is (no silence removal, no
+ * Audio still in a file is compressed where it is and read into memory only
+ * when its original is sent (or, for a file small enough to be an empty
+ * WAV, to check that), and then only once.
+ *
+ * With `useOriginalAudio`, the audio is sent as is (no silence removal, no
  * compression), e.g. when the user asks to send a recording that silence
  * removal emptied. `durationSeconds`, when known, decides whether a failed
  * compression may fall back to sending the original on its own.
- * `sourcePath`, the file the blob was read from, lets FFmpeg read it directly
+ * `sourcePath`, the file a blob was read from, lets FFmpeg read it directly
  * instead of a temporary copy. `stillWanted` is asked right before the paid
- * request (compression can take a while): false skips it as
+ * request (compression or reading can take a while): false skips it as
  * `recording-deleted`.
  */
 export async function transcribeBlob(
-	blob: Blob,
+	audio: AudioSource,
 	{
 		useOriginalAudio = false,
 		durationSeconds,
@@ -710,14 +737,44 @@ export async function transcribeBlob(
 		provider: selectedService,
 	});
 
+	// Where the audio is on disk, if it is: FFmpeg reads it there
+	const filePath = audio instanceof Blob ? sourcePath : audio.path;
+	// The audio's bytes, read at most once
+	let loaded = audio instanceof Blob ? audio : undefined;
+	const readAudio = async (): Promise<Result<Blob, WhisperingError>> => {
+		if (loaded) return Ok(loaded);
+		const { data, error } = await loadAudio(audio);
+		if (error) {
+			// The file stays where it is
+			return WhisperingErr({
+				title: '❌ Recording could not be read',
+				description: filePath
+					? `It is saved at ${filePath}, but couldn't be loaded for transcription.`
+					: "It couldn't be loaded for transcription.",
+				action: { type: 'more-details', error },
+			});
+		}
+		loaded = data;
+		return Ok(data);
+	};
+
 	// A recording stopped before any audio was written: nothing to send,
-	// with or without compression
-	if (blob.size === 0 || (await isEmptyWav(blob))) {
+	// with or without compression. Only a file this short can be an empty
+	// WAV, so a longer one isn't read to check.
+	if (audio.size === 0) {
 		return Ok({ kind: 'skipped', reason: 'empty-source' });
 	}
+	if (audio.size <= WAV_HEADER_SCAN_BYTES) {
+		const { data: bytes, error: readError } = await readAudio();
+		if (readError) return Err(readError);
+		if (await isEmptySource(bytes)) {
+			return Ok({ kind: 'skipped', reason: 'empty-source' });
+		}
+	}
 
-	// Compress audio if enabled, else pass through original blob
-	let audioToTranscribe = blob;
+	// Compressed audio when compression is on and worked; otherwise the
+	// original is sent, read only once it is about to go
+	let compressedAudio: Blob | undefined;
 	// Length of what would be sent, when known
 	let sendSeconds = durationSeconds;
 	if (compressing) {
@@ -725,7 +782,11 @@ export async function transcribeBlob(
 		// (migrate-compression-settings)
 		const { data: compressed, error: compressionError } =
 			await desktopServices.ffmpeg.compressAudioBlob(
-				sourcePath ? { path: sourcePath } : blob,
+				audio instanceof Blob
+					? sourcePath !== undefined
+						? { path: sourcePath }
+						: audio
+					: { path: audio.path },
 				compressionOptions,
 			);
 
@@ -778,11 +839,11 @@ export async function transcribeBlob(
 		} else if (compressed) {
 			// Use compressed blob and notify user of success
 			const compressedBlob = compressed.blob;
-			audioToTranscribe = compressedBlob;
+			compressedAudio = compressedBlob;
 			sendSeconds =
 				compressed.audio.kind === 'some' ? compressed.audio.seconds : undefined;
 			const compressionRatio = Math.round(
-				(1 - compressedBlob.size / blob.size) * 100,
+				(1 - compressedBlob.size / audio.size) * 100,
 			);
 			notify.info({
 				title: 'Audio compressed',
@@ -791,7 +852,7 @@ export async function transcribeBlob(
 			rpc.analytics.logEvent({
 				type: 'compression_completed',
 				provider: selectedService,
-				original_size: blob.size,
+				original_size: audio.size,
 				compressed_size: compressedBlob.size,
 				compression_ratio: compressionRatio,
 			});
@@ -810,8 +871,22 @@ export async function transcribeBlob(
 			removesSilence:
 				compressing &&
 				trimsSilence(compressionOptions) &&
-				audioToTranscribe !== blob,
+				compressedAudio !== undefined,
 		});
+	}
+
+	let audioToTranscribe: Blob;
+	if (compressedAudio) {
+		audioToTranscribe = compressedAudio;
+	} else {
+		const { data: original, error: readError } = await readAudio();
+		if (readError) return Err(readError);
+		// The file may have changed since its size was taken: what was read is
+		// what would be paid for
+		if (original.size !== audio.size && (await isEmptySource(original))) {
+			return Ok({ kind: 'skipped', reason: 'empty-source' });
+		}
+		audioToTranscribe = original;
 	}
 
 	if (stillWanted && !stillWanted()) {
