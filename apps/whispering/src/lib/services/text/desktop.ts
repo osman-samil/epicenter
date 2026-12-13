@@ -5,6 +5,16 @@ import type { TextService } from './types';
 import { TextError } from './types';
 
 export function createTextServiceDesktop(): TextService {
+	// Writing to the cursor pastes over the clipboard and then puts back what
+	// was there before. A copy made meanwhile would be pasted instead, or lost
+	// when the old text comes back, so the two take turns.
+	let lastTurn: Promise<unknown> = Promise.resolve();
+	const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
+		const turn = lastTurn.then(work, work);
+		lastTurn = turn;
+		return turn;
+	};
+
 	return {
 		readFromClipboard: () =>
 			tryAsync({
@@ -17,13 +27,13 @@ export function createTextServiceDesktop(): TextService {
 
 		copyToClipboard: (text) =>
 			tryAsync({
-				try: () => writeText(text),
+				try: () => inTurn(() => writeText(text)),
 				catch: (error) => TextError.ClipboardWrite({ cause: error }),
 			}),
 
 		writeToCursor: async (text) =>
 			tryAsync({
-				try: () => invoke<void>('write_text', { text }),
+				try: () => inTurn(() => invoke<void>('write_text', { text })),
 				catch: (error) => TextError.WriteToCursor({ cause: error }),
 			}),
 
