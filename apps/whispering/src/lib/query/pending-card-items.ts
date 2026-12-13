@@ -1,19 +1,42 @@
 /**
  * What the pending card (src-tauri/src/pending_card.rs) says about each
- * recording waiting for the user. The card only draws it; the texts are in
- * Turkish like the rest of the card.
+ * recording waiting for the user. The card only draws it: one short line per
+ * recording, with the rest in its place under the mouse, so every text here
+ * has to fit that line. They are in Turkish like the rest of the card.
  */
 
+import type { SendFailure } from '$lib/result';
 import type { Recording } from '$lib/workspace';
 
 /** Must match `PendingRecording` in src-tauri/src/pending_card.rs */
 export type PendingItem = {
 	recordingId: string;
+	/** When it was made: the time, or the day when that isn't today */
 	title: string;
-	detail: string;
+	/** In whole minutes, without the unit, like `sentLength` */
+	length: string;
+	/** How much of it goes out, where that reads differently */
+	sentLength?: string;
+	/** Why it waits: under the mouse */
+	reason: string;
+	/** What sending does: with the mouse on that button */
+	sendHint: string;
+	/** Sending is a second try */
+	retry: boolean;
 	/** See `basisOf` */
 	basis: string;
+	/** Why what was last chosen for it didn't work out: in place of `reason` */
 	error?: string;
+};
+
+/** What is left of choices on the card that didn't work out */
+export type Failure = {
+	/** Why the last one didn't, if it was that */
+	error?: string;
+	/** An earlier try to send it failed */
+	retry: boolean;
+	/** An earlier try may have been charged for */
+	mayCostAgain: boolean;
 };
 
 type Waiting = Extract<NonNullable<Recording['hold']>, { state: 'waiting' }>;
@@ -33,121 +56,156 @@ export function pendingItems(
 	recordings: Recording[],
 	{
 		provider,
+		mayCharge,
 		isBusy,
-		errorOf,
+		failureOf,
 		now,
 	}: {
 		/** Where a recording would be sent now */
 		provider: string;
+		/** Whether that provider is one that can charge for it */
+		mayCharge: boolean;
 		/** Being sent or deleted: nothing to ask at the moment */
 		isBusy: (recordingId: string) => boolean;
-		/** Why the last try to send it from the card failed */
-		errorOf: (recordingId: string) => string | undefined;
+		failureOf: (recordingId: string) => Failure | undefined;
 		now: Date;
 	},
 ): PendingItem[] {
 	return recordings.flatMap((recording) => {
 		const { id, hold } = recording;
 		if (hold?.state !== 'waiting' || isBusy(id)) return [];
-		const error =
-			errorOf(id) ??
-			// Tried before the app was restarted: why is no longer known
+		const failure =
+			failureOf(id) ??
 			(recording.transcriptionStatus === 'FAILED'
-				? 'Önceki gönderim başarısız oldu'
+				? UNKNOWN_FAILURE
 				: undefined);
 		return [
 			{
 				recordingId: id,
-				title: titleOf(recording, now),
-				detail: detailOf(hold.skipped, provider),
+				title: titleOf(recording.recordedAt, now),
+				...lengthsOf(recording.duration, hold.skipped),
+				reason: reasonOf(hold.skipped),
+				sendHint: sendHintOf(failure, { provider, mayCharge }),
+				retry: failure?.retry ?? false,
 				basis: basisOf(hold, provider),
-				...(error === undefined ? {} : { error }),
+				...(failure?.error === undefined ? {} : { error: failure.error }),
 			},
 		];
 	});
 }
 
-function titleOf({ recordedAt, duration }: Recording, now: Date): string {
-	const at = new Date(recordedAt);
-	const length =
-		duration === undefined
-			? 'Süresi bilinmeyen kayıt'
-			: `${formatLength(duration)} kayıt`;
-	if (Number.isNaN(at.getTime())) return length;
-	const time = at.toLocaleTimeString('tr-TR', {
-		hour: '2-digit',
-		minute: '2-digit',
-	});
-	if (at.toDateString() === now.toDateString()) return `${time} · ${length}`;
-	const day = at.toLocaleDateString('tr-TR', { day: 'numeric', month: 'long' });
-	return `${day} ${time} · ${length}`;
+/** Tried before the app was restarted: why it failed is no longer known, nor
+ * whether it was charged for */
+export const UNKNOWN_FAILURE: Failure = {
+	error: 'gönderilemedi',
+	retry: true,
+	mayCostAgain: true,
+};
+
+const SEND_FAILURES: Record<
+	SendFailure | 'unknown',
+	{ error: string; wentOut: boolean; mayHaveCost: boolean }
+> = {
+	'not-sent': { error: 'gönderilemedi', wentOut: false, mayHaveCost: false },
+	'no-key': { error: 'API anahtarı', wentOut: false, mayHaveCost: false },
+	key: { error: 'API anahtarı', wentOut: true, mayHaveCost: false },
+	credits: { error: 'kredi yetersiz', wentOut: true, mayHaveCost: false },
+	refused: { error: 'reddedildi', wentOut: true, mayHaveCost: false },
+	busy: { error: 'servis yoğun', wentOut: true, mayHaveCost: false },
+	unavailable: { error: 'servis arızası', wentOut: true, mayHaveCost: true },
+	connection: { error: 'yanıt alınamadı', wentOut: true, mayHaveCost: true },
+	unknown: { error: 'gönderilemedi', wentOut: true, mayHaveCost: true },
+};
+
+/**
+ * What is left after a try to send failed. What an earlier one may have cost
+ * stays: no later try undoes it.
+ */
+export function afterFailedSend(
+	before: Failure | undefined,
+	{
+		sendFailure,
+		mayCharge,
+	}: {
+		sendFailure?: SendFailure;
+		/** Of the provider that was tried */
+		mayCharge: boolean;
+	},
+): Failure {
+	const { error, wentOut, mayHaveCost } =
+		SEND_FAILURES[sendFailure ?? 'unknown'];
+	return {
+		error,
+		retry: wentOut || (before?.retry ?? false),
+		mayCostAgain: (mayHaveCost && mayCharge) || (before?.mayCostAgain ?? false),
+	};
 }
 
-function detailOf(skipped: Waiting['skipped'], provider: string): string {
+function sendHintOf(
+	failure: Failure | undefined,
+	{ provider, mayCharge }: { provider: string; mayCharge: boolean },
+): string {
+	if (failure?.mayCostAgain && mayCharge) return 'Çift ücret riski';
+	return failure?.retry ? 'Yeniden dene' : `→ ${provider}`;
+}
+
+function titleOf(recordedAt: string, now: Date): string {
+	const at = new Date(recordedAt);
+	if (Number.isNaN(at.getTime())) return '?';
+	return at.toDateString() === now.toDateString()
+		? at.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })
+		: at.toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' });
+}
+
+function lengthsOf(
+	duration: number | undefined,
+	skipped: Waiting['skipped'],
+): Pick<PendingItem, 'length' | 'sentLength'> {
+	const { originalSeconds, sendSeconds } =
+		skipped.reason === 'awaiting-confirmation'
+			? skipped
+			: { originalSeconds: undefined, sendSeconds: undefined };
+	const seconds = duration ?? originalSeconds;
+	const length = seconds === undefined ? '?' : inMinutes(seconds);
+	if (sendSeconds === undefined) return { length };
+	const sentLength = inMinutes(sendSeconds);
+	return sentLength === length ? { length } : { length, sentLength };
+}
+
+function reasonOf(skipped: Waiting['skipped']): string {
 	switch (skipped.reason) {
 		case 'compression-failed':
-			return `Kayıt sıkıştırılamadı, tamamı gönderilecek (${provider})`;
+			return 'sıkıştırılamadı';
 		case 'trim-unverified':
-			return `Sessizlik çıkarılınca ses kaldığı doğrulanamadı, kaydın tamamı gönderilecek (${provider})`;
+			return 'kırpma şüpheli';
 		case 'damaged-recording':
-			return `Kayıt eksik, kaydedilen kısım gönderilecek (${provider})`;
-		case 'awaiting-confirmation': {
-			const amount =
-				skipped.sendSeconds !== undefined
-					? formatLength(skipped.sendSeconds)
-					: skipped.removesSilence
-						? 'Sessizlik çıkarılıp'
-						: 'Tamamı';
-			const send = `${amount} gönderilecek (${provider})`;
+			return 'kayıt eksik';
+		case 'awaiting-confirmation':
 			switch (skipped.why) {
 				case 'long-recording':
-					return `${send} · ${
-						skipped.ownSpeechSeconds === undefined
-							? 'konuşma ölçülemedi'
-							: skipped.ownSpeechSeconds === 0
-								? 'yalnızca mikrofonda konuşma yok'
-								: `yalnızca mikrofonda ${formatLength(skipped.ownSpeechSeconds)} konuşma`
+					// Speech while the computer played nothing, so not all there
+					// was on the microphone
+					if (skipped.ownSpeechSeconds === undefined) return 'ölçülemedi';
+					return `yalnız mik. ${
+						skipped.ownSpeechSeconds === 0
+							? '0'
+							: inMinutes(skipped.ownSpeechSeconds)
 					}`;
 				case 'little-speech':
-					return `${send} · ${formatShare(skipped.speechShare)}`;
+					return formatShare(skipped.speechShare);
 				case 'unknown-length':
-					// The title says so
-					return send;
+					return 'süre belirsiz';
 			}
-		}
 	}
 }
 
 function formatShare(share: number): string {
-	if (share === 0) return 'konuşma algılanmadı';
+	if (share === 0) return 'konuşma yok';
 	const percent = Math.round(share * 100);
-	return percent < 1
-		? "konuşma oranı %1'in altında"
-		: `konuşma oranı %${percent}`;
+	return percent < 1 ? 'konuşma <%1' : `konuşma %${percent}`;
 }
 
-/** With units: "20:13" would read as a time of day */
-function formatLength(seconds: number): string {
-	if (seconds > 0 && seconds < 1) return "1 sn'den kısa";
-	const total = Math.round(seconds);
-	const [h, m, s] = [
-		Math.floor(total / 3600),
-		Math.floor((total % 3600) / 60),
-		total % 60,
-	];
-	// Past an hour, seconds no longer matter
-	const parts =
-		h > 0
-			? [
-					[h, 'sa'],
-					[m, 'dk'],
-				]
-			: [
-					[m, 'dk'],
-					[s, 'sn'],
-				];
-	const shown = parts
-		.filter(([n]) => n !== 0)
-		.map(([n, unit]) => `${n} ${unit}`);
-	return shown.length > 0 ? shown.join(' ') : '0 sn';
+/** Whole minutes, past an hour too */
+function inMinutes(seconds: number): string {
+	return seconds < 60 ? '<1' : String(Math.round(seconds / 60));
 }

@@ -36,8 +36,8 @@ const MAIN_LABEL: &str = "main";
 const TRAY_ID: &str = "whispering-tray";
 
 /// Logical pixels
-const CARD_WIDTH: f64 = 380.0;
-const CARD_MARGIN: f64 = 12.0;
+const CARD_WIDTH: f64 = 176.0;
+const CARD_MARGIN: f64 = 8.0;
 /// The card scrolls past this share of the screen's height
 const CARD_MAX_HEIGHT_SHARE: f64 = 0.6;
 
@@ -50,17 +50,30 @@ const ANSWER_TIMEOUT: Duration = Duration::from_secs(3);
 
 const DOT_COLOR: [u8; 3] = [0xFF, 0x8C, 0x00];
 
-/// A waiting recording as the card shows it
+/// A waiting recording as the card shows it: a short line, and what comes up
+/// in its place under the mouse. The texts are the main window's.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PendingRecording {
     recording_id: String,
+    /// When it was made
     title: String,
-    detail: String,
+    /// In minutes, like `sent_length`
+    length: String,
+    /// How much of it goes out, where that reads differently
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sent_length: Option<String>,
+    /// Why it waits: under the mouse
+    reason: String,
+    /// What sending does: with the mouse on that button
+    send_hint: String,
+    /// Sending is a second try
+    #[serde(default)]
+    retry: bool,
     /// Everything the question rests on, exactly: not shown, but a choice
     /// made on one basis doesn't hold for another, even if both read the same
     basis: String,
-    /// Why the last try to send it failed
+    /// Why what was last chosen for it didn't work out: in place of `reason`
     #[serde(default, skip_serializing_if = "Option::is_none")]
     error: Option<String>,
 }
@@ -813,15 +826,12 @@ impl Area {
     }
 }
 
-/// Where the card goes: at the bottom of the work area, right edge in line
-/// with the tray icon's (the corner, if that isn't known), all of it inside
-fn card_area(work: Area, tray: Option<Area>, width: i32, height: i32, margin: i32) -> Area {
+/// Where the card goes: the bottom right corner of the work area
+fn card_area(work: Area, width: i32, height: i32, margin: i32) -> Area {
     let width = width.min(work.width - 2 * margin);
     let height = height.min((f64::from(work.height) * CARD_MAX_HEIGHT_SHARE) as i32);
-    let rightmost = work.right() - margin - width;
-    let x = tray.map_or(rightmost, |tray| tray.right() - width);
     Area {
-        x: x.min(rightmost).max(work.x + margin),
+        x: work.right() - margin - width,
         y: work.bottom() - margin - height,
         width,
         height,
@@ -870,7 +880,6 @@ fn place(app: &AppHandle, window: &WebviewWindow, height: f64) -> tauri::Result<
             width: work.size.width as i32,
             height: work.size.height as i32,
         },
-        tray,
         pixels(CARD_WIDTH),
         (height * scale).ceil() as i32,
         pixels(CARD_MARGIN),
@@ -947,7 +956,11 @@ mod tests {
         PendingRecording {
             recording_id: id.to_string(),
             title: String::new(),
-            detail: String::new(),
+            length: String::new(),
+            sent_length: None,
+            reason: String::new(),
+            send_hint: String::new(),
+            retry: false,
             basis: String::new(),
             error: None,
         }
@@ -1104,9 +1117,9 @@ mod tests {
         assert!(!card.shown(drawn));
     }
 
-    fn with_detail(id: &str, detail: &str) -> PendingRecording {
+    fn with_hint(id: &str, send_hint: &str) -> PendingRecording {
         PendingRecording {
-            detail: detail.to_string(),
+            send_hint: send_hint.to_string(),
             ..item(id)
         }
     }
@@ -1179,10 +1192,10 @@ mod tests {
             assert!(card.answer(choice, answered).await.is_err());
 
             // Something else would be sent now
-            let shown = with_detail("a", "12 min to send");
+            let shown = with_hint("a", "12 min to send");
             let revision = card.set(vec![shown]).revision;
             let (choice, _, answered) = card.choose("a", revision).unwrap();
-            let list = card.set(vec![with_detail("a", "20 min to send")]);
+            let list = card.set(vec![with_hint("a", "20 min to send")]);
             assert!(!card.accept(choice));
             assert!(card.answer(choice, answered).await.is_err());
             // and can be decided about afresh
@@ -1197,7 +1210,7 @@ mod tests {
         block_on(async {
             let on = |basis: &str| PendingRecording {
                 basis: basis.to_string(),
-                ..with_detail("a", "12 dk 30 sn")
+                ..with_hint("a", "12 dk 30 sn")
             };
             let card = card(2000);
             let revision = ask(&card, vec![on("749.6")]);
@@ -1313,34 +1326,43 @@ mod tests {
         height: 1704,
     };
 
-    fn tray_at(x: i32, y: i32) -> Option<Area> {
-        Some(Area {
-            x,
-            y,
-            width: 64,
-            height: 96,
-        })
+    #[test]
+    fn a_recording_reaches_the_page_as_the_main_window_wrote_it() {
+        // As `pendingItems` in pending-card-items.ts makes them
+        let trimmed = serde_json::json!({
+            "recordingId": "a", "title": "10:12", "length": "3", "sentLength": "<1",
+            "reason": "konuşma %3", "sendHint": "→ ElevenLabs", "retry": false, "basis": "b",
+        });
+        let failed = serde_json::json!({
+            "recordingId": "a", "title": "12 Ara", "length": "2", "reason": "yalnız mik. <1",
+            "sendHint": "Çift ücret riski", "retry": true, "basis": "b",
+            "error": "bağlantı koptu",
+        });
+        for item in [trimmed, failed] {
+            let read: PendingRecording = serde_json::from_value(item.clone()).unwrap();
+            assert_eq!(serde_json::to_value(read).unwrap(), item);
+        }
+        // The page can't draw a line without it
+        let no_length = serde_json::json!({
+            "recordingId": "a", "title": "10:12", "reason": "", "sendHint": "", "basis": "b",
+        });
+        assert!(serde_json::from_value::<PendingRecording>(no_length).is_err());
     }
 
     #[test]
-    fn the_card_lines_up_with_the_tray_icon() {
-        let area = card_area(WORK, tray_at(2310, 1704), 760, 300, 24);
-        assert_eq!((area.right(), area.bottom()), (2374, 1680));
+    fn the_card_sits_in_the_corner() {
+        let area = card_area(WORK, 520, 200, 16);
+        assert_eq!((area.right(), area.bottom()), (2864, 1688));
+        assert_eq!((area.width, area.height), (520, 200));
     }
 
     #[test]
     fn the_card_stays_inside_the_work_area() {
-        // No icon found: the corner
-        let area = card_area(WORK, None, 760, 300, 24);
-        assert_eq!((area.right(), area.bottom()), (2856, 1680));
-        // An icon in the very corner, and one near the left edge
-        assert_eq!(card_area(WORK, tray_at(2816, 1704), 760, 300, 24), area);
-        assert_eq!(card_area(WORK, tray_at(10, 1704), 760, 300, 24).x, 24);
         // A long list and a narrow screen
-        assert_eq!(card_area(WORK, None, 760, 9000, 24).height, 1022);
-        let narrow = Area { width: 700, ..WORK };
-        let area = card_area(narrow, None, 760, 300, 24);
-        assert_eq!((area.x, area.width), (24, 652));
+        assert_eq!(card_area(WORK, 520, 9000, 16).height, 1022);
+        let narrow = Area { width: 500, ..WORK };
+        let area = card_area(narrow, 520, 200, 16);
+        assert_eq!((area.x, area.width), (16, 468));
     }
 
     #[test]
@@ -1351,8 +1373,8 @@ mod tests {
             width: 1920,
             height: 1032,
         };
-        let area = card_area(left, tray_at(-300, 1232), 380, 150, 12);
-        assert_eq!((area.right(), area.bottom()), (-236, 1220));
+        let area = card_area(left, 260, 100, 8);
+        assert_eq!((area.right(), area.bottom()), (-8, 1224));
     }
 
     #[test]

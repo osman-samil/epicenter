@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { Button } from '@epicenter/ui/button';
 	import CheckIcon from '@lucide/svelte/icons/check';
+	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
+	import RotateCwIcon from '@lucide/svelte/icons/rotate-cw';
 	import XIcon from '@lucide/svelte/icons/x';
 	import { invoke } from '@tauri-apps/api/core';
 	import { listen } from '@tauri-apps/api/event';
@@ -13,6 +15,9 @@
 	 * The pending card (src-tauri/src/pending_card.rs). Only draws the list it
 	 * is given and reports what is chosen: the recordings themselves are the
 	 * main window's, and nothing here may open the workspace.
+	 *
+	 * One short line per recording. What else there is to say comes up in that
+	 * line's place under the mouse, so nothing moves or grows meanwhile.
 	 *
 	 * The window around it keeps the mouse and passes on what it does, so that
 	 * a click never takes the focus from where the user is typing. Hence no
@@ -35,12 +40,18 @@
 	let list = $state.raw<PendingList>({ revision: -1, items: [], chosen: [] });
 	/** Recordings whose choice the main window didn't take */
 	let unanswered = $state.raw<string[]>([]);
-	let hovered = $state<HTMLElement | null>(null);
+	/** Where the mouse is on the card, if it is: up from the bottom, as that
+	 * edge stays put on the screen when the card grows or shrinks */
+	let mouse: { x: number; up: number } | null = null;
+	/** The button under the mouse, and the recording whose row it is in */
+	let hovered = $state<HTMLButtonElement | null>(null);
+	let hoveredRow = $state<string | null>(null);
 	/** Lists drawn but not yet fitted on screen: nothing can be pressed until
 	 * it is clear which buttons have moved */
 	let fitting = 0;
 	/** The window's height when last fitted */
 	let height = 0;
+	let root: HTMLElement;
 	let scroller: HTMLElement;
 	let content: HTMLElement;
 	const rules = createPressRules();
@@ -72,6 +83,7 @@
 				if (revision !== list.revision) return;
 				height = fitted ?? drawn;
 				rules.drawn(buttonPlaces());
+				findHovered();
 			},
 			catch: (cause) => Err({ cause }),
 		});
@@ -80,7 +92,7 @@
 	}
 
 	function buttonPlaces(): Placed[] {
-		return [...content.querySelectorAll('button')].map((button) => {
+		return [...root.querySelectorAll('button')].map((button) => {
 			const { left, right, top, bottom } = button.getBoundingClientRect();
 			return {
 				...targetOf(button),
@@ -121,27 +133,56 @@
 		await report();
 	}
 
+	/**
+	 * Works out what is under the mouse. Not only when it moves: what sending
+	 * does is said for the button under it, also for one that came there by
+	 * itself. Returns whether the mouse is on the card.
+	 */
+	function findHovered(): boolean {
+		const element =
+			mouse && document.elementFromPoint(mouse.x, height - mouse.up);
+		hovered =
+			element?.closest<HTMLButtonElement>('button:not(:disabled)') ?? null;
+		hoveredRow =
+			element?.closest<HTMLElement>('[data-row]')?.dataset.row ?? null;
+		return element !== null;
+	}
+
 	function onPointer(pointer: Pointer) {
 		if (pointer.kind === 'wheel') {
 			scroller.scrollTop -= pointer.notches * 80;
 			rules.scrolled(buttonPlaces());
+			findHovered();
 			return;
 		}
-		const element =
+		mouse =
 			pointer.kind === 'leave'
 				? null
-				: document.elementFromPoint(
-						pointer.x / devicePixelRatio,
-						pointer.y / devicePixelRatio,
-					);
+				: {
+						x: pointer.x / devicePixelRatio,
+						up: height - pointer.y / devicePixelRatio,
+					};
 		// Also while a button pressed on the card is dragged off it
-		if (!element) rules.away();
-		const button =
-			element?.closest<HTMLButtonElement>('button:not(:disabled)') ?? null;
-		hovered = button;
-		const target = button && targetOf(button);
+		if (!findHovered()) rules.away();
+		const target = hovered && targetOf(hovered);
 		if (pointer.kind === 'down') rules.down(fitting > 0 ? null : target);
-		if (pointer.kind === 'up' && rules.up(target)) button?.click();
+		if (pointer.kind === 'up' && rules.up(target)) hovered?.click();
+	}
+
+	const isHovered = (action: Target['action'], recordingId?: string) =>
+		hovered?.dataset.action === action &&
+		hovered.dataset.recording === recordingId;
+
+	/** What a recording's line says in place of when it was made and how long
+	 * it is, if anything */
+	function hintOf(item: PendingItem): string | undefined {
+		const id = item.recordingId;
+		if (list.chosen.includes(id)) return 'İletiliyor…';
+		if (isHovered('send', id)) return item.sendHint;
+		if (isHovered('decline', id)) return 'Bir daha sorma';
+		if (isHovered('close') && item === list.items.at(-1)) return 'Kapat';
+		if (unanswered.includes(id)) return 'Yanıt gelmedi';
+		if (hoveredRow === id) return item.error ?? item.reason;
 	}
 
 	onMount(() => {
@@ -163,67 +204,81 @@
 	});
 </script>
 
-<main bind:this={scroller} class="h-screen overflow-y-auto select-none">
-	<div bind:this={content} class="flex flex-col gap-3 px-4 pt-3 pb-4">
-		<header class="flex items-center justify-between">
-			<h1 class="text-sm font-semibold">Onay bekleyen kayıtlar</h1>
-			<Button
-				variant="ghost"
-				size="icon-sm"
-				data-action="close"
-				aria-label="Kapat"
-				class={hovered?.dataset.action === 'close' ? 'bg-accent' : ''}
-				onclick={() => invoke('close_pending_card')}
-			>
-				<XIcon />
-			</Button>
-		</header>
-		{#each list.items as item (item.recordingId)}
-			{@const isChosen = list.chosen.includes(item.recordingId)}
-			{@const problem = unanswered.includes(item.recordingId)
-				? 'Yanıt gelmedi, yeniden deneyin'
-				: item.error}
-			<section class="flex flex-col gap-1 border-t pt-3">
-				<h2 class="text-sm font-medium">{item.title}</h2>
-				<p class="text-muted-foreground text-sm">{item.detail}</p>
-				{#if problem}
-					<p class="text-destructive text-sm">{problem}</p>
-				{/if}
-				<div class="mt-1 flex items-center gap-2">
+<!-- The window is resized first, and what is drawn in it a moment later -->
+<svelte:window onresize={findHovered} />
+
+<main bind:this={root} class="relative h-screen select-none">
+	<div
+		bind:this={scroller}
+		class="h-full overflow-y-auto [scrollbar-width:none]"
+	>
+		<!-- On the right, room for the button that closes the card -->
+		<div bind:this={content} class="flex flex-col gap-1 py-1.5 pr-7.5 pl-2.5">
+			{#each list.items as item (item.recordingId)}
+				{@const id = item.recordingId}
+				{@const isChosen = list.chosen.includes(id)}
+				{@const hint = hintOf(item)}
+				<section data-row={id} class="flex items-center">
+					<p class="min-w-0 flex-1 truncate text-xs">
+						{#if hint !== undefined}
+							{hint}
+						{:else}
+							<!-- After a failed send, the button to try again says as much -->
+							<span class={item.error && !item.retry ? 'text-warning' : ''}>
+								{item.title}
+							</span>
+							·
+							{#if item.sentLength}
+								<s class="text-muted-foreground">{item.length}</s>
+								{item.sentLength}
+							{:else}
+								{item.length}
+							{/if}
+						{/if}
+					</p>
 					<Button
-						size="sm"
+						variant="ghost"
+						size="icon-xs"
 						disabled={isChosen}
 						data-action="send"
-						data-recording={item.recordingId}
-						class={hovered?.dataset.action === 'send' &&
-						hovered.dataset.recording === item.recordingId
-							? 'bg-primary/80'
-							: ''}
-						onclick={() => choose(item.recordingId, true)}
+						data-recording={id}
+						aria-label={item.retry ? 'Yeniden dene' : 'Gönder'}
+						class={isHovered('send', id) ? 'bg-accent' : ''}
+						onclick={() => choose(id, true)}
 					>
-						<CheckIcon />
-						Gönder
+						{#if item.retry}
+							<RotateCwIcon class="size-3.5" />
+						{:else}
+							<CheckIcon class="size-3.5" />
+						{/if}
 					</Button>
 					<Button
-						variant="outline"
-						size="sm"
+						variant="ghost"
+						size="icon-xs"
 						disabled={isChosen}
 						data-action="decline"
-						data-recording={item.recordingId}
-						class={hovered?.dataset.action === 'decline' &&
-						hovered.dataset.recording === item.recordingId
-							? 'bg-accent'
-							: ''}
-						onclick={() => choose(item.recordingId, false)}
+						data-recording={id}
+						aria-label="Gönderme"
+						class={isHovered('decline', id) ? 'bg-accent' : ''}
+						onclick={() => choose(id, false)}
 					>
-						<XIcon />
-						Gönderme
+						<XIcon class="size-3.5" />
 					</Button>
-					{#if isChosen}
-						<span class="text-muted-foreground text-sm">İletiliyor…</span>
-					{/if}
-				</div>
-			</section>
-		{/each}
+				</section>
+			{/each}
+		</div>
 	</div>
+	<!-- Outside the list, so a long one needs no scrolling to be closed -->
+	<Button
+		variant="ghost"
+		size="icon-xs"
+		data-action="close"
+		aria-label="Kapat"
+		class="text-muted-foreground absolute right-1.5 bottom-1.5 {isHovered('close')
+			? 'bg-accent'
+			: ''}"
+		onclick={() => invoke('close_pending_card')}
+	>
+		<ChevronDownIcon class="size-3.5" />
+	</Button>
 </main>
