@@ -435,6 +435,7 @@ async function stopHolding(release: () => boolean): Promise<void> {
 
 	const {
 		loadBlob,
+		file,
 		recordingId,
 		method,
 		durationSeconds,
@@ -462,47 +463,56 @@ async function stopHolding(release: () => boolean): Promise<void> {
 	// The recorder is free: a start waiting for this stop begins now
 	release();
 
-	// A native recording is read from disk only now (the others return their
-	// audio at once), with its own toast, closed when done
-	const readToastId = nanoid();
-	const reading =
-		method === 'cpal'
-			? notify.loading({
-					id: readToastId,
-					title: '📁 Reading recording...',
-					description: 'Loading your recording from disk...',
-				})
-			: undefined;
-	const { data: blob, error: loadBlobError } = await loadBlob();
-	// Shown before it is replaced or closed, however fast the reading was
-	await reading;
-	if (loadBlobError) {
-		// The file stays where the recorder wrote it
-		notify.error({
-			id: reading ? readToastId : toastId,
-			title: '❌ Recording could not be read',
-			description: filePath
-				? `It is saved at ${filePath}, but couldn't be loaded for transcription.`
-				: "It couldn't be loaded for transcription.",
-			action: { type: 'more-details', error: loadBlobError },
-			persist: true,
-		});
-		return;
+	// A native recording whose file length is known goes on from its file,
+	// read only if its original has to be sent
+	let audio: AudioSource;
+	if (file) {
+		audio = { ...file, load: loadBlob };
+	} else {
+		// Otherwise the audio is read now (the other recorders return it at
+		// once; a native one is read from disk, with its own toast)
+		const readToastId = nanoid();
+		const reading =
+			method === 'cpal'
+				? notify.loading({
+						id: readToastId,
+						title: '📁 Reading recording...',
+						description: 'Loading your recording from disk...',
+					})
+				: undefined;
+		const { data: blob, error: loadBlobError } = await loadBlob();
+		// Shown before it is replaced or closed, however fast the reading was
+		await reading;
+		if (loadBlobError) {
+			// The file stays where the recorder wrote it. Its length couldn't be
+			// told either, so no row is made for a file that may not be there.
+			notify.error({
+				id: reading ? readToastId : toastId,
+				title: '❌ Recording could not be read',
+				description: filePath
+					? `It is saved at ${filePath}, but couldn't be loaded for transcription.`
+					: "It couldn't be loaded for transcription.",
+				action: { type: 'more-details', error: loadBlobError },
+				persist: true,
+			});
+			return;
+		}
+		if (reading) notify.dismiss(readToastId);
+		audio = blob;
 	}
-	if (reading) notify.dismiss(readToastId);
 
 	// Log manual recording completion
 	const duration = startedAt !== null ? stoppedAt - startedAt : undefined;
 	rpc.analytics.logEvent({
 		type: 'manual_recording_completed',
-		blob_size: blob.size,
+		blob_size: audio.size,
 		duration,
 	});
 
 	// Pipeline runs after mutex is released - new recordings can start
 	// while transcription/transformation are in progress
 	await processRecordingPipeline({
-		audio: blob,
+		audio,
 		recordingId,
 		// What the recorder wrote; otherwise the wall-clock length
 		durationSeconds:
@@ -1386,13 +1396,59 @@ async function processRecordingPipeline({
 		description: 'Your recording is being transcribed...',
 	});
 
-	// Save metadata to workspace (instant) and audio blob to BlobStore (async)
-	recordings.set(recording);
 	// Tracked so a deletion of this recording waits for the file to be saved
-	const saveAudioPromise = trackAudioSave(
-		recording.id,
-		services.blobs.audio.save(recording.id, audio, { sourcePath }),
-	);
+	const saveAudio = () =>
+		trackAudioSave(
+			recording.id,
+			services.blobs.audio.save(recording.id, audio, { sourcePath }),
+		);
+	/**
+	 * A blob's save found a different file holding the recording's name: the
+	 * row can't own that file, so it goes (directly: deleting the recording
+	 * would delete that file). The audio was only in memory, so it is lost;
+	 * it may have been sent already. Done as soon as the save says so,
+	 * whatever the transcription is doing.
+	 */
+	const dropAfterConflict = (error: { path: string }) => {
+		if (recordings.get(recording.id)) recordings.delete(recording.id);
+		notify.warning({
+			id: toastId,
+			title: '⚠️ Recording not kept',
+			description: `A different file already exists at ${error.path}, so this recording's audio couldn't be saved and it was removed from Recordings.`,
+			action: { type: 'more-details', error },
+			persist: true,
+		});
+	};
+	let saveAudioPromise: ReturnType<typeof saveAudio>;
+	if (audio instanceof Blob) {
+		// Save metadata to workspace (instant) and audio blob to BlobStore
+		// (async)
+		recordings.set(recording);
+		saveAudioPromise = saveAudio();
+		void saveAudioPromise.then(
+			({ error }) => {
+				if (error?.name === 'Conflict') dropAfterConflict(error);
+			},
+			() => undefined,
+		);
+	} else {
+		// Audio in a file is saved first (in the recordings folder that is
+		// only a look at the folder): its row is made only once the file is
+		// known to be its own, never for a different file holding its name
+		const saved = await saveAudio();
+		if (saved.error?.name === 'Conflict') {
+			notify.error({
+				id: transcribeToastId,
+				title: '❌ Recording not saved',
+				description: `A different file already exists at ${saved.error.path}. The recording is still at ${saved.error.sourcePath ?? audio.path}; nothing was sent.`,
+				action: { type: 'more-details', error: saved.error },
+				persist: true,
+			});
+			return;
+		}
+		recordings.set(recording);
+		saveAudioPromise = Promise.resolve(saved);
+	}
 	/** Gone, or being deleted (its row stays until its audio is gone) */
 	const isWanted = () =>
 		!isBeingDeleted(recording.id) && recordings.get(recording.id) !== undefined;
@@ -1449,7 +1505,8 @@ async function processRecordingPipeline({
 			}
 			// The audio may still have been saved, so it can be retried
 			const { error: saveAudioError } = await saveAudioPromise;
-			if (saveAudioError) {
+			// A conflict was reported when the save ended
+			if (saveAudioError && saveAudioError.name !== 'Conflict') {
 				notify.warning({
 					id: toastId,
 					title: '\u26A0\uFE0F Audio not saved',
@@ -1468,6 +1525,16 @@ async function processRecordingPipeline({
 			// Only a recording that can still be sent is known to hold audio
 			const saved = retry ? 'The audio' : 'The recording file';
 			const { error: saveAudioError } = await saveAudioPromise;
+			if (saveAudioError?.name === 'Conflict') {
+				// Its row is gone (reported when the save ended): nothing is kept
+				// to point to. Skipped because of that, there is nothing to add.
+				if (outcome.reason === 'recording-deleted') {
+					notify.dismiss(transcribeToastId);
+				} else {
+					notify.info({ id: transcribeToastId, title, description });
+				}
+				return;
+			}
 			// Deleted meanwhile: nothing is kept to point to or send
 			if (!isWanted()) {
 				notify.info({ id: transcribeToastId, title, description });
@@ -1508,6 +1575,11 @@ async function processRecordingPipeline({
 		// Check audio save result (best-effort). A failure keeps its warning
 		// instead of being replaced by the completion toast.
 		const { error: saveAudioError } = await saveAudioPromise;
+		if (saveAudioError?.name === 'Conflict') {
+			// The text is delivered; there is no recording to keep it on (its
+			// row went when the save ended, with its own warning)
+			return;
+		}
 		if (saveAudioError) {
 			notify.warning({
 				id: toastId,

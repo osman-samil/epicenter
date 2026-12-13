@@ -9,6 +9,7 @@
  * transcription about to send it skips it.
  */
 
+import type { Result } from 'wellcrafted/result';
 import { services } from '$lib/services';
 import type { BlobError } from '$lib/services/blob-store/types';
 import { recordings } from '$lib/state/recordings.svelte';
@@ -21,14 +22,28 @@ const pendingSaves = new Map<string, Set<Promise<void>>>();
 const deleting = new Map<string, number>();
 
 /**
+ * Recordings whose audio save found a different file already holding their
+ * name (`Conflict`): that file isn't theirs, so deleting them never deletes
+ * it. Kept for the session.
+ */
+const conflicted = new Set<string>();
+
+/**
  * Registers a save of a recording's audio, so a deletion of that recording
  * waits for it. Returns the save as is.
  */
-export function trackAudioSave<T>(recordingId: string, save: Promise<T>) {
+export function trackAudioSave(
+	recordingId: string,
+	save: Promise<Result<void, BlobError>>,
+) {
 	// A deletion only waits for it: a failed save doesn't fail the deletion,
-	// and isn't reported a second time here
+	// and isn't reported a second time here. A conflict is noted before any
+	// deletion waiting for this save goes on.
+	// Never rejects, whatever the save settles with
 	const settled = save.then(
-		() => undefined,
+		(result) => {
+			if (result?.error?.name === 'Conflict') conflicted.add(recordingId);
+		},
 		() => undefined,
 	);
 	const saves = pendingSaves.get(recordingId) ?? new Set();
@@ -71,12 +86,18 @@ export async function deleteRecordings(recordingIds: string[]): Promise<{
 		// Every save still running for them, whatever order they end in
 		await audioSavesSettled(ids);
 
-		const { error } = await services.blobs.audio.delete(ids);
+		// A file that met a recording's save under its name isn't that
+		// recording's audio: left alone, and the row is free to go
+		const withAudio = ids.filter((id) => !conflicted.has(id));
+		const { error } =
+			withAudio.length > 0
+				? await services.blobs.audio.delete(withAudio)
+				: { error: null };
 		const kept = !error
 			? []
 			: error.name === 'DeleteIncomplete'
-				? ids.filter((id) => error.remainingKeys.includes(id))
-				: ids;
+				? withAudio.filter((id) => error.remainingKeys.includes(id))
+				: withAudio;
 		const deleted = ids.filter((id) => !kept.includes(id));
 		for (const id of deleted) services.blobs.audio.revokeUrl(id);
 		if (deleted.length > 0) await recordings.bulkDelete(deleted);
