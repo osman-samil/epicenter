@@ -27,6 +27,7 @@ const ImportError = defineErrors({
 });
 
 import { delivery } from './delivery';
+import { afterFailedSend } from './failed-send';
 import { notify } from './notify';
 import { askOnCard, isWaitingForUser } from './pending-card';
 import { currentRecordingId, recorder, restoreRecording } from './recorder';
@@ -1472,25 +1473,60 @@ async function processRecordingPipeline({
 			);
 
 		if (transcribeError) {
-			// Transcription failed - update status
-			const marked = recordings.update(recording.id, {
-				transcriptionStatus: 'FAILED',
-			});
-			if (marked.status !== 'updated') {
-				console.warn('[pipeline] could not mark the recording FAILED:', marked);
+			// Only with its audio saved can it be sent again, so that is waited
+			// for before it is marked as one that can
+			const { error: saveAudioError } = await saveAudioPromise;
+			const canSendAgain =
+				!saveAudioError && transcribeError.sendFailure !== 'unreadable';
+			let isOffered = false;
+			// Nothing was sent if the audio couldn't be read: as it was then
+			if (transcribeError.sendFailure !== 'unreadable') {
+				const marked = recordings.update(recording.id, {
+					transcriptionStatus: 'FAILED',
+					...(canSendAgain
+						? { failedSend: afterFailedSend(undefined, transcribeError) }
+						: {}),
+				});
+				if (marked.status !== 'updated') {
+					console.warn(
+						'[pipeline] could not mark the recording FAILED:',
+						marked,
+					);
+				}
+				// One that isn't valid is dropped while the row counts as updated
+				isOffered =
+					marked.status === 'updated' && marked.row.failedSend !== undefined;
 			}
+			if (isOffered && isWanted()) {
+				// As for one that waits for an answer, below
+				releaseClaim();
+				const isAsked = await askOnCard(recording.id);
+				if (isAsked || !isWaitingForUser(recording.id)) {
+					notify.dismiss(transcribeToastId);
+					return;
+				}
+			}
+			// Stays until dismissed if it is all that says there is something left
+			// to send
+			const reminder =
+				canSendAgain && isWanted()
+					? { persist: true, opensRecording: recording.id }
+					: {};
 			if (transcribeError.name === 'WhisperingError') {
-				notify.error({ id: transcribeToastId, ...transcribeError });
+				notify.error({
+					id: transcribeToastId,
+					...transcribeError,
+					...reminder,
+				});
 			} else {
 				notify.error({
 					id: transcribeToastId,
 					title: '\u274C Failed to transcribe recording',
 					description: 'Your recording could not be transcribed.',
 					action: { type: 'more-details', error: transcribeError },
+					...reminder,
 				});
 			}
-			// The audio may still have been saved, so it can be retried
-			const { error: saveAudioError } = await saveAudioPromise;
 			// A conflict was reported when the save ended
 			if (saveAudioError && saveAudioError.name !== 'Conflict') {
 				notify.warning({
