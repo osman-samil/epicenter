@@ -304,16 +304,14 @@ export const recorder = {
 
 			// Store the recording so stopping reuses its ID and method. Whether
 			// it captures system audio is known from the selection before the
-			// devices open: a fallback keeps the selection's sources, and with
-			// nothing selected it is always a microphone.
+			// devices open: a fallback keeps the selection's sources, and having
+			// none has fixed sources too.
 			const selectedCpalDeviceId = deviceConfig.get('recording.cpal.deviceId');
 			currentRecording = {
 				id: recordingId,
 				method,
 				capturesSystemAudio:
-					method === 'cpal' &&
-					!!selectedCpalDeviceId &&
-					capturesSystemAudio(selectedCpalDeviceId),
+					method === 'cpal' && capturesSystemAudio(selectedCpalDeviceId),
 			};
 			shownRecorderWarnings.set(recordingId, new Set());
 

@@ -122,6 +122,9 @@ const DEVICE_DEFINITIONS = {
 		type('string | null'),
 		`${CommandOrControl}+Shift+R` as string | null,
 	),
+
+	// ── Hints shown once ──────────────────────────────────────────────
+	'onboarding.systemAudioHintShown': defineEntry(type('boolean'), false),
 };
 
 // ── Types ────────────────────────────────────────────────────────────────────

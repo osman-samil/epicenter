@@ -568,7 +568,7 @@ enum SourceState {
 /// One capture source and the stream currently feeding it.
 struct SourceSlot {
     input: MixInput,
-    /// Microphone name, or the output device's name
+    /// The device's own name, also while the spec says "default"
     label: String,
     /// The output device, compared by endpoint ID; None for the microphone
     device: Option<Device>,
@@ -576,8 +576,9 @@ struct SourceSlot {
     stream: Option<Stream>,
     state: SourceState,
     last_attempt: Instant,
-    /// Recording time the current failure began, while one lasts
-    outage_from: Option<f64>,
+    /// While a failure lasts: the recording time it began and the device
+    /// that failed ("default" may come back as another one)
+    outage_from: Option<(f64, String)>,
 }
 
 impl SourceSlot {
@@ -1288,7 +1289,7 @@ impl Worker {
         if already_failing || self.capture_failed {
             return;
         }
-        source.outage_from = Some(now);
+        source.outage_from = Some((now, source.label.clone()));
         let warning = match source.input {
             MixInput::Microphone => format!(
                 "Mikrofon bağlantısı kesildi ({}: {}). Yeniden bağlanmaya çalışılıyor.",
@@ -1305,10 +1306,10 @@ impl Worker {
     /// Records the end of a source's outage, if it had one.
     fn end_outage(&mut self, index: usize, at_secs: f64) {
         let source = &mut self.sources[index];
-        if let Some(from_secs) = source.outage_from.take() {
+        if let Some((from_secs, device)) = source.outage_from.take() {
             self.quality.outages.push(Outage {
                 source: source.kind(),
-                device: source.label.clone(),
+                device,
                 from_secs,
                 to_secs: at_secs.max(from_secs),
             });
@@ -1492,10 +1493,16 @@ impl Worker {
         let input = self.sources[index].input;
         let (device, config) = match &self.sources[index].device {
             None => {
-                let device = find_microphone(&self.host, &self.sources[index].label)?;
+                // By the selected name: "default" may mean another
+                // microphone than it did when the recording started
+                let selected = self.spec.microphone.as_deref().unwrap_or("default");
+                let device = find_microphone(&self.host, selected)?;
                 let config = device
                     .default_input_config()
                     .map_err(|e| format!("Failed to read microphone format: {}", e))?;
+                if let Ok(name) = device.name() {
+                    self.sources[index].label = name;
+                }
                 (device, config)
             }
             Some(device) => {
@@ -2017,6 +2024,31 @@ mod tests {
             warnings[0].starts_with("Kayıt 38 sn boyunca ses almadı"),
             "{}",
             warnings[0]
+        );
+    }
+
+    #[test]
+    fn an_outage_names_the_microphone_that_failed() {
+        let shared = Arc::new(Shared::default());
+        shared.start.set(Instant::now()).unwrap();
+        let (audio_tx, _audio_rx) = mpsc::sync_channel(8);
+        let warnings = Arc::new(Mutex::new(Vec::new()));
+        let (mut worker, dir) =
+            worker_without_streams("renamed", shared, audio_tx, warnings.clone());
+        worker.sources[0].label = "Kulaklık".into();
+        worker.mark_failed(0, "unplugged");
+        // What reopening does when the default is another microphone by then
+        worker.sources[0].label = "Dizüstü".into();
+        worker.source_started(0);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(worker.quality.outages.len(), 1);
+        assert_eq!(worker.quality.outages[0].device, "Kulaklık");
+        assert_eq!(
+            *warnings.lock().unwrap(),
+            [
+                "Mikrofon bağlantısı kesildi (Kulaklık: unplugged). Yeniden bağlanmaya çalışılıyor.",
+                "Mikrofon yeniden bağlandı (Dizüstü)."
+            ]
         );
     }
 

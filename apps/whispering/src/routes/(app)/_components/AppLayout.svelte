@@ -5,6 +5,7 @@
 	import { createQuery } from '@tanstack/svelte-query';
 	import { onDestroy, onMount, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
+	import { workspace } from '$lib/client';
 	import { commandCallbacks } from '$lib/commands';
 	import MoreDetailsDialog from '$lib/components/MoreDetailsDialog.svelte';
 	import NotificationLog from '$lib/components/NotificationLog.svelte';
@@ -26,6 +27,7 @@
 		checkFfmpegRecordingMethodCompatibility,
 	} from '../_layout-utils/check-ffmpeg';
 	import { checkForUpdates } from '../_layout-utils/check-for-updates';
+	import { finishOnboarding } from '../_layout-utils/finish-onboarding';
 	import {
 		resetGlobalShortcutsToDefaultIfDuplicates,
 		resetLocalShortcutsToDefaultIfDuplicates,
@@ -52,7 +54,12 @@
 		window.goto = goto;
 		syncLocalShortcutsWithSettings();
 		resetLocalShortcutsToDefaultIfDuplicates();
-		registerOnboarding();
+		void workspace.whenReady
+			.catch(() => {}) // Reported by the migrations; go on with the defaults
+			.then(() => {
+				settingsLoaded = true;
+				registerOnboarding();
+			});
 		cleanupAccessibilityPermission = registerAccessibilityPermission();
 		cleanupMicrophonePermission = registerMicrophonePermission();
 
@@ -84,6 +91,12 @@
 		syncWindowAlwaysOnTopWithRecorderState();
 		syncIconWithRecorderState();
 	}
+
+	// Until the saved settings are read, the onboarding would go by the defaults
+	let settingsLoaded = $state(false);
+	$effect(() => {
+		if (settingsLoaded) return finishOnboarding();
+	});
 
 	// Keep only the latest recordings (see recording-retention.ts): again
 	// when the setting or the recordings change, or a recording stops being

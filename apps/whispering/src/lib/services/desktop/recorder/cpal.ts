@@ -4,6 +4,7 @@ import type {
 	CancelRecordingResult,
 	WhisperingRecordingState,
 } from '$lib/constants/audio';
+import { IS_WINDOWS } from '$lib/constants/platform';
 import { FsServiceLive } from '$lib/services/desktop/fs';
 import {
 	type CpalRecordingParams,
@@ -123,10 +124,29 @@ export function upgradeLegacyDeviceName(deviceId: string): string {
 		: deviceId;
 }
 
+/**
+ * Recorded until a device is selected: on Windows both sides of a call, so
+ * nobody has to find the setting first (`finish-onboarding.ts` tells them).
+ * Rust resolves "default" to the microphone Windows uses at that moment. It
+ * isn't saved as a selection, so changing the microphone in Windows is enough.
+ *
+ * Other platforms can't record system audio; a microphone is picked for them.
+ */
+const DEFAULT_DEVICE = IS_WINDOWS
+	? asDeviceIdentifier(`default${SYSTEM_AUDIO_MIX_SUFFIX}`)
+	: null;
+
+/** What device pickers call `DEFAULT_DEVICE`; choosing it clears the selection */
+export const DEFAULT_DEVICE_LABEL = DEFAULT_DEVICE
+	? "Windows'un varsayılan mikrofonu + sistem sesi"
+	: null;
+
 /** What a device entry records */
 type CaptureMode = 'microphone' | 'microphone-and-system' | 'system';
 
-function captureModeOf(deviceId: string): CaptureMode {
+function captureModeOf(selectedDeviceId: string | null): CaptureMode {
+	const deviceId = selectedDeviceId || DEFAULT_DEVICE;
+	if (!deviceId) return 'microphone';
 	if (upgradeLegacyDeviceName(deviceId) === SYSTEM_AUDIO_DEVICE) {
 		return 'system';
 	}
@@ -136,8 +156,8 @@ function captureModeOf(deviceId: string): CaptureMode {
 	return 'microphone';
 }
 
-/** Whether a device entry records what the computer plays */
-export function capturesSystemAudio(deviceId: string): boolean {
+/** Whether a selection, or having none, records what the computer plays */
+export function capturesSystemAudio(deviceId: string | null): boolean {
 	return captureModeOf(deviceId) !== 'microphone';
 }
 
@@ -153,8 +173,8 @@ const NO_FALLBACK_MESSAGES: Record<CaptureMode, string> = {
  * Picks the device to record with: the selected one, or a fallback that
  * records the same sources. A microphone falls back to another microphone,
  * microphone + system audio to another microphone + system audio, and system
- * audio only to nothing else; with nothing selected, only microphones are
- * considered, so a dictation never records computer playback by surprise.
+ * audio only to nothing else. With nothing selected, `DEFAULT_DEVICE` is used
+ * where there is one, and otherwise the first microphone.
  */
 function acquireDevice({
 	deviceIds,
@@ -172,9 +192,7 @@ function acquireDevice({
 		return Ok({ outcome: 'success', deviceId: selectedDeviceId });
 	}
 
-	const mode = selectedDeviceId
-		? captureModeOf(selectedDeviceId)
-		: 'microphone';
+	const mode = captureModeOf(selectedDeviceId);
 	const fallbackDeviceId = deviceIds.find((id) => captureModeOf(id) === mode);
 	if (!fallbackDeviceId) {
 		return RecorderError.NoDevice({
@@ -182,6 +200,10 @@ function acquireDevice({
 				? NO_FALLBACK_MESSAGES[mode]
 				: "We couldn't find any microphones. Make sure they're connected and try again!",
 		});
+	}
+
+	if (!selectedDeviceId && DEFAULT_DEVICE) {
+		return Ok({ outcome: 'success', deviceId: DEFAULT_DEVICE });
 	}
 
 	if (!selectedDeviceId) {

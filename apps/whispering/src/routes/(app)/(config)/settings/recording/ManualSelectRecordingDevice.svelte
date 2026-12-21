@@ -3,8 +3,10 @@
 	import * as Select from '@epicenter/ui/select';
 	import { createQuery } from '@tanstack/svelte-query';
 	import { rpc } from '$lib/query';
+	import { DEFAULT_DEVICE_LABEL } from '$lib/services/desktop/recorder/cpal';
 	import type { DeviceIdentifier } from '$lib/services/types';
 	import { asDeviceIdentifier } from '$lib/services/types';
+	import { deviceConfig } from '$lib/state/device-config.svelte';
 
 	let {
 		selected = $bindable(),
@@ -23,15 +25,24 @@
 		}
 	});
 
-	const items = $derived(
-		getDevicesQuery.data?.map((device) => ({
-			value: device.id,
-			label: device.label,
-		})) ?? [],
+	// Where CPAL has a default device, no selection means that one
+	const defaultDeviceLabel = $derived(
+		window.__TAURI_INTERNALS__ &&
+			deviceConfig.get('recording.method') === 'cpal'
+			? DEFAULT_DEVICE_LABEL
+			: null,
 	);
 
+	const items = $derived([
+		...(defaultDeviceLabel ? [{ value: '', label: defaultDeviceLabel }] : []),
+		...(getDevicesQuery.data?.map((device) => ({
+			value: device.id,
+			label: device.label,
+		})) ?? []),
+	]);
+
 	const selectedLabel = $derived(
-		items.find((item) => item.value === selected)?.label,
+		items.find((item) => item.value === (selected ?? ''))?.label,
 	);
 </script>
 

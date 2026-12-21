@@ -11,6 +11,8 @@
 	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
 	import { createQuery } from '@tanstack/svelte-query';
 	import { rpc } from '$lib/query';
+	import { DEFAULT_DEVICE_LABEL } from '$lib/services/desktop/recorder/cpal';
+	import type { DeviceIdentifier } from '$lib/services/types';
 	import { deviceConfig } from '$lib/state/device-config.svelte';
 
 	const combobox = useCombobox();
@@ -22,7 +24,14 @@
 		deviceConfig.get(`recording.${selectedMethod}.deviceId`),
 	);
 
-	const isDeviceSelected = $derived(!!selectedDeviceId);
+	// Where CPAL has a default device, no selection means that one
+	const defaultDeviceLabel = $derived(
+		window.__TAURI_INTERNALS__ && selectedMethod === 'cpal'
+			? DEFAULT_DEVICE_LABEL
+			: null,
+	);
+
+	const isDeviceSelected = $derived(!!selectedDeviceId || !!defaultDeviceLabel);
 
 	// Recording method options with descriptions
 	const RECORDING_METHODS = {
@@ -57,6 +66,26 @@
 		}
 	});
 </script>
+
+{#snippet deviceItem(id: DeviceIdentifier | null, label: string)}
+	{@const isSelected = (selectedDeviceId || null) === id}
+	<!-- Choosing the chosen one clears the choice, unless a default records in
+	its place: that one adds the computer's sound -->
+	<Command.Item
+		value={`device-${id ?? 'default'} ${label}`}
+		onSelect={() =>
+			deviceConfig.set(
+				`recording.${selectedMethod}.deviceId`,
+				isSelected && !defaultDeviceLabel ? null : id,
+			)}
+		class="flex items-center gap-3 px-3 py-2"
+	>
+		<CheckIcon
+			class={cn('size-4 shrink-0', isSelected ? 'opacity-100' : 'opacity-0')}
+		/>
+		<span class="flex-1 text-sm">{label}</span>
+	</Command.Item>
+{/snippet}
 
 <Popover.Root bind:open={combobox.open}>
 	<Popover.Trigger bind:ref={combobox.triggerRef}>
@@ -140,28 +169,11 @@
 							{getDevicesQuery.error.title}
 						</div>
 					{:else}
+						{#if defaultDeviceLabel}
+							{@render deviceItem(null, defaultDeviceLabel)}
+						{/if}
 						{#each getDevicesQuery.data as device (device.id)}
-							<Command.Item
-								value={`device-${device.id} ${device.label}`}
-								onSelect={() => {
-									const currentDeviceId = selectedDeviceId;
-						deviceConfig.set(
-										`recording.${selectedMethod}.deviceId`,
-										currentDeviceId === device.id ? null : device.id,
-									);
-								}}
-								class="flex items-center gap-3 px-3 py-2"
-							>
-								<CheckIcon
-									class={cn(
-										'size-4 shrink-0',
-										selectedDeviceId === device.id
-											? 'opacity-100'
-											: 'opacity-0',
-									)}
-								/>
-								<span class="flex-1 text-sm">{device.label}</span>
-							</Command.Item>
+							{@render deviceItem(device.id, device.label)}
 						{/each}
 					{/if}
 				</Command.Group>
