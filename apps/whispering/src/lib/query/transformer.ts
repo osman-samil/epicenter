@@ -25,6 +25,7 @@ import {
 } from '$lib/state/transformation-steps.svelte';
 import type { Transformation } from '$lib/state/transformations.svelte';
 import { asTemplateString, interpolateTemplate } from '$lib/utils/template';
+import { APP_CLOSING_NOTICE, countedAs, isAppClosing } from './app-closing';
 
 type TransformationRunRunning = Extract<
 	TransformationRun,
@@ -126,11 +127,12 @@ export const transformer = {
 			transformation: Transformation;
 			steps: TransformationStep[];
 		}): Promise<WhisperingResult<string>> => {
+			if (isAppClosing()) return WhisperingErr(APP_CLOSING_NOTICE);
 			const getTransformationOutput = async (): Promise<
 				Result<string, WhisperingError>
 			> => {
 				const { data: transformationRun, error: transformationRunError } =
-					await runTransformation({
+					await runCounted({
 						input,
 						transformation,
 						steps,
@@ -181,6 +183,7 @@ export const transformer = {
 				WhisperingError
 			>
 		> => {
+			if (isAppClosing()) return WhisperingErr(APP_CLOSING_NOTICE);
 			const recording = recordings.get(recordingId);
 			if (!recording) {
 				return WhisperingErr({
@@ -194,7 +197,7 @@ export const transformer = {
 			);
 
 			const { data: transformationRun, error: transformationRunError } =
-				await runTransformation({
+				await runCounted({
 					input: recording.transcript,
 					transformation,
 					steps,
@@ -286,6 +289,9 @@ async function handleStep({
 	}
 }
 
+/** Counted, so an update isn't installed while a transformation runs */
+const runCounted = countedAs('processing', runTransformation);
+
 async function runTransformation({
 	input,
 	transformation,
@@ -327,6 +333,9 @@ async function runTransformation({
 	} satisfies TransformationRunRunning;
 
 	transformationRuns.set(transformationRun);
+	/** Whether the run was deleted meanwhile, with its steps: nothing more of
+	 * it is written then, though its result is still delivered */
+	const isDeleted = () => !workspace.tables.transformationRuns.has(runId);
 
 	let currentInput = input;
 
@@ -343,7 +352,7 @@ async function runTransformation({
 			status: 'running',
 			_v: 1,
 		} satisfies TransformationStepRunRunning;
-		workspace.tables.transformationStepRuns.set(stepRun);
+		if (!isDeleted()) workspace.tables.transformationStepRuns.set(stepRun);
 
 		const handleStepResult = await handleStep({
 			input: currentInput,
@@ -358,14 +367,16 @@ async function runTransformation({
 				completedAt: failedNow,
 				error: handleStepResult.error,
 			} satisfies TransformationStepRunFailed;
-			workspace.tables.transformationStepRuns.set(failedStepRun);
+			if (!isDeleted()) {
+				workspace.tables.transformationStepRuns.set(failedStepRun);
+			}
 			const failedRun = {
 				...transformationRun,
 				status: 'failed',
 				completedAt: failedNow,
 				error: handleStepResult.error,
 			} satisfies TransformationRunFailed;
-			transformationRuns.set(failedRun);
+			if (!isDeleted()) transformationRuns.set(failedRun);
 			return Ok(failedRun);
 		}
 
@@ -377,7 +388,9 @@ async function runTransformation({
 			completedAt: new Date().toISOString(),
 			output: handleStepOutput,
 		} satisfies TransformationStepRunCompleted;
-		workspace.tables.transformationStepRuns.set(completedStepRun);
+		if (!isDeleted()) {
+			workspace.tables.transformationStepRuns.set(completedStepRun);
+		}
 
 		currentInput = handleStepOutput;
 	}
@@ -388,6 +401,6 @@ async function runTransformation({
 		completedAt: new Date().toISOString(),
 		output: currentInput,
 	} satisfies TransformationRunCompleted;
-	transformationRuns.set(completedRun);
+	if (!isDeleted()) transformationRuns.set(completedRun);
 	return Ok(completedRun);
 }

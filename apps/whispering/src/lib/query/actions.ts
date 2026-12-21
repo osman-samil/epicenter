@@ -3,7 +3,11 @@ import { defineErrors } from 'wellcrafted/error';
 import { Err, Ok, type Result, tryAsync, trySync } from 'wellcrafted/result';
 import { rpc } from '$lib/query';
 import { defineMutation } from '$lib/query/client';
-import { WhisperingErr, type WhisperingError } from '$lib/result';
+import {
+	WhisperingErr,
+	type WhisperingError,
+	type WhisperingResult,
+} from '$lib/result';
 import { services } from '$lib/services';
 import { type AudioSource, loadAudio } from '$lib/services/blob-store/types';
 import { currentNativeRecording } from '$lib/services/desktop/recorder/cpal';
@@ -16,6 +20,7 @@ import {
 import { deviceConfig } from '$lib/state/device-config.svelte';
 import { recordings } from '$lib/state/recordings.svelte';
 import { settings } from '$lib/state/settings.svelte';
+import { transformationSteps } from '$lib/state/transformation-steps.svelte';
 import { transformations } from '$lib/state/transformations.svelte';
 import { vadRecorder } from '$lib/state/vad-recorder.svelte';
 import * as transformClipboardWindow from '$routes/transform-clipboard/transformClipboardWindow.tauri';
@@ -26,6 +31,12 @@ const ImportError = defineErrors({
 	}),
 });
 
+import {
+	APP_CLOSING_NOTICE,
+	beginWork,
+	countedAs,
+	isAppClosing,
+} from './app-closing';
 import { delivery } from './delivery';
 import { afterFailedSend } from './failed-send';
 import { notify } from './notify';
@@ -54,9 +65,11 @@ import {
 	transcribeBlob,
 	transcription,
 	transcriptionInFlight,
+	unstoredTranscript,
 	wavAudioOnDisk,
 } from './transcription';
 import { transformer } from './transformer';
+import { deliverUnstored } from './unstored-transcript';
 
 /**
  * Application actions. These are mutations at the UI boundary that can be invoked
@@ -192,15 +205,17 @@ async function holdingOperation<T>(
 ): Promise<T | undefined> {
 	if (operation) return undefined;
 	operation = kind;
+	const endWork = beginWork('recording');
 	let released = false;
 	const release = () => {
 		released = true;
+		endWork();
 		return releaseRecordingOperation();
 	};
 	try {
 		return await body(release);
 	} finally {
-		if (!released) releaseRecordingOperation();
+		if (!released) release();
 	}
 }
 
@@ -299,7 +314,11 @@ async function requestToggle() {
  * when it didn't start, or is already being ended (a failure, or a stop or
  * cancel requested while it started).
  */
-function runStart(): Promise<string | undefined> {
+async function runStart(): Promise<string | undefined> {
+	if (isAppClosing()) {
+		notify.warning(APP_CLOSING_NOTICE);
+		return undefined;
+	}
 	return holdingOperation('start', startHolding);
 }
 
@@ -413,9 +432,9 @@ async function startHolding(
  * free as soon as the recording is closed: a start waiting for this stop
  * begins then, while this recording is read from disk and transcribed.
  */
-async function runStop(): Promise<void> {
+const runStop = countedAs('processing', async (): Promise<void> => {
 	await holdingOperation('stop', stopHolding);
-}
+});
 
 async function stopHolding(release: () => boolean): Promise<void> {
 	const toastId = nanoid();
@@ -687,7 +706,11 @@ const stopManualRecording = defineMutation({
 // Internal mutations for VAD recording
 const startVadRecording = defineMutation({
 	mutationKey: ['commands', 'startVadRecording'] as const,
-	mutationFn: async () => {
+	mutationFn: countedAs('recording', async () => {
+		if (isAppClosing()) {
+			notify.warning(APP_CLOSING_NOTICE);
+			return Ok(undefined);
+		}
 		settings.set('recording.mode', 'vad');
 
 		const toastId = nanoid();
@@ -705,7 +728,7 @@ const startVadRecording = defineMutation({
 						description: 'Recording started. Speak clearly and loudly.',
 					});
 				},
-				onSpeechEnd: async (blob) => {
+				onSpeechEnd: countedAs('processing', async (blob: Blob) => {
 					const toastId = nanoid();
 					notify.success({
 						id: toastId,
@@ -730,7 +753,7 @@ const startVadRecording = defineMutation({
 						completionDescription:
 							'Voice activated capture complete! Ready for another take',
 					});
-				},
+				}),
 			});
 		if (startActiveListeningError) {
 			notify.error({ id: toastId, ...startActiveListeningError });
@@ -791,7 +814,7 @@ const startVadRecording = defineMutation({
 
 		sound.playSoundIfEnabled('vad-start');
 		return Ok(undefined);
-	},
+	}),
 });
 
 const stopVadRecording = defineMutation({
@@ -878,72 +901,84 @@ export const actions = {
 	 */
 	transcribeSavedRecording: defineMutation({
 		mutationKey: ['commands', 'transcribeSavedRecording'] as const,
-		mutationFn: async ({
-			recordingId,
-			useOriginalAudio = false,
-			approved,
-			unlessTranscribedSince,
-		}: {
-			recordingId: string;
-			useOriginalAudio?: boolean;
-			/** The user's OK to a recording that waited for it */
-			approved?: { settings: string; ask: AskReason };
-			/** Asked from a notice: not sent if transcribed since it appeared */
-			unlessTranscribedSince?: number;
-		}) => {
-			const toastId = nanoid();
-			if (!recordings.get(recordingId)) {
-				notify.error({
-					id: toastId,
-					title: '❌ Recording not found',
-					description: 'This recording was deleted, so it cannot be sent.',
-				});
-				return Ok(undefined);
-			}
+		mutationFn: countedAs(
+			'processing',
+			async ({
+				recordingId,
+				useOriginalAudio = false,
+				approved,
+				unlessTranscribedSince,
+			}: {
+				recordingId: string;
+				useOriginalAudio?: boolean;
+				/** The user's OK to a recording that waited for it */
+				approved?: { settings: string; ask: AskReason };
+				/** Asked from a notice: not sent if transcribed since it appeared */
+				unlessTranscribedSince?: number;
+			}) => {
+				const toastId = nanoid();
+				if (!recordings.get(recordingId)) {
+					notify.error({
+						id: toastId,
+						title: '❌ Recording not found',
+						description: 'This recording was deleted, so it cannot be sent.',
+					});
+					return Ok(undefined);
+				}
 
-			notify.loading({
-				id: toastId,
-				title: '📋 Transcribing...',
-				description: useOriginalAudio
-					? 'Sending the recording without removing silence...'
-					: 'Your recording is being transcribed...',
-			});
-			const { data: outcome, error: transcribeError } =
-				await transcription.transcribeRecording({
-					recordingId,
-					useOriginalAudio,
-					approved,
-					unlessTranscribedSince,
-				});
-			if (transcribeError) {
-				notifyTranscriptionError(toastId, transcribeError, {
-					title: '❌ Failed to transcribe recording',
-					description: 'Your recording could not be transcribed.',
-				});
-				return Ok(undefined);
-			}
-			if (outcome.kind === 'skipped') {
-				// Nothing was sent. Sent as is, only an empty recording is
-				// skipped, and sending again wouldn't change that.
-				const { title, description } = describeSkippedTranscription(outcome);
-				notify.info({
+				notify.loading({
 					id: toastId,
-					title,
-					description,
-					action: retryButton(recordingId, outcome, {
-						sentAsIs: useOriginalAudio,
-					}),
+					title: '📋 Transcribing...',
+					description: useOriginalAudio
+						? 'Sending the recording without removing silence...'
+						: 'Your recording is being transcribed...',
+				});
+				const { data: outcome, error: transcribeError } =
+					await transcription.transcribeRecording({
+						recordingId,
+						useOriginalAudio,
+						approved,
+						unlessTranscribedSince,
+					});
+				if (transcribeError) {
+					const transcript = unstoredTranscript(transcribeError);
+					if (transcript !== undefined) {
+						await deliverUnstored({
+							transcript,
+							error: transcribeError,
+							toastId,
+						});
+						return Ok(undefined);
+					}
+					notifyTranscriptionError(toastId, transcribeError, {
+						title: '❌ Failed to transcribe recording',
+						description: 'Your recording could not be transcribed.',
+					});
+					return Ok(undefined);
+				}
+				if (outcome.kind === 'skipped') {
+					// Nothing was sent. Sent as is, only an empty recording is
+					// skipped, and sending again wouldn't change that.
+					const { title, description } = describeSkippedTranscription(outcome);
+					notify.info({
+						id: toastId,
+						title,
+						description,
+						action: retryButton(recordingId, outcome, {
+							sentAsIs: useOriginalAudio,
+						}),
+					});
+					return Ok(undefined);
+				}
+
+				sound.playSoundIfEnabled('transcriptionComplete');
+				await delivery.deliverTranscriptionResult({
+					text: outcome.text,
+					toastId,
 				});
 				return Ok(undefined);
-			}
-
-			sound.playSoundIfEnabled('transcriptionComplete');
-			await delivery.deliverTranscriptionResult({
-				text: outcome.text,
-				toastId,
-			});
-			return Ok(undefined);
-		},
+			},
+		),
 	}),
 
 	/**
@@ -1004,6 +1039,10 @@ export const actions = {
 						failed,
 					},
 				},
+				// A transcript that couldn't be stored is only in the details
+				persist: failed.some(
+					({ error }) => unstoredTranscript(error) !== undefined,
+				),
 			} as const;
 			if (failed.length === 0) {
 				notify.info(notice);
@@ -1027,62 +1066,69 @@ export const actions = {
 	// Upload recordings (supports multiple files)
 	uploadRecordings: defineMutation({
 		mutationKey: ['recordings', 'uploadRecordings'] as const,
-		mutationFn: async ({ files }: { files: File[] }) => {
-			settings.set('recording.mode', 'upload');
-			// Partition files into valid and invalid in a single pass
-			const { valid: validFiles, invalid: invalidFiles } = files.reduce<{
-				valid: File[];
-				invalid: File[];
-			}>(
-				(acc, file) => {
-					const isValid =
-						file.type.startsWith('audio/') || file.type.startsWith('video/');
-					acc[isValid ? 'valid' : 'invalid'].push(file);
-					return acc;
-				},
-				{ valid: [], invalid: [] },
-			);
+		mutationFn: countedAs(
+			'processing',
+			async ({ files }: { files: File[] }) => {
+				if (isAppClosing()) {
+					notify.warning(APP_CLOSING_NOTICE);
+					return Ok({ processedCount: 0, skippedCount: files.length });
+				}
+				settings.set('recording.mode', 'upload');
+				// Partition files into valid and invalid in a single pass
+				const { valid: validFiles, invalid: invalidFiles } = files.reduce<{
+					valid: File[];
+					invalid: File[];
+				}>(
+					(acc, file) => {
+						const isValid =
+							file.type.startsWith('audio/') || file.type.startsWith('video/');
+						acc[isValid ? 'valid' : 'invalid'].push(file);
+						return acc;
+					},
+					{ valid: [], invalid: [] },
+				);
 
-			if (validFiles.length === 0) {
-				return ImportError.NoImportableFiles();
-			}
+				if (validFiles.length === 0) {
+					return ImportError.NoImportableFiles();
+				}
 
-			if (invalidFiles.length > 0) {
-				notify.warning({
-					title: '⚠️ Some files were skipped',
-					description: `${invalidFiles.length} file(s) were not audio or video files`,
+				if (invalidFiles.length > 0) {
+					notify.warning({
+						title: '⚠️ Some files were skipped',
+						description: `${invalidFiles.length} file(s) were not audio or video files`,
+					});
+				}
+
+				// Process all valid files in parallel
+				await Promise.all(
+					validFiles.map(async (file) => {
+						const arrayBuffer = await file.arrayBuffer();
+						const audioBlob = new Blob([arrayBuffer], { type: file.type });
+
+						// Log file upload event
+						rpc.analytics.logEvent({
+							type: 'file_uploaded',
+							blob_size: audioBlob.size,
+						});
+
+						// Each file gets its own toast notification
+						const toastId = nanoid();
+						await processRecordingPipeline({
+							audio: audioBlob,
+							origin: 'upload',
+							toastId,
+							completionTitle: '📁 File uploaded successfully!',
+							completionDescription: file.name,
+						});
+					}),
+				);
+
+				return Ok({
+					processedCount: validFiles.length,
+					skippedCount: invalidFiles.length,
 				});
-			}
-
-			// Process all valid files in parallel
-			await Promise.all(
-				validFiles.map(async (file) => {
-					const arrayBuffer = await file.arrayBuffer();
-					const audioBlob = new Blob([arrayBuffer], { type: file.type });
-
-					// Log file upload event
-					rpc.analytics.logEvent({
-						type: 'file_uploaded',
-						blob_size: audioBlob.size,
-					});
-
-					// Each file gets its own toast notification
-					const toastId = nanoid();
-					await processRecordingPipeline({
-						audio: audioBlob,
-						origin: 'upload',
-						toastId,
-						completionTitle: '📁 File uploaded successfully!',
-						completionDescription: file.name,
-					});
-				}),
-			);
-
-			return Ok({
-				processedCount: validFiles.length,
-				skippedCount: invalidFiles.length,
-			});
-		},
+			},
+		),
 	}),
 
 	// Open transformation picker to select a transformation
@@ -1097,85 +1143,90 @@ export const actions = {
 	// Run selected transformation on clipboard
 	runTransformationOnClipboard: defineMutation({
 		mutationKey: ['commands', 'runTransformationOnClipboard'] as const,
-		mutationFn: async () => {
-			// Get selected transformation from settings
-			const transformationId = settings.get('transformation.selectedId');
+		mutationFn: countedAs<[], WhisperingResult<undefined>>(
+			'processing',
+			async () => {
+				// Get selected transformation from settings
+				const transformationId = settings.get('transformation.selectedId');
 
-			if (!transformationId) {
-				return WhisperingErr({
-					title: '⚠️ No transformation selected',
-					description: 'Please select a transformation in settings first.',
-					action: {
-						type: 'link',
-						label: 'Select a transformation',
-						href: '/transformations',
-					},
-				});
-			}
+				if (!transformationId) {
+					return WhisperingErr({
+						title: '⚠️ No transformation selected',
+						description: 'Please select a transformation in settings first.',
+						action: {
+							type: 'link',
+							label: 'Select a transformation',
+							href: '/transformations',
+						},
+					});
+				}
 
-			// Get the transformation from workspace state
-			const transformation = transformations.get(transformationId);
+				// Get the transformation from workspace state
+				const transformation = transformations.get(transformationId);
 
-			if (!transformation) {
-				settings.set('transformation.selectedId', null);
-				return WhisperingErr({
-					title: '⚠️ Transformation not found',
-					description:
-						'The selected transformation no longer exists. Please select a different one.',
-					action: {
-						type: 'link',
-						label: 'Select a transformation',
-						href: '/transformations',
-					},
-				});
-			}
+				if (!transformation) {
+					settings.set('transformation.selectedId', null);
+					return WhisperingErr({
+						title: '⚠️ Transformation not found',
+						description:
+							'The selected transformation no longer exists. Please select a different one.',
+						action: {
+							type: 'link',
+							label: 'Select a transformation',
+							href: '/transformations',
+						},
+					});
+				}
 
-			// Read clipboard text
-			const { data: clipboardText, error: readClipboardError } =
-				await text.readFromClipboard.fetch();
+				// Read clipboard text
+				const { data: clipboardText, error: readClipboardError } =
+					await text.readFromClipboard.fetch();
 
-			if (readClipboardError) {
-				return WhisperingErr({
-					title: '❌ Failed to read clipboard',
-					serviceError: readClipboardError,
-				});
-			}
+				if (readClipboardError) {
+					return WhisperingErr({
+						title: '❌ Failed to read clipboard',
+						serviceError: readClipboardError,
+					});
+				}
 
-			if (!clipboardText?.trim()) {
-				return WhisperingErr({
-					title: '📋 Empty clipboard',
-					description: 'Please copy some text before running a transformation.',
-				});
-			}
+				if (!clipboardText?.trim()) {
+					return WhisperingErr({
+						title: '📋 Empty clipboard',
+						description:
+							'Please copy some text before running a transformation.',
+					});
+				}
 
-			// Run transformation
-			const toastId = nanoid();
-			notify.loading({
-				id: toastId,
-				title: '🔄 Running transformation...',
-				description: 'Transforming your clipboard text...',
-			});
-
-			const { data: output, error: transformError } =
-				await transformer.transformInput({
-					input: clipboardText,
-					transformation,
+				// Run transformation
+				const toastId = nanoid();
+				notify.loading({
+					id: toastId,
+					title: '🔄 Running transformation...',
+					description: 'Transforming your clipboard text...',
 				});
 
-			if (transformError) {
-				notify.error({ id: toastId, ...transformError });
+				const { data: output, error: transformError } =
+					await transformer.transformInput({
+						input: clipboardText,
+						transformation,
+						steps: transformationSteps.getByTransformationId(transformation.id),
+					});
+
+				if (transformError) {
+					notify.error({ id: toastId, ...transformError });
+					return Ok(undefined);
+				}
+
+				sound.playSoundIfEnabled('transformationComplete');
+
+				await delivery.deliverTransformationResult({
+					text: output,
+					toastId,
+				});
+
 				return Ok(undefined);
-			}
-
-			sound.playSoundIfEnabled('transformationComplete');
-
-			await delivery.deliverTransformationResult({
-				text: output,
-				toastId,
-			});
-
-			return Ok(undefined);
-		},
+			},
+		),
 		onError: (error) => {
 			notify.error(error);
 		},

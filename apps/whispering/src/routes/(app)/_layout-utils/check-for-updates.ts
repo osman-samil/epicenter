@@ -82,12 +82,8 @@ Audio processing is now 50% faster thanks to optimized buffering and parallel pr
 * fix: resolve memory leak in long recording sessions by @braden-w in https://github.com/EpicenterHQ/epicenter/pull/1236
 
 **Full Changelog**: https://github.com/EpicenterHQ/epicenter/compare/v1.9.0...v2.0.0`,
-		/**
-		 * Mock download and install function that simulates real update behavior
-		 */
-		downloadAndInstall: async (
-			progressCallback?: (event: DownloadEvent) => void,
-		) => {
+		/** Mock download that simulates real progress */
+		download: async (progressCallback?: (event: DownloadEvent) => void) => {
 			// Simulate download progress
 			const totalSize = 50 * 1024 * 1024; // 50MB
 			let _downloaded = 0;
@@ -115,6 +111,10 @@ Audio processing is now 50% faster thanks to optimized buffering and parallel pr
 
 			// Emit Finished event
 			progressCallback?.({ event: 'Finished' });
+		},
+		/** The real one closes the app on Windows */
+		install: async () => {
+			await new Promise((resolve) => setTimeout(resolve, 1000));
 		},
 	};
 }

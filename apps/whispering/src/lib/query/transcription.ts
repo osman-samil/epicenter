@@ -23,6 +23,7 @@ import {
 import { deviceConfig } from '$lib/state/device-config.svelte';
 import { recordings } from '$lib/state/recordings.svelte';
 import { settings } from '$lib/state/settings.svelte';
+import { APP_CLOSING_NOTICE, isAppClosing } from './app-closing';
 import { afterFailedSend, failedSendOf } from './failed-send';
 import { notify } from './notify';
 import { isBeingDeleted } from './recording-deletion';
@@ -536,6 +537,10 @@ export const transcriptionInFlight = {
 	release(recordingId: string): void {
 		inFlight.delete(recordingId);
 	},
+	/** Whether anything is being transcribed */
+	any(): boolean {
+		return inFlight.size > 0 || bulk.size > 0;
+	},
 	/** Reactive: whether a bulk transcription is running */
 	batchRunning(): boolean {
 		return bulk.has('bulk');
@@ -577,6 +582,12 @@ export const transcription = {
 			 * if the recording has been transcribed since. */
 			unlessTranscribedSince?: number;
 		}): Promise<Result<TranscriptionOutcome, WhisperingError>> => {
+			if (isAppClosing()) {
+				return WhisperingWarningErr({
+					...APP_CLOSING_NOTICE,
+					sendFailure: 'not-sent',
+				});
+			}
 			if (!transcriptionInFlight.claim(recordingId)) {
 				return Ok({ kind: 'skipped', reason: 'already-transcribing' });
 			}
@@ -601,6 +612,7 @@ export const transcription = {
 	transcribeRecordings: defineMutation({
 		mutationKey: transcriptionKeys.isTranscribing,
 		mutationFn: async (recordingIds: string[]) => {
+			if (isAppClosing()) return WhisperingWarningErr(APP_CLOSING_NOTICE);
 			if (bulk.has('bulk')) {
 				return WhisperingWarningErr({
 					title: '⏳ Already transcribing recordings',

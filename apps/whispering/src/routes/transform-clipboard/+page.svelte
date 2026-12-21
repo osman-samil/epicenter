@@ -11,6 +11,9 @@
 	import { onDestroy, onMount } from 'svelte';
 	import TransformationPickerBody from '$lib/components/TransformationPickerBody.svelte';
 	import { rpc } from '$lib/query';
+	import { APP_CLOSING_NOTICE, keepAppOpenWhile } from '$lib/query/app-closing';
+	import { transformationSteps } from '$lib/state/transformation-steps.svelte';
+	import type { Transformation } from '$lib/state/transformations.svelte';
 	import * as transformClipboardWindow from './transformClipboardWindow.tauri';
 
 	const combobox = useCombobox();
@@ -72,6 +75,41 @@
 			void transformClipboardWindow.hide();
 		}
 	});
+
+	async function transform(input: string, transformation: Transformation) {
+		const toastId = nanoid();
+		rpc.notify.loading({
+			id: toastId,
+			title: '🔄 Running transformation...',
+			description: 'Transforming your clipboard text...',
+		});
+
+		const { data: output, error: transformError } =
+			await rpc.transformer.transformInput({
+				input,
+				transformation,
+				steps: transformationSteps.getByTransformationId(transformation.id),
+			});
+
+		if (transformError) {
+			rpc.notify.error({ id: toastId, ...transformError });
+			await transformClipboardWindow.hide();
+			return;
+		}
+
+		// Played by the main window, which knows whether a recording
+		// would capture it; delivery goes on even if this fails
+		emit('clipboard-transformation-complete').catch((error) =>
+			console.error('Failed to request the completion sound:', error),
+		);
+
+		await rpc.delivery.deliverTransformationResult({
+			text: output,
+			toastId,
+		});
+
+		await transformClipboardWindow.hide();
+	}
 </script>
 
 <div class="flex h-screen flex-col p-6 gap-4">
@@ -116,36 +154,19 @@
 
 					combobox.closeAndFocusTrigger();
 
-					const toastId = nanoid();
-					rpc.notify.loading({
-						id: toastId,
-						title: '🔄 Running transformation...',
-						description: 'Transforming your clipboard text...',
-					});
-
-					const { data: output, error: transformError } =
-						await rpc.transformer.transformInput({
-							input: clipboardText,
-							transformation,
-						});
-
-					if (transformError) {
-						rpc.notify.error({ id: toastId, ...transformError });
-						await transformClipboardWindow.hide();
-						return;
-					}
-
-					// Played by the main window, which knows whether a recording
-					// would capture it; delivery goes on even if this fails
-					emit('clipboard-transformation-complete').catch((error) =>
-						console.error('Failed to request the completion sound:', error),
+					const outcome = await keepAppOpenWhile(() =>
+						transform(clipboardText, transformation),
 					);
-
-					await rpc.delivery.deliverTransformationResult({
-						text: output,
-						toastId,
-					});
-
+					if (outcome === 'done') return;
+					rpc.notify.warning(
+						outcome === 'closing'
+							? APP_CLOSING_NOTICE
+							: {
+									title: '⚠️ Transformation not started',
+									description:
+										"Couldn't check whether Whispering is about to restart. Your clipboard is unchanged. Restart Whispering and try again.",
+								},
+					);
 					await transformClipboardWindow.hide();
 				}}
 				onSelectManageTransformations={async () => {

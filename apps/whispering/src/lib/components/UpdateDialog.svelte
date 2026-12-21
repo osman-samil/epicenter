@@ -1,18 +1,32 @@
 <script module lang="ts">
 	import type { Update } from '@tauri-apps/plugin-updater';
 
+	import type { ClosingBlocker } from '$lib/query/unfinished-work';
+
 	export const updateDialog = createUpdateDialog();
 	export type UpdateInfo = Pick<
 		Update,
-		'version' | 'date' | 'body' | 'downloadAndInstall'
-	> | null;
+		'version' | 'date' | 'body' | 'download' | 'install'
+	>;
+
+	/** 'installed' is only seen if the restart after it failed: on Windows the
+	 * installer closes the app itself */
+	type Phase =
+		| 'available'
+		| 'downloading'
+		| 'downloaded'
+		| 'installing'
+		| 'installed';
 
 	function createUpdateDialog() {
 		let isOpen = $state(false);
-		let update = $state<UpdateInfo | null>(null);
-		let downloadProgress = $state(0);
+		// Raw: it is told apart by identity, and carries what it downloaded
+		let update = $state.raw<UpdateInfo | null>(null);
+		let phase = $state<Phase>('available');
+		let downloaded = $state(0);
 		let downloadTotal = $state(0);
 		let error = $state<string | null>(null);
+		let blocker = $state<ClosingBlocker | null>(null);
 
 		return {
 			get isOpen() {
@@ -24,35 +38,49 @@
 			get update() {
 				return update;
 			},
-			get isDownloading() {
-				return downloadTotal > 0 && downloadProgress < downloadTotal && !error;
+			get phase() {
+				return phase;
 			},
-			get isDownloadComplete() {
-				return downloadTotal > 0 && downloadProgress >= downloadTotal && !error;
-			},
+			/** Null until the size is known */
 			get progressPercentage() {
-				return downloadTotal > 0 ? (downloadProgress / downloadTotal) * 100 : 0;
+				return downloadTotal > 0
+					? Math.min((downloaded / downloadTotal) * 100, 100)
+					: null;
 			},
 			get error() {
 				return error;
 			},
+			/** What kept the downloaded update from being installed */
+			get blocker() {
+				return blocker;
+			},
+			/** Opened again for the same update, it shows where that one is */
 			open(newUpdate: UpdateInfo) {
-				update = newUpdate;
 				isOpen = true;
-				downloadProgress = 0;
-				downloadTotal = 0;
-				error = null;
+				if (newUpdate === update) return;
+				update = newUpdate;
+				this.enter('available');
 			},
 			close() {
 				isOpen = false;
 			},
-			updateProgress(progress: number, total: number) {
-				downloadProgress = progress;
+			enter(
+				newPhase: Phase,
+				reason: { error?: string; blocker?: ClosingBlocker } = {},
+			) {
+				phase = newPhase;
+				error = reason.error ?? null;
+				blocker = reason.blocker ?? null;
+				if (newPhase === 'available' || newPhase === 'downloading') {
+					downloaded = 0;
+					downloadTotal = 0;
+				}
+			},
+			downloadStarted(total: number) {
 				downloadTotal = total;
 			},
-			setError(err: string | null) {
-				error = err;
-				downloadTotal = 0;
+			downloadProgressed(length: number) {
+				downloaded += length;
 			},
 		};
 	}
@@ -67,70 +95,127 @@
 	import { ScrollArea } from '@epicenter/ui/scroll-area';
 	import { Separator } from '@epicenter/ui/separator';
 	import AlertTriangleIcon from '@lucide/svelte/icons/alert-triangle';
+	import ClockIcon from '@lucide/svelte/icons/clock';
 	import DownloadIcon from '@lucide/svelte/icons/download';
 	import { relaunch } from '@tauri-apps/plugin-process';
 	import DOMPurify from 'dompurify';
 	import { marked } from 'marked';
+	import { nanoid } from 'nanoid/non-secure';
+	import { untrack } from 'svelte';
 	import { extractErrorMessage } from 'wellcrafted/error';
 	import { Err, tryAsync } from 'wellcrafted/result';
 	import { rpc } from '$lib/query';
-
-	const GITHUB_RELEASES_URL =
-		'https://github.com/EpicenterHQ/epicenter/releases/tag';
-
-	function getGitHubReleaseUrl(version: string) {
-		const tag = version.startsWith('v') ? version : `v${version}`;
-		return `${GITHUB_RELEASES_URL}/${tag}`;
-	}
+	import { releaseAppClosing } from '$lib/query/app-closing';
+	import { claimAppClosing } from '$lib/query/unfinished-work';
+	import { releaseUrl } from '$lib/utils/releases';
 
 	function renderMarkdown(markdown: string): string {
 		const html = marked.parse(markdown) as string;
 		return DOMPurify.sanitize(html);
 	}
 
-	async function handleDownloadAndInstall() {
-		if (!updateDialog.update) return;
+	const BLOCKER_TEXT = {
+		recording: 'A recording is in progress. Install the update once it ends.',
+		processing:
+			'A recording or text is still being processed. Install the update once that is done.',
+		unknown:
+			"Couldn't check whether a recording or a transformation is running. Restart Whispering, then update again.",
+		closing: 'The update is already being installed.',
+	} as const satisfies Record<ClosingBlocker, string>;
 
-		updateDialog.setError(null);
+	const isBusy = $derived(
+		updateDialog.phase === 'downloading' || updateDialog.phase === 'installing',
+	);
 
-		let downloaded = 0;
-		let contentLength = 0;
+	/**
+	 * Downloads the update if it isn't yet, then installs it and restarts.
+	 * Installing closes the app, so it waits for the user to ask again if work
+	 * would be cut short, or if the dialog was closed during the download.
+	 */
+	async function installUpdate() {
+		const { update } = updateDialog;
+		if (!update || isBusy) return;
 
-		const { error } = await tryAsync({
-			try: () =>
-				updateDialog.update!.downloadAndInstall((event) => {
-					switch (event.event) {
-						case 'Started':
-							contentLength = event.data.contentLength ?? 0;
-							updateDialog.updateProgress(0, contentLength);
-							break;
-						case 'Progress':
-							downloaded += event.data.chunkLength;
-							updateDialog.updateProgress(downloaded, contentLength);
-							break;
-						case 'Finished':
-							rpc.notify.success({
-								title: 'Update installed successfully!',
-								description: 'Restart Whispering to apply the update.',
-								action: {
-									type: 'button',
-									label: 'Restart Whispering',
-									onClick: () => relaunch(),
-								},
-							});
-							break;
-					}
-				}),
-			catch: (error) => Err(extractErrorMessage(error)),
-		});
-		if (error) {
-			updateDialog.setError(error);
-			rpc.notify.error({
-				title: 'Failed to install update',
-				description: error,
+		if (updateDialog.phase === 'available') {
+			updateDialog.enter('downloading');
+			const { error } = await tryAsync({
+				try: () =>
+					update.download((event) => {
+						if (event.event === 'Started') {
+							updateDialog.downloadStarted(event.data.contentLength ?? 0);
+						} else if (event.event === 'Progress') {
+							updateDialog.downloadProgressed(event.data.chunkLength);
+						}
+					}),
+				catch: (error) => Err(extractErrorMessage(error)),
 			});
+			if (error !== null) {
+				updateDialog.enter('available', { error });
+				rpc.notify.error({
+					title: 'Failed to download update',
+					description: error,
+				});
+				return;
+			}
+			updateDialog.enter('downloaded');
+			if (!updateDialog.isOpen) return;
 		}
+
+		const isInstalled = updateDialog.phase === 'installed';
+		const waiting = isInstalled ? 'installed' : 'downloaded';
+		updateDialog.enter('installing');
+		const blocker = await claimAppClosing();
+		if (blocker) {
+			updateDialog.enter(waiting, { blocker });
+			return;
+		}
+		const { error: installError } = isInstalled
+			? { error: null }
+			: await tryAsync({
+					try: () => update.install(),
+					catch: (error) => Err(extractErrorMessage(error)),
+				});
+		const { error } =
+			installError !== null
+				? { error: installError }
+				: await tryAsync({
+						try: () => relaunch(),
+						catch: (error) => Err(extractErrorMessage(error)),
+					});
+		if (error === null) return;
+		releaseAppClosing();
+		updateDialog.enter(installError !== null ? 'downloaded' : 'installed', {
+			error,
+		});
+		rpc.notify.error({
+			title:
+				installError !== null
+					? 'Failed to install update'
+					: 'Failed to restart Whispering',
+			description: error,
+		});
 	}
+
+	// The way back to an update that was downloaded but not installed
+	$effect(() => {
+		const { update, phase, isOpen } = updateDialog;
+		if (isOpen || !update || phase !== 'downloaded') return;
+		const id = nanoid();
+		untrack(() => {
+			rpc.notify.info({
+				id,
+				title: `Update ${update.version} is downloaded`,
+				description: 'Installing it restarts Whispering.',
+				action: {
+					type: 'button',
+					label: 'View Update',
+					onClick: () => updateDialog.open(update),
+				},
+				persist: true,
+			});
+		});
+		return () => rpc.notify.dismiss(id);
+	});
 </script>
 
 <Dialog.Root bind:open={updateDialog.isOpen}>
@@ -145,7 +230,7 @@
 				{#if updateDialog.update?.version}
 					&middot;
 					<Link
-						href={getGitHubReleaseUrl(updateDialog.update.version)}
+						href={releaseUrl(updateDialog.update.version)}
 						target="_blank"
 						rel="noopener noreferrer"
 					>
@@ -164,28 +249,51 @@
 			<Separator />
 		{/if}
 
-		{#if updateDialog.isDownloading || updateDialog.isDownloadComplete}
+		{#if updateDialog.phase !== 'available'}
 			<div class="space-y-2">
 				<div
 					class="flex items-center justify-between text-sm text-muted-foreground"
 				>
 					<span>
-						{updateDialog.isDownloadComplete
-							? 'Download complete'
-							: 'Downloading...'}
+						{updateDialog.phase === 'downloading'
+							? 'Downloading...'
+							: 'Download complete'}
 					</span>
-					<span class="tabular-nums">
-						{Math.round(updateDialog.progressPercentage)}%
-					</span>
+					{#if updateDialog.phase === 'downloading' && updateDialog.progressPercentage !== null}
+						<span class="tabular-nums">
+							{Math.round(updateDialog.progressPercentage)}%
+						</span>
+					{/if}
 				</div>
-				<Progress value={updateDialog.progressPercentage} max={100} />
+				<Progress
+					value={updateDialog.phase === 'downloading'
+						? updateDialog.progressPercentage
+						: 100}
+					max={100}
+				/>
 			</div>
+		{/if}
+
+		{#if updateDialog.blocker}
+			<Alert.Root>
+				<ClockIcon />
+				<Alert.Title>Not installed yet</Alert.Title>
+				<Alert.Description>
+					{BLOCKER_TEXT[updateDialog.blocker]}
+				</Alert.Description>
+			</Alert.Root>
 		{/if}
 
 		{#if updateDialog.error}
 			<Alert.Root variant="destructive">
 				<AlertTriangleIcon />
-				<Alert.Title>Installation failed</Alert.Title>
+				<Alert.Title>
+					{updateDialog.phase === 'available'
+						? 'Download failed'
+						: updateDialog.phase === 'installed'
+							? 'Restart failed'
+							: 'Installation failed'}
+				</Alert.Title>
 				<Alert.Description> {updateDialog.error} </Alert.Description>
 			</Alert.Root>
 		{/if}
@@ -194,25 +302,22 @@
 			<Button
 				variant="outline"
 				onclick={() => updateDialog.close()}
-				disabled={updateDialog.isDownloading}
+				disabled={isBusy}
 			>
 				Later
 			</Button>
-			{#if updateDialog.isDownloadComplete}
-				<Button onclick={() => relaunch()}>Restart Now</Button>
-			{:else}
-				<Button
-					onclick={handleDownloadAndInstall}
-					disabled={updateDialog.isDownloading}
-				>
-					{#if updateDialog.isDownloading}
-						Downloading...
-					{:else}
-						<DownloadIcon />
-						Install Update
-					{/if}
-				</Button>
-			{/if}
+			<Button onclick={installUpdate} disabled={isBusy}>
+				{#if updateDialog.phase === 'downloading'}
+					Downloading...
+				{:else if updateDialog.phase === 'installing'}
+					Installing...
+				{:else if updateDialog.phase === 'installed'}
+					Restart Now
+				{:else}
+					<DownloadIcon />
+					Install and Restart
+				{/if}
+			</Button>
 		</Dialog.Footer>
 	</Dialog.Content>
 </Dialog.Root>

@@ -13,13 +13,13 @@ import { TRANSCRIPTION } from '$lib/constants/transcription';
 import type { WhisperingError } from '$lib/result';
 import { recordings } from '$lib/state/recordings.svelte';
 import { settings } from '$lib/state/settings.svelte';
+import { countedAs } from './app-closing';
 import { delivery } from './delivery';
 import { notify } from './notify';
 import { askedAbout, basisOf, pendingItems } from './pending-card-items';
 import { isBeingDeleted } from './recording-deletion';
 import { declineRecording, type HeldTranscription } from './recording-hold';
 import { sound } from './sound';
-import { text } from './text';
 import {
 	askReasonOf,
 	describeSkippedTranscription,
@@ -27,6 +27,7 @@ import {
 	transcriptionInFlight,
 	unstoredTranscript,
 } from './transcription';
+import { deliverUnstored } from './unstored-transcript';
 
 /** Must match `PendingChoice` in src-tauri/src/pending_card.rs */
 export type PendingChoice = {
@@ -147,12 +148,15 @@ export async function handlePendingChoice({
 
 	notes.delete(recordingId);
 	if (send) {
-		await sendApproved(recordingId, asked.skipped, provider);
+		await countedSend(recordingId, asked.skipped, provider);
 		return;
 	}
 	if (!declineRecording(recordingId)) notes.set(recordingId, 'kaydedilemedi');
 	await passOnList();
 }
+
+/** Counted until its text is delivered, so no update is installed before */
+const countedSend = countedAs('processing', sendApproved);
 
 /** Sends a recording the way its question said it would be sent: one whose
  * send failed goes the way it did then, as nothing had held it back */
@@ -178,7 +182,8 @@ async function sendApproved(
 	if (error) {
 		const transcript = unstoredTranscript(error);
 		if (transcript !== undefined) {
-			await deliverUnstored(transcript, error);
+			await deliverUnstored({ transcript, error });
+			await passOnList();
 			return;
 		}
 		await askAgain(recordingId, {
@@ -260,26 +265,6 @@ async function askAgain(
 		persist: true,
 		opensRecording: recordingId,
 	});
-}
-
-/**
- * Transcribed and paid for, but the recording couldn't keep its transcript:
- * the clipboard and this notice are the only places it is in, so the notice
- * stays, with the text in its details.
- */
-async function deliverUnstored(transcript: string, error: unknown) {
-	const { error: copyError } = await text.copyToClipboard({
-		text: transcript,
-	});
-	notify.warning({
-		title: '⚠️ Metin kayda yazılamadı',
-		description: `${
-			copyError ? 'Metin yalnızca' : 'Metin panoda ve'
-		} bu bildirimin ayrıntılarında. Kaydı yeniden göndermek yeniden ücretlendirilir.`,
-		action: { type: 'more-details', error },
-		persist: true,
-	});
-	await passOnList();
 }
 
 function reasonOf(error: unknown): string {
