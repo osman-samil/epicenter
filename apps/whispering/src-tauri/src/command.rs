@@ -43,6 +43,12 @@ fn parse_command(command: &str) -> (String, Vec<String>) {
 /// - Lower process overhead
 /// - PATH resolution still works via Command::new()
 ///
+/// On Windows, Command::new() looks for a bare program name in the app's own folder
+/// before PATH. That is how "ffmpeg" runs the FFmpeg installed next to the app
+/// (`externalBin` in tauri.windows.conf.json) and still finds the user's own when that
+/// one is missing. The standard library doesn't document the order (checked in Rust
+/// 1.95, which CI pins), and giving the child a PATH of its own would search that first.
+///
 /// On Windows, also uses CREATE_NO_WINDOW flag to prevent console window flash (GitHub issue #815).
 ///
 /// # Arguments
@@ -108,7 +114,7 @@ pub async fn execute_command(command: String) -> Result<CommandOutput, String> {
 /// - Consistent behavior across all platforms
 /// - No shell injection vulnerabilities
 /// - Lower process overhead
-/// - PATH resolution still works via Command::new()
+/// - PATH resolution still works via Command::new(), as in [`execute_command`]
 ///
 /// On Windows, also uses CREATE_NO_WINDOW flag to prevent console window flash (GitHub issue #815).
 ///

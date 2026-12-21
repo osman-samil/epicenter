@@ -1,0 +1,2 @@
+# Runs in a Linux container, where CRLF line endings break it
+*.sh text eol=lf
