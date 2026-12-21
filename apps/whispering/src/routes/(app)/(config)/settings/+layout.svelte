@@ -8,34 +8,29 @@
 	import { rpc } from '$lib/query';
 	import { deviceConfig } from '$lib/state/device-config.svelte';
 	import { settings } from '$lib/state/settings.svelte';
+	import {
+		isNewerVersion,
+		LATEST_RELEASE_API_URL,
+		releaseUrl,
+		versionFromTag,
+	} from '$lib/utils/releases';
 	import SidebarNav from './SidebarNav.svelte';
 
 	let { children } = $props();
 
-	const isString = (value: unknown): value is string =>
-		typeof value === 'string';
 	const versionPromise = (async () => {
-		const res = await fetch(
-			'https://api.github.com/repos/EpicenterHQ/epicenter/releases/latest',
-		);
-		const { html_url: latestReleaseUrl, tag_name: latestVersion } =
-			await res.json();
-		if (!isString(latestVersion) || !isString(latestReleaseUrl)) {
-			throw new Error('Failed to fetch latest version');
-		}
+		const res = await fetch(LATEST_RELEASE_API_URL);
+		const { tag_name: tag } = await res.json();
+		const latestVersion = typeof tag === 'string' ? versionFromTag(tag) : null;
+		if (!latestVersion) throw new Error('Failed to fetch latest version');
 		if (!window.__TAURI_INTERNALS__)
 			return { isOutdated: false, version: latestVersion } as const;
 		const { getVersion } = await import('@tauri-apps/api/app');
-		const currentVersion = `v${await getVersion()}`;
-		if (latestVersion === currentVersion) {
+		const currentVersion = await getVersion();
+		if (!isNewerVersion(latestVersion, currentVersion)) {
 			return { isOutdated: false, version: currentVersion } as const;
 		}
-		return {
-			isOutdated: true,
-			latestVersion,
-			currentVersion,
-			latestReleaseUrl,
-		} as const;
+		return { isOutdated: true, latestVersion, currentVersion } as const;
 	})();
 </script>
 
@@ -52,19 +47,20 @@
 					Customize your Whispering experience.
 				{:then v}
 					{#if v.isOutdated}
-						{@const { latestVersion, currentVersion, latestReleaseUrl } = v}
-						Customize your experience for Whispering {currentVersion} (latest
+						{@const { latestVersion, currentVersion } = v}
+						Customize your experience for Whispering v{currentVersion}
+						(latest
 						<Link
-							href={latestReleaseUrl}
+							href={releaseUrl(latestVersion)}
 							target="_blank"
 							rel="noopener noreferrer"
 						>
-							{latestVersion}
+							v{latestVersion}
 						</Link>
 						).
 					{:else}
 						{@const { version } = v}
-						Customize your experience for Whispering {version}.
+						Customize your experience for Whispering v{version}.
 					{/if}
 				{:catch error}
 					Customize your Whispering experience.

@@ -13,6 +13,7 @@
 	import { NAV_ITEMS } from '$lib/constants/ui';
 	import MigrationDialog from '$lib/migration/MigrationDialog.svelte';
 	import { migrationDialog } from '$lib/migration/migration-dialog.svelte';
+	import { REPOSITORY_URL } from '$lib/utils/releases';
 
 	const shouldShowMigrationButton = $derived(
 		import.meta.env.DEV || migrationDialog.isPending,
@@ -99,7 +100,7 @@
 				<Sidebar.MenuButton>
 					{#snippet child({ props })}
 						<a
-							href="https://github.com/EpicenterHQ/epicenter"
+							href={REPOSITORY_URL}
 							target="_blank"
 							rel="noopener noreferrer"
 							{...props}

@@ -8,9 +8,9 @@
 	"bundle": {
 		"active": true,
 		"category": "Productivity",
-		"publisher": "Braden Wong",
+		"publisher": "osman-samil",
 		"copyright": "Copyright © 2025 Braden Wong",
-		"homepage": "https://whispering.epicenter.so",
+		"homepage": "https://github.com/osman-samil/epicenter",
 		"targets": "all",
 		"icon": [
 			"icons/32x32.png",
@@ -51,14 +51,15 @@
 			}
 		}
 	},
-	"productName": "Whispering",
-	"version": "7.11.0",
-	"identifier": "com.bradenwong.whispering",
+	"productName": "Whispering System Audio",
+	"mainBinaryName": "whispering-system-audio",
+	"version": "7.12.0",
+	"identifier": "io.github.osman-samil.whispering",
 	"plugins": {
 		"updater": {
-			"pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDUwQzE1RjEyRThENzg0OEEKUldTS2hOZm9FbC9CVU1uZ1JLWlluMm1mOHd4N1RWUkNjME9PcHA3Nkg2ek5RMnZyVTVDS2k1QkwK",
+			"pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEU1RjJBOTJGNTQxRUQwMzUKUldRMTBCNVVMNm55NWF2dXJsZHlIZHdWRWowKzRzbVAza2F0b0ZjZmRYWEhOQXJYcit4K0ZEejgK",
 			"endpoints": [
-				"https://github.com/EpicenterHQ/epicenter/releases/latest/download/latest.json"
+				"https://github.com/osman-samil/epicenter/releases/latest/download/latest.json"
 			]
 		}
 	},
@@ -67,7 +68,7 @@
 		"windows": [
 			{
 				"resizable": true,
-				"title": "Whispering",
+				"title": "Whispering System Audio",
 				"width": 1080,
 				"height": 800,
 				"minHeight": 84,
