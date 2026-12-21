@@ -15,6 +15,7 @@
 	import { rpc } from '$lib/query';
 	import type { TransformationRun } from '$lib/state/transformation-runs.svelte';
 	import { transformationRuns } from '$lib/state/transformation-runs.svelte';
+	import { transformationStepRuns } from '$lib/state/transformation-step-runs.svelte';
 	import { viewTransition } from '$lib/utils/viewTransitions';
 	import RunStatusBadge from './RunStatusBadge.svelte';
 
@@ -128,6 +129,7 @@
 						</Table.Row>
 
 						{#if expandedRunId === run.id}
+							{@const stepRuns = transformationStepRuns.getByRunId(run.id)}
 							<Table.Row>
 								<Table.Cell class="space-y-4 p-4" colspan={5}>
 									<Label class="text-sm font-medium">Input</Label>
@@ -140,7 +142,7 @@
 										<Label class="text-sm font-medium">Error</Label>
 										<CopyablePre variant="error" copyableText={run.error} />
 									{/if}
-									{#if run.stepRuns.length > 0}
+									{#if stepRuns.length > 0}
 										<div class="flex flex-col gap-2">
 											<Label class="text-sm font-medium">Steps</Label>
 											<Card.Root>
@@ -155,7 +157,7 @@
 														</Table.Row>
 													</Table.Header>
 													<Table.Body>
-														{#each run.stepRuns as stepRun}
+														{#each stepRuns as stepRun}
 															<Table.Row>
 																<Table.Cell>
 																	<RunStatusBadge status={stepRun.status} />

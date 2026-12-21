@@ -22,6 +22,8 @@
 import { fromTable } from '@epicenter/svelte';
 import { nanoid } from 'nanoid/non-secure';
 import { workspace } from '$lib/client';
+import { recordings } from './recordings.svelte';
+import { transformationRuns } from './transformation-runs.svelte';
 import {
 	type TransformationStep,
 	transformationSteps,
@@ -80,10 +82,17 @@ function createTransformations() {
 		},
 
 		/**
-		 * Delete a transformation by ID.
+		 * Delete a transformation by ID, with its steps and its history. What it
+		 * made of a recording stays with that recording, which shows it and can
+		 * delete it.
 		 */
 		delete(id: string) {
 			workspace.tables.transformations.delete(id);
+			transformationSteps.deleteByTransformationId(id);
+			for (const run of transformationRuns.getByTransformationId(id)) {
+				if (run.recordingId && recordings.get(run.recordingId)) continue;
+				transformationRuns.delete(run.id);
+			}
 		},
 
 		/** Total number of transformations. */

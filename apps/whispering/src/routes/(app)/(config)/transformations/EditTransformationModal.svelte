@@ -138,9 +138,6 @@
 						description: 'Are you sure? This action cannot be undone.',
 						confirm: { text: 'Delete', variant: 'destructive' },
 						onConfirm: () => {
-							transformationSteps.deleteByTransformationId(
-								transformation.id,
-							);
 							transformations.delete(transformation.id);
 							isDialogOpen = false;
 							rpc.notify.success({

@@ -85,10 +85,17 @@ function createTransformationRuns() {
 		},
 
 		/**
-		 * Delete a run by ID.
+		 * Delete a run by ID, with its steps: each has a copy of the text it got
+		 * and of what it made of it.
 		 */
 		delete(id: string) {
 			workspace.tables.transformationRuns.delete(id);
+			const { transformationStepRuns } = workspace.tables;
+			for (const stepRun of transformationStepRuns.getAllValid()) {
+				if (stepRun.transformationRunId === id) {
+					transformationStepRuns.delete(stepRun.id);
+				}
+			}
 		},
 
 		/** Total number of runs. */
