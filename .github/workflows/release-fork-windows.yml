@@ -1,0 +1,118 @@
+name: Release Whispering (Fork Windows)
+
+# A tag `fork-vX.Y.Z` builds the signed Windows installer into a draft
+# release. Publishing the draft by hand is what makes installed apps see the
+# update: they read `latest.json` from the latest published release.
+on:
+  push:
+    tags:
+      - 'fork-v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Check the tag, the notes and the release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+          version="${GITHUB_REF_NAME#fork-v}"
+          app="$(jq -r .version apps/whispering/src-tauri/tauri.conf.json | tr -d '\r')"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "The tag must be fork-vX.Y.Z, not $GITHUB_REF_NAME."
+          [ "$version" = "$app" ] || fail "The tag says $version, tauri.conf.json says $app."
+          notes="docs/release-notes/$GITHUB_REF_NAME.md"
+          [ -s "$notes" ] || fail "There is no $notes. The app shows it when it offers the update."
+          releases="$(gh api --paginate "repos/$GH_REPO/releases" --jq '.[] | select(.draft | not) | .tag_name')"
+          if grep -qxF "$GITHUB_REF_NAME" <<< "$releases"; then fail "$GITHUB_REF_NAME is already published. Release a new version instead."; fi
+          {
+            echo "version=$version"
+            echo "notes<<END_OF_NOTES"
+            tr -d '\r' < "$notes"
+            echo
+            echo "END_OF_NOTES"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Setup bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: 'package.json'
+
+      - name: Setup node
+        uses: actions/setup-node@v6
+        with:
+          node-version: lts/*
+
+      # Pinned for the reason given in build-fork-windows.yml. No Rust cache:
+      # a release is built from its own sources only.
+      - name: Install Rust 1.95
+        uses: dtolnay/rust-toolchain@79536f047a033aa558f358128a1e991ee36b3583 # 1.95.0
+
+      - name: Install frontend dependencies
+        run: bun install --frozen-lockfile
+
+      # As in build-fork-windows.yml
+      - name: Fetch and check FFmpeg
+        shell: powershell
+        run: |
+          & apps/whispering/scripts/fetch-ffmpeg.ps1
+          & apps/whispering/scripts/check-ffmpeg.ps1
+
+      - name: Build frontend
+        run: bun --filter @epicenter/whispering build
+
+      # The only step that gets the key updates are signed with (it has no
+      # password)
+      - name: Build, sign and upload to the draft release
+        uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0
+        env:
+          CI: true
+          GITHUB_TOKEN: ${{ github.token }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
+        with:
+          projectPath: 'apps/whispering'
+          args: '--bundles nsis'
+          tagName: ${{ github.ref_name }}
+          releaseName: 'Whispering System Audio ${{ steps.release.outputs.version }}'
+          releaseBody: ${{ steps.release.outputs.notes }}
+          releaseDraft: true
+          updaterJsonPreferNsis: true
+
+      - name: Check the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+          verify="$(pwd -W)/apps/whispering/scripts/verify-update-signature.ts"
+          cd "$(mktemp -d)"
+          [ "$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)" = true ] || fail "The release isn't a draft."
+          gh release download "$GITHUB_REF_NAME"
+          ls -l
+          setups=(*-setup.exe)
+          [ "${#setups[@]}" = 1 ] && [ -s "${setups[0]}" ] || fail "There must be one installer."
+          setup="${setups[0]}"
+          [ -s "$setup.sig" ] || fail "The installer has no signature."
+          [ -s latest.json ] || fail "There is no latest.json."
+          read_json() { jq -r "$1" latest.json | tr -d '\r'; }
+          [ "$(read_json .version)" = "$VERSION" ] || fail "latest.json is for $(read_json .version)."
+          url="https://github.com/$GH_REPO/releases/download/$GITHUB_REF_NAME/$setup"
+          [ "$(read_json '.platforms["windows-x86_64"].url')" = "$url" ] || fail "latest.json points to $(read_json '.platforms["windows-x86_64"].url'), not $url."
+          [ "$(read_json '.platforms["windows-x86_64"].signature')" = "$(tr -d '\r\n' < "$setup.sig")" ] || fail "latest.json has another signature than $setup.sig."
+          [ -n "$(read_json '.notes // ""')" ] || fail "latest.json has no notes."
+          bun "$verify" "$setup" || fail "Installed apps would refuse the installer's signature."
+          echo "Ready to publish: $setup"

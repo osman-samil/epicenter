@@ -10,8 +10,8 @@
   <!-- Latest Version Badge -->
   <img src="https://img.shields.io/github/v/release/EpicenterHQ/epicenter?style=flat-square&label=Latest%20Version&color=brightgreen" />
   <!-- License Badge -->
-  <a href="../../LICENSE" target="_blank">
-    <img alt="AGPLv3 License" src="https://img.shields.io/github/license/EpicenterHQ/epicenter.svg?style=flat-square" />
+  <a href="LICENSE" target="_blank">
+    <img alt="MIT License" src="https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square" />
   </a>
   <!-- Discord Badge -->
   <a href="https://go.epicenterhq.com/discord" target="_blank">
@@ -124,21 +124,15 @@ This automatically handles installation and updates.
 <details>
 <summary><strong>🪟 Windows</strong></summary>
 
-#### Download Options
-
-| Installer Type    | Download                                                                                                                              | Description                            |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| **MSI Installer** | [Whispering_7.11.0_x64_en-US.msi](https://github.com/EpicenterHQ/epicenter/releases/download/v7.11.0/Whispering_7.11.0_x64_en-US.msi) | Recommended Standard Windows installer |
-| **EXE Installer** | [Whispering_7.11.0_x64-setup.exe](https://github.com/EpicenterHQ/epicenter/releases/download/v7.11.0/Whispering_7.11.0_x64-setup.exe) | Alternative installer option           |
+This repository is a fork that publishes its own Windows installer, Whispering System Audio. It records your computer's sound together with your microphone, comes with FFmpeg, and gets its updates from here. The macOS and Linux downloads on this page are the original Whispering.
 
 #### Installation
 
-1. Download the `.msi` installer (recommended)
-2. Double-click to run the installer
-3. If Windows Defender appears: Click "More Info" → "Run Anyway"
-4. Follow the installation wizard
+1. Open the [latest release](https://github.com/osman-samil/epicenter/releases/latest) and download the file whose name ends in `-setup.exe`
+2. Double-click it to run the installer
+3. If a blue "Windows protected your PC" window appears, click "More info" → "Run anyway". The installer has no paid Windows publisher certificate, so do this only for a file from that page
 
-Whispering will appear in your Start Menu when complete.
+Whispering System Audio will appear in your Start Menu when complete. If you already have Whispering, the two are installed side by side and keep their settings and recordings apart.
 
 </details>
 
@@ -631,11 +625,17 @@ The architecture achieves extensive code reuse through build-time platform detec
 
 ### Run Whispering in Local Development Mode
 
-1. Clone the repository: `git clone https://github.com/EpicenterHQ/epicenter.git`
+1. Clone the repository: `git clone --branch build/share https://github.com/osman-samil/epicenter.git`
 2. Change into the project directory: `cd epicenter`
 3. Install the necessary dependencies: `bun i`
 
 > Want to contribute? See [CONTRIBUTING.md](../../CONTRIBUTING.md) for fork and PR instructions.
+
+On Windows, get the FFmpeg that is bundled with the app first (once):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File apps/whispering/scripts/fetch-ffmpeg.ps1
+```
 
 To run the desktop app and website:
 
@@ -650,13 +650,15 @@ If you have concerns about the installers or want more control, you can build th
 
 #### Desktop
 
+On Windows, first get the bundled FFmpeg as described above. Installers for updates are signed with a private key; `--no-sign` builds without it.
+
 ```bash
 cd apps/whispering
 bun i
-bun tauri build
+bun tauri build --no-sign
 ```
 
-Find the executable in `apps/whispering/target/release`
+Find the executable in `apps/whispering/src-tauri/target/release`, and the installers in its `bundle` folder.
 
 ### Contributing
 
@@ -1132,7 +1134,9 @@ Special thanks to [CJ Pais](https://github.com/cjpais) for creating and maintain
 
 ### License
 
-Whispering is released under the [AGPLv3 License](../../LICENSE). Fork it, modify it, build on top of it, make it yours.
+Whispering's own code is released under the [MIT License](LICENSE). Fork it, modify it, build on top of it, make it yours.
+
+The Windows installer also includes FFmpeg, a separate program licensed under LGPL 2.1 or later. Its license and those of the libraries built into it are in [LICENSES.txt](src-tauri/resources/ffmpeg/LICENSES.txt).
 
 ### Support and Feedback
 
