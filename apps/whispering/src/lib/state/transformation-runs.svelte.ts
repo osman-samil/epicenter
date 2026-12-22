@@ -98,6 +98,31 @@ function createTransformationRuns() {
 			}
 		},
 
+		/**
+		 * Delete the runs made of these recordings, with their steps: all of them
+		 * have copies of what was said. One still running isn't written again.
+		 */
+		async deleteByRecordingIds(recordingIds: string[]) {
+			const recordings = new Set(recordingIds);
+			const runs = workspace.tables.transformationRuns;
+			const stepRuns = workspace.tables.transformationStepRuns;
+			const runIds = new Set(
+				runs
+					.getAllValid()
+					.filter((run) => run.recordingId && recordings.has(run.recordingId))
+					.map((run) => run.id),
+			);
+			if (runIds.size === 0) return;
+			const stepRunIds = stepRuns
+				.getAllValid()
+				.filter((stepRun) => runIds.has(stepRun.transformationRunId))
+				.map((stepRun) => stepRun.id);
+			await Promise.all([
+				runs.bulkDelete([...runIds]),
+				stepRuns.bulkDelete(stepRunIds),
+			]);
+		},
+
 		/** Total number of runs. */
 		get count() {
 			return map.size;

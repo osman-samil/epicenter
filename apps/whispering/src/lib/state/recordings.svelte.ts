@@ -23,6 +23,7 @@
 import { fromTable } from '@epicenter/svelte';
 import { workspace } from '$lib/client';
 import type { Recording } from '$lib/workspace';
+import { transformationRuns } from './transformation-runs.svelte';
 
 /** Re-exported from the workspace definition for consumer convenience. */
 export type { Recording } from '$lib/workspace';
@@ -94,24 +95,30 @@ function createRecordings() {
 		},
 
 		/**
-		 * Delete a recording by ID.
+		 * Delete a recording by ID, with what transformations made of it.
 		 *
 		 * Fire-and-forget—Yjs observer fires `map.delete(id)` automatically.
 		 * Callers should clean up audio URLs before calling this.
 		 */
 		delete(id: string) {
+			void transformationRuns.deleteByRecordingIds([id]);
 			workspace.tables.recordings.delete(id);
 		},
 
 		/**
-		 * Delete multiple recordings by ID in a single optimized scan.
+		 * Delete multiple recordings by ID in a single optimized scan, with what
+		 * transformations made of them. Both start at once, so no transformation
+		 * can begin on a recording whose runs are already gone.
 		 *
 		 * Uses the workspace table's bulkDelete (O(n) single scan) instead of
 		 * looping delete calls (O(n²)). Callers should clean up audio URLs
 		 * and audio blobs separately via `services.blobs.audio.delete(ids)`.
 		 */
 		async bulkDelete(ids: string[]) {
-			await workspace.tables.recordings.bulkDelete(ids);
+			await Promise.all([
+				transformationRuns.deleteByRecordingIds(ids),
+				workspace.tables.recordings.bulkDelete(ids),
+			]);
 		},
 
 		/** Total number of recordings. */
