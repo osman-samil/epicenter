@@ -5,7 +5,7 @@
 	import { Link } from '@epicenter/ui/link';
 	import { createQuery } from '@tanstack/svelte-query';
 	import { desktopRpc } from '$lib/query/desktop';
-	import { REPOSITORY_URL } from '$lib/utils/releases';
+	import { DOWNLOAD_URL } from '$lib/utils/releases';
 
 	const ffmpegQuery = createQuery(() => ({
 		...desktopRpc.ffmpeg.checkFfmpegInstalled.options,
@@ -37,7 +37,7 @@
 		</Card.Header>
 		<Card.Content>
 			<Link
-				href="{REPOSITORY_URL}/releases/latest"
+				href={DOWNLOAD_URL}
 				target="_blank"
 				rel="noopener noreferrer"
 				class={buttonVariants()}

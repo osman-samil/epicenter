@@ -6,6 +6,9 @@ const REPOSITORY = 'osman-samil/epicenter';
 
 export const REPOSITORY_URL = `https://github.com/${REPOSITORY}`;
 
+/** Where people download the app: the newest release, or their list before the first */
+export const DOWNLOAD_URL = `${REPOSITORY_URL}/releases/latest`;
+
 export const LATEST_RELEASE_API_URL = `https://api.github.com/repos/${REPOSITORY}/releases/latest`;
 
 /** Keeps this build's tags apart from upstream's (`v7.11.0`), which the fork has too */

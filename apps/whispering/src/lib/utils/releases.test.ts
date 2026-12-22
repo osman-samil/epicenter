@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import tauriConfig from '../../../src-tauri/tauri.conf.json';
 import {
+	DOWNLOAD_URL,
 	isNewerVersion,
 	REPOSITORY_URL,
 	releaseUrl,
@@ -12,6 +13,10 @@ describe('releases', () => {
 		expect(tauriConfig.plugins.updater.endpoints).toEqual([
 			`${REPOSITORY_URL}/releases/latest/download/latest.json`,
 		]);
+	});
+
+	test('the GitHub button opens the newest release of the same repository', () => {
+		expect(DOWNLOAD_URL).toBe(`${REPOSITORY_URL}/releases/latest`);
 	});
 
 	test('a version links to its own tag', () => {
