@@ -15,7 +15,7 @@ export async function checkForUpdates() {
 			if (update) {
 				await rpc.notify.info({
 					title: `Update ${update.version} available`,
-					description: 'A new version of Whispering is available.',
+					description: 'A new version of Divit is available.',
 					action: {
 						type: 'button',
 						label: 'View Update',

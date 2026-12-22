@@ -119,7 +119,7 @@
 		processing:
 			'A recording or text is still being processed. Install the update once that is done.',
 		unknown:
-			"Couldn't check whether a recording or a transformation is running. Restart Whispering, then update again.",
+			"Couldn't check whether a recording or a transformation is running. Restart Divit, then update again.",
 		closing: 'The update is already being installed.',
 	} as const satisfies Record<ClosingBlocker, string>;
 
@@ -191,7 +191,7 @@
 			title:
 				installError !== null
 					? 'Failed to install update'
-					: 'Failed to restart Whispering',
+					: 'Failed to restart Divit',
 			description: error,
 		});
 	}
@@ -205,7 +205,7 @@
 			rpc.notify.info({
 				id,
 				title: `Update ${update.version} is downloaded`,
-				description: 'Installing it restarts Whispering.',
+				description: 'Installing it restarts Divit.',
 				action: {
 					type: 'button',
 					label: 'View Update',

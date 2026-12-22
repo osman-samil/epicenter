@@ -51,12 +51,12 @@
 	);
 </script>
 
-<svelte:head> <title>Settings - Whispering</title> </svelte:head>
+<svelte:head> <title>Settings - Divit</title> </svelte:head>
 
 <Field.Set>
 	<Field.Legend>General</Field.Legend>
 	<Field.Description>
-		Configure your general Whispering preferences.
+		Configure your general Divit preferences.
 	</Field.Description>
 	<Field.Separator />
 	<Field.Group>
@@ -195,7 +195,7 @@
 				<Field.Content>
 					<Field.Label for="autostart">Launch on Startup</Field.Label>
 					<Field.Description>
-						Automatically open Whispering when you log in
+						Automatically open Divit when you log in
 					</Field.Description>
 				</Field.Content>
 				<Switch

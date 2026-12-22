@@ -228,7 +228,7 @@
 	}
 </script>
 
-<svelte:head> <title>Whispering</title> </svelte:head>
+<svelte:head> <title>Divit</title> </svelte:head>
 
 <div
 	class="flex flex-1 flex-col items-center justify-center gap-4 w-full max-w-md mx-auto px-4"
@@ -238,7 +238,7 @@
 			level={1}
 			class="scroll-m-20 text-4xl tracking-tight lg:text-5xl"
 		>
-			Whispering
+			Divit
 		</SectionHeader.Title>
 		<SectionHeader.Description class="text-center">
 			Press shortcut → speak → get text. Free and open source ❤️

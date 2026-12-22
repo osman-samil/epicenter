@@ -87,7 +87,7 @@ jobs:
           projectPath: 'apps/whispering'
           args: '--bundles nsis'
           tagName: ${{ github.ref_name }}
-          releaseName: 'Whispering System Audio ${{ steps.release.outputs.version }}'
+          releaseName: 'Divit ${{ steps.release.outputs.version }}'
           releaseBody: ${{ steps.release.outputs.notes }}
           releaseDraft: true
           updaterJsonPreferNsis: true

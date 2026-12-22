@@ -124,7 +124,7 @@ This automatically handles installation and updates.
 <details>
 <summary><strong>🪟 Windows</strong></summary>
 
-This repository is a fork that publishes its own Windows installer, Whispering System Audio. It records your computer's sound together with your microphone, comes with FFmpeg, and gets its updates from here. The macOS and Linux downloads on this page are the original Whispering.
+This repository is a fork that publishes its own Windows app, Divit, which is based on Whispering. It records your computer's sound together with your microphone, comes with FFmpeg, and gets its updates from here. The macOS and Linux downloads on this page are the original Whispering.
 
 #### Installation
 
@@ -132,7 +132,7 @@ This repository is a fork that publishes its own Windows installer, Whispering S
 2. Double-click it to run the installer
 3. If a blue "Windows protected your PC" window appears, click "More info" → "Run anyway". The installer has no paid Windows publisher certificate, so do this only for a file from that page
 
-Whispering System Audio will appear in your Start Menu when complete. If you already have Whispering, the two are installed side by side and keep their settings and recordings apart.
+Divit will appear in your Start Menu when complete. If you already have Whispering, the two are installed side by side and keep their settings and recordings apart.
 
 </details>
 

@@ -1,4 +1,4 @@
-Whispering System Audio, [Whispering](https://github.com/EpicenterHQ/epicenter) uygulamasının 64 bit Windows için hazırlanmış bir çeşidi. Kısayola basıp konuşuyorsunuz, bir daha basınca konuşmanız yazıya çevrilip imlecin olduğu yere yapıştırılıyor. Farkı şu: mikrofonunuzla birlikte bilgisayarınızın sesini de kaydediyor. Çevrimiçi bir toplantıda karşı tarafın söyledikleri de yazıya dökülüyor.
+Divit, [Whispering](https://github.com/EpicenterHQ/epicenter) uygulamasının 64 bit Windows için hazırlanmış bir çeşidi. Kısayola basıp konuşuyorsunuz, bir daha basınca konuşmanız yazıya çevrilip imlecin olduğu yere yapıştırılıyor. Farkı şu: mikrofonunuzla birlikte bilgisayarınızın sesini de kaydediyor. Çevrimiçi bir toplantıda karşı tarafın söyledikleri de yazıya dökülüyor.
 
 ## Kurulum
 

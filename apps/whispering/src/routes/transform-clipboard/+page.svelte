@@ -164,7 +164,7 @@
 							: {
 									title: '⚠️ Transformation not started',
 									description:
-										"Couldn't check whether Whispering is about to restart. Your clipboard is unchanged. Restart Whispering and try again.",
+										"Couldn't check whether Divit is about to restart. Your clipboard is unchanged. Restart Divit and try again.",
 								},
 					);
 					await transformClipboardWindow.hide();

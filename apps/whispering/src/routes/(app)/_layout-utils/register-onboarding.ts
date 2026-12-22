@@ -10,7 +10,7 @@ import { settings } from '$lib/state/settings.svelte';
 /** For closing the welcome once there's nothing left to configure */
 export const WELCOME_NOTICE_ID = 'onboarding-welcome';
 
-const TITLE = "Whispering System Audio'ya hoş geldiniz";
+const TITLE = "Divit'e hoş geldiniz";
 
 /**
  * Whether recordings take in the microphone and the computer's sound without

@@ -32,15 +32,11 @@
 				>
 					{#snippet child({ props })}
 						<button {...props} onclick={sidebar.toggle}>
-							<div
-								class="bg-sidebar-primary text-sidebar-primary-foreground flex size-8 items-center justify-center rounded-lg"
-							>
-								<span class="text-lg">🎙️</span>
-							</div>
+							<img src="/divit.svg" alt="" class="size-8" />
 							<div
 								class="grid flex-1 text-left text-sm leading-tight group-data-[collapsible=icon]:hidden"
 							>
-								<span class="truncate font-semibold">Whispering</span>
+								<span class="truncate font-semibold">Divit</span>
 								<span class="truncate text-xs text-muted-foreground"
 									>Speech to text</span
 								>

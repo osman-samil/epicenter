@@ -52,7 +52,8 @@ const SHOW_TIMEOUT: Duration = Duration::from_secs(5);
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(3);
 
 const DOT_COLOR: [u8; 3] = [0xFF, 0x8C, 0x00];
-const RECORDING_COLOR: [u8; 3] = [0xD9, 0x1E, 0x18];
+/// The app's icon on red, as large as the icon the app has (32 pixels)
+const RECORDING_ICON: &[u8] = include_bytes!("../icons/tray-recording.png");
 
 /// A waiting recording as the card shows it: a short line, and what comes up
 /// in its place under the mouse. The texts are the main window's.
@@ -618,7 +619,7 @@ async fn ensure_window(app: &AppHandle, pending: &PendingCard) -> Result<(), Str
     // focus from the window the user is working in; `pointer` sees to it that
     // clicking doesn't either.
     let window = WebviewWindowBuilder::new(app, CARD_LABEL, WebviewUrl::App(CARD_URL.into()))
-        .title("Whispering")
+        .title("Divit")
         .inner_size(CARD_WIDTH, 160.0)
         .visible(false)
         .focused(false)
@@ -944,15 +945,17 @@ fn mark_tray(
     let Some(tray) = app.tray_by_id(TRAY_ID) else {
         return logged("icon", Err("there is no tray icon".to_string()));
     };
-    let icon = match app.default_window_icon() {
-        Some(icon) => {
-            let (width, height) = (icon.width(), icon.height());
-            let rgba = tray_picture(icon.rgba(), width, height, *is_recording, waiting);
-            tray.set_icon(Some(Image::new_owned(rgba, width, height)))
-                .map_err(|e| e.to_string())
-        }
-        None => Err("the app has no icon to draw on".to_string()),
+    let icon = if *is_recording {
+        Image::from_bytes(RECORDING_ICON).map_err(|e| e.to_string())
+    } else {
+        app.default_window_icon()
+            .cloned()
+            .ok_or_else(|| "the app has no icon to draw on".to_string())
     };
+    let icon = icon.and_then(|icon| {
+        tray.set_icon(Some(tray_picture(icon, waiting)))
+            .map_err(|e| e.to_string())
+    });
     let icon = logged("icon", icon);
     let tooltip = tray
         .set_tooltip(Some(tray_tooltip(*is_recording, waiting)))
@@ -963,61 +966,30 @@ fn mark_tray(
 fn tray_tooltip(recording: bool, waiting: usize) -> String {
     let waits = format!("{waiting} kayıt bekliyor");
     match (recording, waiting) {
-        (false, 0) => "Whispering".to_string(),
-        (false, _) => format!("Whispering: {waits}"),
-        (true, 0) => "Whispering: kayıt sürüyor".to_string(),
-        (true, _) => format!("Whispering: kayıt sürüyor, {waits}"),
+        (false, 0) => "Divit".to_string(),
+        (false, _) => format!("Divit: {waits}"),
+        (true, 0) => "Divit: kayıt sürüyor".to_string(),
+        (true, _) => format!("Divit: kayıt sürüyor, {waits}"),
     }
 }
 
-/// The app's icon: on red while recording, with the dot while anything waits
-fn tray_picture(rgba: &[u8], width: u32, height: u32, recording: bool, waiting: usize) -> Vec<u8> {
-    let picture = if recording {
-        on_red(rgba, width, height)
-    } else {
-        rgba.to_vec()
-    };
+/// The icon, with the dot while anything waits
+fn tray_picture(icon: Image<'_>, waiting: usize) -> Image<'_> {
     if waiting == 0 {
-        picture
-    } else {
-        with_dot(&picture, width, height)
+        return icon;
     }
+    let (width, height) = (icon.width(), icon.height());
+    Image::new_owned(with_dot(icon.rgba(), width, height), width, height)
 }
 
-/// The icon on a red square with round corners
-fn on_red(rgba: &[u8], width: u32, height: u32) -> Vec<u8> {
-    let mut out = rgba.to_vec();
-    let (w, h) = (width as f32, height as f32);
-    let radius = w.min(h) * 0.22;
-    for (i, pixel) in out.chunks_exact_mut(4).enumerate() {
-        let x = (i as u32 % width) as f32 + 0.5;
-        let y = (i as u32 / width) as f32 + 0.5;
-        // How far into a corner, past where its curve starts
-        let dx = (radius - x).max(x - (w - radius)).max(0.0);
-        let dy = (radius - y).max(y - (h - radius)).max(0.0);
-        let cover = (radius - dx.hypot(dy) + 0.5).clamp(0.0, 1.0);
-        let icon = f32::from(pixel[3]) / 255.0;
-        let red = cover * (1.0 - icon);
-        let alpha = icon + red;
-        if alpha > 0.0 {
-            for (channel, color) in pixel.iter_mut().zip(RECORDING_COLOR) {
-                let mixed = f32::from(*channel) * icon + f32::from(color) * red;
-                *channel = (mixed / alpha).round() as u8;
-            }
-        }
-        pixel[3] = (alpha * 255.0).round() as u8;
-    }
-    out
-}
-
-/// The icon with an orange dot in its lower right corner, set off from the
-/// picture by a clear ring
+/// The icon with an orange dot in its upper left corner, set off from the
+/// picture by a clear ring. The microphone is in the lower right one.
 fn with_dot(rgba: &[u8], width: u32, height: u32) -> Vec<u8> {
     let mut out = rgba.to_vec();
     let side = width.min(height) as f32;
     let radius = side * 0.27;
     let ring = side * 0.07;
-    let (cx, cy) = (width as f32 - radius, height as f32 - radius);
+    let (cx, cy) = (radius, radius);
     for (i, pixel) in out.chunks_exact_mut(4).enumerate() {
         let x = (i as u32 % width) as f32 + 0.5;
         let y = (i as u32 / width) as f32 + 0.5;
@@ -1476,58 +1448,43 @@ mod tests {
         let at =
             |x: usize, y: usize| <[u8; 4]>::try_from(&marked[(y * 32 + x) * 4..][..4]).unwrap();
         assert_eq!(marked.len(), blue.len());
-        assert_eq!(at(0, 0), [0, 0, 255, 255]);
-        assert_eq!(at(10, 10), [0, 0, 255, 255]);
-        assert_eq!(at(23, 23), [0xFF, 0x8C, 0, 255]);
+        assert_eq!(at(31, 31), [0, 0, 255, 255]);
+        assert_eq!(at(21, 21), [0, 0, 255, 255]);
+        assert_eq!(at(8, 8), [0xFF, 0x8C, 0, 255]);
         // The ring around it is clear
-        assert_eq!(at(13, 23)[3], 0);
+        assert_eq!(at(18, 8)[3], 0);
         // On an empty icon only the dot shows
         let marked = with_dot(&[0; 32 * 32 * 4], 32, 32);
-        assert_eq!(marked[3], 0);
-        assert_eq!(marked[(23 * 32 + 23) * 4 + 3], 255);
+        assert_eq!(marked[(31 * 32 + 31) * 4 + 3], 0);
+        assert_eq!(marked[(8 * 32 + 8) * 4 + 3], 255);
     }
 
     #[test]
-    fn recording_puts_the_icon_on_red_and_the_dot_stays_its_own() {
-        // Blue in the middle, clear around it
-        let mut icon = vec![0u8; 32 * 32 * 4];
-        for y in 10..20 {
-            for x in 10..20 {
-                icon[(y * 32 + x) * 4..][..4].copy_from_slice(&[0, 0, 255, 255]);
-            }
-        }
-        let (red, orange, blue) = (
-            [0xD9, 0x1E, 0x18, 255],
-            [0xFF, 0x8C, 0, 255],
-            [0, 0, 255, 255],
-        );
-        let picture = |recording, waiting| tray_picture(&icon, 32, 32, recording, waiting);
-        let at = |rgba: &[u8], x: usize, y: usize| {
-            <[u8; 4]>::try_from(&rgba[(y * 32 + x) * 4..][..4]).unwrap()
+    fn recording_shows_on_red_and_the_dot_stays_its_own() {
+        let recording = Image::from_bytes(RECORDING_ICON).unwrap();
+        assert_eq!((recording.width(), recording.height()), (32, 32));
+        let at = |icon: &Image, x: usize, y: usize| {
+            <[u8; 4]>::try_from(&icon.rgba()[(y * 32 + x) * 4..][..4]).unwrap()
         };
-        assert_eq!(picture(false, 0), icon);
-        let recording = picture(true, 0);
+        let (red, orange) = ([0xD9, 0x1E, 0x18, 255], [0xFF, 0x8C, 0, 255]);
         assert_eq!(at(&recording, 0, 0)[3], 0, "round corners");
-        assert_eq!((at(&recording, 16, 1), at(&recording, 23, 23)), (red, red));
-        assert_eq!(at(&recording, 12, 12), blue);
-        let both = picture(true, 2);
-        assert_eq!((at(&both, 16, 1), at(&both, 23, 23)), (red, orange));
-        assert_eq!(at(&both, 12, 12), blue);
-        // Only the dot goes with the last one waiting, and only the red with
-        // the recording
-        assert_eq!(picture(true, 0), recording);
-        assert_eq!(at(&picture(false, 2), 16, 1)[3], 0);
-        assert_eq!(at(&picture(false, 2), 23, 23), orange);
+        assert_eq!((at(&recording, 16, 1), at(&recording, 30, 8)), (red, red));
+        // Only the dot is added while anything waits
+        let plain = tray_picture(recording.clone(), 0);
+        assert_eq!(plain.rgba(), recording.rgba());
+        let both = tray_picture(recording, 2);
+        assert_eq!((at(&both, 8, 8), at(&both, 30, 8)), (orange, red));
+        assert_eq!(at(&both, 24, 24), at(&plain, 24, 24));
     }
 
     #[test]
     fn the_tooltip_says_both() {
-        assert_eq!(tray_tooltip(false, 0), "Whispering");
-        assert_eq!(tray_tooltip(false, 2), "Whispering: 2 kayıt bekliyor");
-        assert_eq!(tray_tooltip(true, 0), "Whispering: kayıt sürüyor");
+        assert_eq!(tray_tooltip(false, 0), "Divit");
+        assert_eq!(tray_tooltip(false, 2), "Divit: 2 kayıt bekliyor");
+        assert_eq!(tray_tooltip(true, 0), "Divit: kayıt sürüyor");
         assert_eq!(
             tray_tooltip(true, 1),
-            "Whispering: kayıt sürüyor, 1 kayıt bekliyor"
+            "Divit: kayıt sürüyor, 1 kayıt bekliyor"
         );
     }
 }

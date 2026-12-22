@@ -4,12 +4,12 @@
 	import { settings } from '$lib/state/settings.svelte';
 </script>
 
-<svelte:head> <title>Sound Settings - Whispering</title> </svelte:head>
+<svelte:head> <title>Sound Settings - Divit</title> </svelte:head>
 
 <Field.Set>
 	<Field.Legend>Sound</Field.Legend>
 	<Field.Description>
-		Configure your Whispering sound preferences.
+		Configure your Divit sound preferences.
 	</Field.Description>
 	<Field.Separator />
 	<Field.Group>

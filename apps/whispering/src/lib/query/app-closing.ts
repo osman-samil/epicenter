@@ -119,5 +119,5 @@ export function releaseAppClosing() {
 /** What someone who tries to start something meanwhile is told */
 export const APP_CLOSING_NOTICE = {
 	title: '⏳ Installing an update',
-	description: 'Whispering is about to restart. Try again after that.',
+	description: 'Divit is about to restart. Try again after that.',
 } as const;

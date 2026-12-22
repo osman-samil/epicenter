@@ -44,11 +44,11 @@
 			>
 			<SectionHeader.Description>
 				{#await versionPromise}
-					Customize your Whispering experience.
+					Customize your Divit experience.
 				{:then v}
 					{#if v.isOutdated}
 						{@const { latestVersion, currentVersion } = v}
-						Customize your experience for Whispering v{currentVersion}
+						Customize your experience for Divit v{currentVersion}
 						(latest
 						<Link
 							href={releaseUrl(latestVersion)}
@@ -60,10 +60,10 @@
 						).
 					{:else}
 						{@const { version } = v}
-						Customize your experience for Whispering v{version}.
+						Customize your experience for Divit v{version}.
 					{/if}
 				{:catch error}
-					Customize your Whispering experience.
+					Customize your Divit experience.
 				{/await}
 			</SectionHeader.Description>
 		</SectionHeader.Root>

@@ -1,5 +1,5 @@
-FFmpeg in Whispering System Audio
-=================================
+FFmpeg in Divit
+===============
 
 The `ffmpeg.exe` installed next to the app is FFmpeg 8.1.4 (https://ffmpeg.org),
 a program of its own that the app runs to compress and convert audio. It is

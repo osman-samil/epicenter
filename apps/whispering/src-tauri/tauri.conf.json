@@ -51,10 +51,10 @@
 			}
 		}
 	},
-	"productName": "Whispering System Audio",
-	"mainBinaryName": "whispering-system-audio",
+	"productName": "Divit",
+	"mainBinaryName": "divit",
 	"version": "7.12.0",
-	"identifier": "io.github.osman-samil.whispering",
+	"identifier": "io.github.osman-samil.divit",
 	"plugins": {
 		"updater": {
 			"pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEU1RjJBOTJGNTQxRUQwMzUKUldRMTBCNVVMNm55NWF2dXJsZHlIZHdWRWowKzRzbVAza2F0b0ZjZmRYWEhOQXJYcit4K0ZEejgK",
@@ -68,7 +68,7 @@
 		"windows": [
 			{
 				"resizable": true,
-				"title": "Whispering System Audio",
+				"title": "Divit",
 				"width": 1080,
 				"height": 800,
 				"minHeight": 84,

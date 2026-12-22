@@ -118,12 +118,12 @@
 	}
 </script>
 
-<svelte:head> <title>Recording Settings - Whispering</title> </svelte:head>
+<svelte:head> <title>Recording Settings - Divit</title> </svelte:head>
 
 <Field.Set>
 	<Field.Legend>Recording</Field.Legend>
 	<Field.Description>
-		Configure your Whispering recording preferences.
+		Configure your Divit recording preferences.
 	</Field.Description>
 	<Field.Separator />
 	<Field.Group>

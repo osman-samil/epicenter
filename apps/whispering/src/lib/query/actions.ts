@@ -370,7 +370,7 @@ async function startHolding(
 		case 'success': {
 			notify.success({
 				id: toastId,
-				title: '🎙️ Whispering is recording...',
+				title: '🎙️ Divit is recording...',
 				description: 'Speak now and stop recording when done',
 			});
 			break;

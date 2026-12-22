@@ -25,7 +25,7 @@
 			Keyboard Shortcuts
 		</SectionHeader.Title>
 		<SectionHeader.Description class="mt-2">
-			Configure keyboard shortcuts to quickly access Whispering features.
+			Configure keyboard shortcuts to quickly access Divit features.
 		</SectionHeader.Description>
 	</SectionHeader.Root>
 
