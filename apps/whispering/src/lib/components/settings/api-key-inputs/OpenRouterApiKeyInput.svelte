@@ -6,23 +6,22 @@
 </script>
 
 <Field.Field>
-	<Field.Label for="openrouter-api-key">OpenRouter API Key</Field.Label>
+	<Field.Label for="openrouter-api-key">OpenRouter API anahtarı</Field.Label>
 	<Input
 		id="openrouter-api-key"
 		type="password"
-		placeholder="Your OpenRouter API Key"
+		placeholder="OpenRouter API anahtarınız"
 		autocomplete="off"
 		bind:value={() => deviceConfig.get('apiKeys.openrouter'),
 			(value) => deviceConfig.set('apiKeys.openrouter', value)}
 	/>
 	<Field.Description>
-		You can find your OpenRouter API key in your <Link
+		Anahtarınızı şuradan alabilirsiniz: <Link
 			href="https://openrouter.ai/keys"
 			target="_blank"
 			rel="noopener noreferrer"
 		>
-			OpenRouter dashboard
+			OpenRouter konsolu
 		</Link>
-		.
 	</Field.Description>
 </Field.Field>

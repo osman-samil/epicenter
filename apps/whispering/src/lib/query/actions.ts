@@ -27,7 +27,7 @@ import * as transformClipboardWindow from '$routes/transform-clipboard/transform
 
 const ImportError = defineErrors({
 	NoImportableFiles: () => ({
-		message: 'No valid audio or video files found',
+		message: 'Geçerli bir ses ya da video dosyası bulunamadı',
 	}),
 });
 
@@ -114,7 +114,7 @@ let pendingFailureStopId: string | null = null;
 let lastFailureShownId: string | null = null;
 
 const RECORDING_FAILURE_MESSAGE =
-	'The recording stopped saving audio (e.g. the disk is full). What was saved is kept.';
+	'Kayıt, sesi yazmayı bıraktı (örneğin disk dolu). O ana kadar kaydedilen saklandı.';
 
 /**
  * A recording the native recorder gave up on (no more audio can be saved):
@@ -131,7 +131,7 @@ export function handleRecordingFailure(
 		lastFailureShownId = recordingId;
 		// The recording ended without the user
 		notify.error({
-			title: '❌ Recording stopped',
+			title: '❌ Kayıt durdu',
 			description: message,
 			persist: true,
 			requireInteraction: true,
@@ -229,8 +229,8 @@ async function recorderKnown(): Promise<boolean> {
 	const { data: picked, error } = await restoreRecording();
 	if (error) {
 		notify.error({
-			title: '❌ Recorder unavailable',
-			description: "Couldn't check whether a recording is already in progress.",
+			title: '❌ Kaydedici kullanılamıyor',
+			description: 'Süren bir kayıt olup olmadığı anlaşılamadı.',
 			action: { type: 'more-details', error },
 		});
 		return false;
@@ -330,8 +330,8 @@ async function startHolding(
 	const toastId = nanoid();
 	const preparing = notify.loading({
 		id: toastId,
-		title: '🎙️ Preparing to record...',
-		description: 'Setting up your recording environment...',
+		title: '🎙️ Kayıt hazırlanıyor...',
+		description: 'Cihazlar açılıyor...',
 	});
 
 	const { data: deviceAcquisitionOutcome, error: startRecordingError } =
@@ -370,8 +370,8 @@ async function startHolding(
 		case 'success': {
 			notify.success({
 				id: toastId,
-				title: '🎙️ Divit is recording...',
-				description: 'Speak now and stop recording when done',
+				title: '🎙️ Divit kaydediyor...',
+				description: 'Konuşabilirsiniz; bitince kaydı durdurun',
 			});
 			break;
 		}
@@ -388,12 +388,12 @@ async function startHolding(
 					}
 					notify.info({
 						id: toastId,
-						title: '🎙️ Switched to available microphone',
+						title: '🎙️ Kullanılabilir mikrofona geçildi',
 						description:
-							'No microphone was selected, so we automatically connected to an available one. You can update your selection in settings.',
+							'Mikrofon seçilmemişti, kullanılabilir bir mikrofona bağlanıldı. Seçimi ayarlardan değiştirebilirsiniz.',
 						action: {
 							type: 'link',
-							label: 'Open Settings',
+							label: 'Ayarları aç',
 							href: '/settings/recording',
 						},
 					});
@@ -406,14 +406,14 @@ async function startHolding(
 					const usedDevice =
 						method === 'cpal'
 							? `"${deviceAcquisitionOutcome.deviceId}"`
-							: 'an available one';
+							: 'kullanılabilir başka bir cihaz';
 					notify.info({
 						id: toastId,
-						title: '🎙️ Switched to different microphone',
-						description: `Your selected device wasn't found, so this recording uses ${usedDevice}. Your selection is kept for next time.`,
+						title: '🎙️ Farklı mikrofona geçildi',
+						description: `Seçtiğiniz cihaz bulunamadı, bu kayıtta ${usedDevice} kullanılıyor. Seçiminiz bir sonraki kayıt için duruyor.`,
 						action: {
 							type: 'link',
-							label: 'Open Settings',
+							label: 'Ayarları aç',
 							href: '/settings/recording',
 						},
 					});
@@ -440,8 +440,8 @@ async function stopHolding(release: () => boolean): Promise<void> {
 	const toastId = nanoid();
 	notify.loading({
 		id: toastId,
-		title: '⏸️ Stopping recording...',
-		description: 'Finalizing your audio capture...',
+		title: '⏸️ Kayıt durduruluyor...',
+		description: 'Ses kaydı tamamlanıyor...',
 	});
 
 	// Wall-clock end, taken before the recording is read from disk
@@ -478,12 +478,12 @@ async function stopHolding(release: () => boolean): Promise<void> {
 	// its result.
 	notify.success({
 		id: toastId,
-		title: '🎙️ Recording stopped',
-		description: 'Audio capture has ended.',
+		title: '🎙️ Kayıt durdu',
+		description: 'Ses kaydı bitti.',
 	});
 	// Not already shown as an event during the recording
 	if (warning) {
-		notify.warning({ title: '⚠️ Recording warning', description: warning });
+		notify.warning({ title: '⚠️ Kayıt uyarısı', description: warning });
 	}
 	console.info('Recording stopped');
 	sound.playSoundIfEnabled('manual-stop');
@@ -504,8 +504,8 @@ async function stopHolding(release: () => boolean): Promise<void> {
 			method === 'cpal'
 				? notify.loading({
 						id: readToastId,
-						title: '📁 Reading recording...',
-						description: 'Loading your recording from disk...',
+						title: '📁 Kayıt okunuyor...',
+						description: 'Kayıt diskten yükleniyor...',
 					})
 				: undefined;
 		const { data: blob, error: loadBlobError } = await loadBlob();
@@ -516,10 +516,10 @@ async function stopHolding(release: () => boolean): Promise<void> {
 			// told either, so no row is made for a file that may not be there.
 			notify.error({
 				id: reading ? readToastId : toastId,
-				title: '❌ Recording could not be read',
+				title: '❌ Kayıt okunamadı',
 				description: filePath
-					? `It is saved at ${filePath}, but couldn't be loaded for transcription.`
-					: "It couldn't be loaded for transcription.",
+					? `Kayıt ${filePath} konumunda duruyor ama yazıya çevirmek için yüklenemedi.`
+					: 'Yazıya çevirmek için yüklenemedi.',
 				action: { type: 'more-details', error: loadBlobError },
 				persist: true,
 			});
@@ -550,8 +550,8 @@ async function stopHolding(release: () => boolean): Promise<void> {
 		speech,
 		origin: 'manual',
 		toastId,
-		completionTitle: '✨ Recording Complete!',
-		completionDescription: 'Recording saved and session closed successfully',
+		completionTitle: '✨ Kayıt tamamlandı',
+		completionDescription: 'Kayıt saklandı',
 	});
 }
 
@@ -564,8 +564,8 @@ async function cancelHolding(release: () => boolean): Promise<void> {
 	const toastId = nanoid();
 	notify.loading({
 		id: toastId,
-		title: '⏸️ Canceling recording...',
-		description: 'Cleaning up recording session...',
+		title: '⏸️ Kayıt iptal ediliyor...',
+		description: 'Kayıt temizleniyor...',
 	});
 	// Cleared before the mutex is released (see runStop)
 	manualRecordingStartTime = null;
@@ -583,16 +583,16 @@ async function cancelHolding(release: () => boolean): Promise<void> {
 		case 'no-recording': {
 			notify.info({
 				id: toastId,
-				title: 'No active recording',
-				description: 'There is no recording in progress to cancel.',
+				title: 'Süren kayıt yok',
+				description: 'İptal edilecek bir kayıt yok.',
 			});
 			break;
 		}
 		case 'cancelled': {
 			notify.success({
 				id: toastId,
-				title: '✅ All Done!',
-				description: 'Recording cancelled successfully',
+				title: '✅ Tamam',
+				description: 'Kayıt iptal edildi',
 			});
 			sound.playSoundIfEnabled('manual-cancel');
 			console.info('Recording cancelled');
@@ -717,23 +717,23 @@ const startVadRecording = defineMutation({
 		console.info('Starting voice activated capture');
 		notify.loading({
 			id: toastId,
-			title: '🎙️ Starting voice activated capture',
-			description: 'Your voice activated capture is starting...',
+			title: '🎙️ Sesle kayıt başlıyor',
+			description: 'Dinlemeye hazırlanılıyor...',
 		});
 		const { data: deviceAcquisitionOutcome, error: startActiveListeningError } =
 			await vadRecorder.startActiveListening({
 				onSpeechStart: () => {
 					notify.success({
-						title: '🎙️ Speech started',
-						description: 'Recording started. Speak clearly and loudly.',
+						title: '🎙️ Konuşma algılandı',
+						description: 'Kayıt başladı. Açık ve duyulur konuşun.',
 					});
 				},
 				onSpeechEnd: countedAs('processing', async (blob: Blob) => {
 					const toastId = nanoid();
 					notify.success({
 						id: toastId,
-						title: '🎙️ Voice activated speech captured',
-						description: 'Your voice activated speech has been captured.',
+						title: '🎙️ Konuşma kaydedildi',
+						description: 'Konuşmanız alındı.',
 					});
 					console.info('Voice activated speech captured');
 					sound.playSoundIfEnabled('vad-capture');
@@ -749,9 +749,8 @@ const startVadRecording = defineMutation({
 						audio: blob,
 						origin: 'vad',
 						toastId,
-						completionTitle: '✨ Voice activated capture complete!',
-						completionDescription:
-							'Voice activated capture complete! Ready for another take',
+						completionTitle: '✨ Sesle kayıt tamamlandı',
+						completionDescription: 'Kayıt saklandı, yeni konuşma bekleniyor',
 					});
 				}),
 			});
@@ -765,8 +764,8 @@ const startVadRecording = defineMutation({
 			case 'success': {
 				notify.success({
 					id: toastId,
-					title: '🎙️ Voice activated capture started',
-					description: 'Your voice activated capture has been started.',
+					title: '🎙️ Sesle kayıt açık',
+					description: 'Konuşmaya başladığınızda kaydedilir.',
 				});
 				break;
 			}
@@ -783,12 +782,12 @@ const startVadRecording = defineMutation({
 						}
 						notify.info({
 							id: toastId,
-							title: '🎙️ VAD started with available microphone',
+							title: '🎙️ Kullanılabilir mikrofona geçildi',
 							description:
-								'No microphone was selected for VAD, so we automatically connected to an available one. You can update your selection in settings.',
+								'Sesle kayıt için mikrofon seçilmemişti, kullanılabilir bir mikrofona bağlanıldı. Seçimi ayarlardan değiştirebilirsiniz.',
 							action: {
 								type: 'link',
-								label: 'Open Settings',
+								label: 'Ayarları aç',
 								href: '/settings/recording',
 							},
 						});
@@ -797,12 +796,12 @@ const startVadRecording = defineMutation({
 					case 'preferred-device-unavailable': {
 						notify.info({
 							id: toastId,
-							title: '🎙️ VAD switched to different microphone',
+							title: '🎙️ Farklı mikrofona geçildi',
 							description:
-								"Your selected VAD microphone wasn't found, so we used an available one. Your selection is kept for next time.",
+								'Sesle kayıt için seçtiğiniz mikrofon bulunamadı, başka bir mikrofon kullanılıyor. Seçiminiz bir sonraki kayıt için duruyor.',
 							action: {
 								type: 'link',
-								label: 'Open Settings',
+								label: 'Ayarları aç',
 								href: '/settings/recording',
 							},
 						});
@@ -824,8 +823,8 @@ const stopVadRecording = defineMutation({
 		console.info('Stopping voice activated capture');
 		notify.loading({
 			id: toastId,
-			title: '⏸️ Stopping voice activated capture...',
-			description: 'Finalizing your voice activated capture...',
+			title: '⏸️ Sesle kayıt kapatılıyor...',
+			description: 'Son konuşma tamamlanıyor...',
 		});
 		const { error: stopVadError } = await vadRecorder.stopActiveListening();
 		if (stopVadError) {
@@ -834,8 +833,8 @@ const stopVadRecording = defineMutation({
 		}
 		notify.success({
 			id: toastId,
-			title: '🎙️ Voice activated capture stopped',
-			description: 'Your voice activated capture has been stopped.',
+			title: '🎙️ Sesle kayıt kapandı',
+			description: 'Divit artık dinlemiyor.',
 		});
 		sound.playSoundIfEnabled('vad-stop');
 		return Ok(undefined);
@@ -920,18 +919,18 @@ export const actions = {
 				if (!recordings.get(recordingId)) {
 					notify.error({
 						id: toastId,
-						title: '❌ Recording not found',
-						description: 'This recording was deleted, so it cannot be sent.',
+						title: '❌ Kayıt bulunamadı',
+						description: 'Bu kayıt silindiği için gönderilemez.',
 					});
 					return Ok(undefined);
 				}
 
 				notify.loading({
 					id: toastId,
-					title: '📋 Transcribing...',
+					title: '📋 Yazıya çevriliyor...',
 					description: useOriginalAudio
-						? 'Sending the recording without removing silence...'
-						: 'Your recording is being transcribed...',
+						? 'Kayıt, sessizlikler çıkarılmadan gönderiliyor...'
+						: 'Kaydınız yazıya çevriliyor...',
 				});
 				const { data: outcome, error: transcribeError } =
 					await transcription.transcribeRecording({
@@ -951,8 +950,8 @@ export const actions = {
 						return Ok(undefined);
 					}
 					notifyTranscriptionError(toastId, transcribeError, {
-						title: '❌ Failed to transcribe recording',
-						description: 'Your recording could not be transcribed.',
+						title: '❌ Kayıt yazıya çevrilemedi',
+						description: 'Kaydınız yazıya çevrilemedi.',
 					});
 					return Ok(undefined);
 				}
@@ -992,15 +991,15 @@ export const actions = {
 			const toastId = nanoid();
 			notify.loading({
 				id: toastId,
-				title: 'Transcribing recordings...',
-				description: 'This may take a while.',
+				title: 'Kayıtlar yazıya çevriliyor...',
+				description: 'Biraz sürebilir.',
 			});
 			const { data, error } =
 				await transcription.transcribeRecordings(recordingIds);
 			if (error) {
 				notifyTranscriptionError(toastId, error, {
-					title: '❌ Failed to transcribe recordings',
-					description: 'Your recordings could not be transcribed.',
+					title: '❌ Kayıtlar yazıya çevrilemedi',
+					description: 'Kayıtlarınız yazıya çevrilemedi.',
 				});
 				return Ok(undefined);
 			}
@@ -1009,25 +1008,25 @@ export const actions = {
 				const n = transcribed.length;
 				notify.success({
 					id: toastId,
-					title: `Transcribed ${n} recording${n === 1 ? '' : 's'}!`,
-					description: `Your ${n} recording${n === 1 ? ' has' : 's have'} been transcribed successfully.`,
+					title: `${n} kayıt yazıya çevrildi`,
+					description: 'Metinler Kayıtlar sayfasında.',
 				});
 				return Ok(undefined);
 			}
 
 			// Skipped ones weren't sent (not failures); the details list them by
 			// ID so they can be sent one by one
-			const parts = [`${transcribed.length} transcribed`];
+			const parts = [`${transcribed.length} yazıya çevrildi`];
 			for (const [reason, label] of Object.entries(BULK_SKIP_LABELS)) {
 				const n = skipped.filter((s) => s.skipped.reason === reason).length;
 				if (n > 0) parts.push(`${n} ${label}`);
 			}
-			if (failed.length > 0) parts.push(`${failed.length} failed`);
+			if (failed.length > 0) parts.push(`${failed.length} başarısız`);
 
 			const total = transcribed.length + skipped.length + failed.length;
 			const notice = {
 				id: toastId,
-				title: `Transcribed ${transcribed.length} of ${total} recordings`,
+				title: `${total} kayıttan ${transcribed.length} tanesi yazıya çevrildi`,
 				description: `${parts.join(', ')}.`,
 				action: {
 					type: 'more-details',
@@ -1050,11 +1049,11 @@ export const actions = {
 				const n = failed.length;
 				notify.error({
 					...notice,
-					title: `Failed to transcribe ${n} recording${n === 1 ? '' : 's'}`,
+					title: `${n} kayıt yazıya çevrilemedi`,
 					description:
 						n === 1
-							? 'Your recording could not be transcribed.'
-							: 'None of your recordings could be transcribed.',
+							? 'Kaydınız yazıya çevrilemedi.'
+							: 'Kayıtlarınızın hiçbiri yazıya çevrilemedi.',
 				});
 			} else {
 				notify.warning(notice);
@@ -1094,8 +1093,8 @@ export const actions = {
 
 				if (invalidFiles.length > 0) {
 					notify.warning({
-						title: '⚠️ Some files were skipped',
-						description: `${invalidFiles.length} file(s) were not audio or video files`,
+						title: '⚠️ Bazı dosyalar atlandı',
+						description: `${invalidFiles.length} dosya ses ya da video değil`,
 					});
 				}
 
@@ -1117,7 +1116,7 @@ export const actions = {
 							audio: audioBlob,
 							origin: 'upload',
 							toastId,
-							completionTitle: '📁 File uploaded successfully!',
+							completionTitle: '📁 Dosya yüklendi',
 							completionDescription: file.name,
 						});
 					}),
@@ -1151,11 +1150,11 @@ export const actions = {
 
 				if (!transformationId) {
 					return WhisperingErr({
-						title: '⚠️ No transformation selected',
-						description: 'Please select a transformation in settings first.',
+						title: '⚠️ Dönüşüm seçilmedi',
+						description: 'Önce ayarlardan bir dönüşüm seçin.',
 						action: {
 							type: 'link',
-							label: 'Select a transformation',
+							label: 'Dönüşüm seç',
 							href: '/transformations',
 						},
 					});
@@ -1167,12 +1166,11 @@ export const actions = {
 				if (!transformation) {
 					settings.set('transformation.selectedId', null);
 					return WhisperingErr({
-						title: '⚠️ Transformation not found',
-						description:
-							'The selected transformation no longer exists. Please select a different one.',
+						title: '⚠️ Dönüşüm bulunamadı',
+						description: 'Seçili dönüşüm artık yok. Başka birini seçin.',
 						action: {
 							type: 'link',
-							label: 'Select a transformation',
+							label: 'Dönüşüm seç',
 							href: '/transformations',
 						},
 					});
@@ -1184,16 +1182,15 @@ export const actions = {
 
 				if (readClipboardError) {
 					return WhisperingErr({
-						title: '❌ Failed to read clipboard',
+						title: '❌ Pano okunamadı',
 						serviceError: readClipboardError,
 					});
 				}
 
 				if (!clipboardText?.trim()) {
 					return WhisperingErr({
-						title: '📋 Empty clipboard',
-						description:
-							'Please copy some text before running a transformation.',
+						title: '📋 Pano boş',
+						description: 'Dönüşümü çalıştırmadan önce bir metin kopyalayın.',
 					});
 				}
 
@@ -1201,8 +1198,8 @@ export const actions = {
 				const toastId = nanoid();
 				notify.loading({
 					id: toastId,
-					title: '🔄 Running transformation...',
-					description: 'Transforming your clipboard text...',
+					title: '🔄 Dönüşüm çalışıyor...',
+					description: 'Panodaki metin dönüştürülüyor...',
 				});
 
 				const { data: output, error: transformError } =
@@ -1251,16 +1248,16 @@ export const actions = {
  */
 /** How a bulk run's summary names each reason a recording wasn't sent */
 const BULK_SKIP_LABELS: Record<SkippedTranscription['reason'], string> = {
-	'empty-audio': 'with no audio left after trimming',
-	'empty-source': 'empty',
-	'compression-failed': 'skipped because compression failed',
-	'damaged-recording': 'incomplete',
-	'recording-deleted': 'deleted before sending',
-	'already-transcribing': 'already being transcribed',
-	'already-transcribed': 'already transcribed',
-	'provider-changed': 'for another provider',
-	'trim-unverified': 'unchecked after trimming',
-	'awaiting-confirmation': 'waiting for your OK',
+	'empty-audio': 'kırpınca sessiz çıktı',
+	'empty-source': 'boş',
+	'compression-failed': 'sıkıştırılamadı',
+	'damaged-recording': 'eksik',
+	'recording-deleted': 'gönderilmeden silindi',
+	'already-transcribing': 'zaten çevriliyor',
+	'already-transcribed': 'zaten çevrilmişti',
+	'provider-changed': 'servis değiştiği için gönderilmedi',
+	'trim-unverified': 'kırpma sonrası denetlenemedi',
+	'awaiting-confirmation': 'onayınızı bekliyor',
 };
 
 /**
@@ -1282,7 +1279,7 @@ export function retryButton(
 		const approved = { settings: skipped.settings, ask: askReasonOf(skipped) };
 		return {
 			type: 'button',
-			label: 'Transcribe',
+			label: 'Yazıya çevir',
 			onClick: () => {
 				void actions.transcribeSavedRecording({
 					recordingId,
@@ -1295,7 +1292,7 @@ export function retryButton(
 	if (retry === 'as-is' && !sentAsIs) {
 		return {
 			type: 'button',
-			label: 'Transcribe anyway',
+			label: 'Yine de yazıya çevir',
 			onClick: () => {
 				void actions.transcribeSavedRecording({
 					recordingId,
@@ -1344,9 +1341,7 @@ async function skipDamagedRecording(
 	quality: RecordingQuality | undefined,
 ): Promise<Ok<TranscriptionOutcome>> {
 	const message =
-		quality?.writeError ??
-		quality?.finalizeError ??
-		'The recording file is incomplete.';
+		quality?.writeError ?? quality?.finalizeError ?? 'Kayıt dosyası eksik.';
 	// The recorder writes raw PCM, so every complete frame after the header is
 	// audio, whatever the header (maybe never updated) claims. A header that
 	// can't be parsed, or a file that can't be read, leaves it unknown.
@@ -1421,8 +1416,8 @@ async function processRecordingPipeline({
 	const transcribeToastId = nanoid();
 	notify.loading({
 		id: transcribeToastId,
-		title: '📋 Transcribing...',
-		description: 'Your recording is being transcribed...',
+		title: '📋 Yazıya çevriliyor...',
+		description: 'Kaydınız yazıya çevriliyor...',
 	});
 
 	// Tracked so a deletion of this recording waits for the file to be saved
@@ -1442,8 +1437,8 @@ async function processRecordingPipeline({
 		if (recordings.get(recording.id)) recordings.delete(recording.id);
 		notify.warning({
 			id: toastId,
-			title: '⚠️ Recording not kept',
-			description: `A different file already exists at ${error.path}, so this recording's audio couldn't be saved and it was removed from Recordings.`,
+			title: '⚠️ Kayıt saklanamadı',
+			description: `${error.path} konumunda başka bir dosya var. Bu kaydın sesi saklanamadı ve kayıt, Kayıtlar sayfasından kaldırıldı.`,
 			action: { type: 'more-details', error },
 			persist: true,
 		});
@@ -1468,8 +1463,8 @@ async function processRecordingPipeline({
 		if (saved.error?.name === 'Conflict') {
 			notify.error({
 				id: transcribeToastId,
-				title: '❌ Recording not saved',
-				description: `A different file already exists at ${saved.error.path}. The recording is still at ${saved.error.sourcePath ?? audio.path}; nothing was sent.`,
+				title: '❌ Kayıt saklanamadı',
+				description: `${saved.error.path} konumunda başka bir dosya var. Kayıt hâlâ ${saved.error.sourcePath ?? audio.path} konumunda; hiçbir şey gönderilmedi.`,
 				action: { type: 'more-details', error: saved.error },
 				persist: true,
 			});
@@ -1527,8 +1522,8 @@ async function processRecordingPipeline({
 				// Nothing it should do, but the recording must still be marked and
 				// the user told
 				WhisperingErr({
-					title: '❌ Failed to transcribe recording',
-					description: 'Your recording could not be transcribed.',
+					title: '❌ Kayıt yazıya çevrilemedi',
+					description: 'Kaydınız yazıya çevrilemedi.',
 					action: { type: 'more-details', error: cause },
 				}),
 			);
@@ -1583,8 +1578,8 @@ async function processRecordingPipeline({
 			} else {
 				notify.error({
 					id: transcribeToastId,
-					title: '\u274C Failed to transcribe recording',
-					description: 'Your recording could not be transcribed.',
+					title: '❌ Kayıt yazıya çevrilemedi',
+					description: 'Kaydınız yazıya çevrilemedi.',
 					action: { type: 'more-details', error: transcribeError },
 					...reminder,
 				});
@@ -1593,8 +1588,8 @@ async function processRecordingPipeline({
 			if (saveAudioError && saveAudioError.name !== 'Conflict') {
 				notify.warning({
 					id: toastId,
-					title: '\u26A0\uFE0F Audio not saved',
-					description: 'The recording could not be transcribed or saved.',
+					title: '⚠️ Ses saklanamadı',
+					description: 'Kayıt ne yazıya çevrilebildi ne de saklanabildi.',
 					action: { type: 'more-details', error: saveAudioError },
 				});
 			}
@@ -1609,7 +1604,7 @@ async function processRecordingPipeline({
 			const { title, description, retry } =
 				describeSkippedTranscription(outcome);
 			// Only a recording that can still be sent is known to hold audio
-			const saved = retry ? 'The audio' : 'The recording file';
+			const saved = retry ? 'Ses' : 'Kayıt dosyası';
 			const { error: saveAudioError } = await saveAudioPromise;
 			if (saveAudioError?.name === 'Conflict') {
 				// Its row is gone (reported when the save ended): nothing is kept
@@ -1630,7 +1625,7 @@ async function processRecordingPipeline({
 				notify.warning({
 					id: transcribeToastId,
 					title,
-					description: `${description} ${saved} could not be saved either.`,
+					description: `${description} ${saved} ayrıca saklanamadı.`,
 					action: { type: 'more-details', error: saveAudioError },
 				});
 				return;
@@ -1650,7 +1645,7 @@ async function processRecordingPipeline({
 			notify.info({
 				id: transcribeToastId,
 				title,
-				description: `${description} ${saved} is ${retry ? 'saved' : 'kept'} in Recordings.`,
+				description: `${description} ${saved} Kayıtlar sayfasında duruyor.`,
 				action: retryButton(recording.id, outcome),
 				...(holdsForUser(outcome)
 					? {
@@ -1698,8 +1693,8 @@ async function processRecordingPipeline({
 		if (saveAudioError) {
 			notify.warning({
 				id: toastId,
-				title: '\u26A0\uFE0F Audio not saved',
-				description: 'Transcription delivered but audio blob was not saved.',
+				title: '⚠️ Ses saklanamadı',
+				description: 'Metin hazır ama ses dosyası saklanamadı.',
 				action: { type: 'more-details', error: saveAudioError },
 			});
 		} else {
@@ -1735,12 +1730,11 @@ async function processRecordingPipeline({
 	if (!transformation) {
 		settings.set('transformation.selectedId', null);
 		notify.warning({
-			title: '⚠️ No matching transformation found',
-			description:
-				'No matching transformation found. Please select a different transformation.',
+			title: '⚠️ Dönüşüm bulunamadı',
+			description: 'Seçili dönüşüm bulunamadı. Başka bir dönüşüm seçin.',
 			action: {
 				type: 'link',
-				label: 'Select a different transformation',
+				label: 'Başka dönüşüm seç',
 				href: '/transformations',
 			},
 		});
@@ -1750,9 +1744,8 @@ async function processRecordingPipeline({
 	const transformToastId = nanoid();
 	notify.loading({
 		id: transformToastId,
-		title: '🔄 Running transformation...',
-		description:
-			'Applying your selected transformation to the transcribed text...',
+		title: '🔄 Dönüşüm çalışıyor...',
+		description: 'Seçtiğiniz dönüşüm metne uygulanıyor...',
 	});
 	const { data: transformationRun, error: transformError } =
 		await transformer.transformRecording({
@@ -1767,7 +1760,7 @@ async function processRecordingPipeline({
 	if (transformationRun.status === 'failed') {
 		notify.error({
 			id: transformToastId,
-			title: '⚠️ Transformation error',
+			title: '⚠️ Dönüşüm hatası',
 			description: transformationRun.error,
 			action: { type: 'more-details', error: transformationRun.error },
 		});

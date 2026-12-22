@@ -181,7 +181,7 @@
 				): Promise<void> => {
 					const response = await fetch(url);
 					if (!response.ok) {
-						throw new Error(`Failed to download: ${response.status}`);
+						throw new Error(`İndirilemedi: ${response.status}`);
 					}
 
 					const contentLength = response.headers.get('content-length');
@@ -191,7 +191,7 @@
 
 					const reader = response.body?.getReader();
 					if (!reader) {
-						throw new Error('Failed to read response body');
+						throw new Error('Yanıt okunamadı');
 					}
 
 					// Create or truncate the file first
@@ -217,7 +217,7 @@
 						const downloadedMB = Math.round(downloadedBytes / 1_000_000);
 						const expectedMB = Math.round(totalBytes / 1_000_000);
 						throw new Error(
-							`Download incomplete: received ${downloadedMB}MB but expected ${expectedMB}MB. Please check your network connection and try again.`,
+							`İndirme yarım kaldı: ${expectedMB} MB yerine ${downloadedMB} MB geldi. İnternet bağlantınızı denetleyip yeniden deneyin.`,
 						);
 					}
 				};
@@ -230,7 +230,7 @@
 					if (modelState.type === 'ready') {
 						await activateModel();
 					}
-					toast.success('Model already downloaded and activated');
+					toast.success('Model zaten indirilmişti, etkinleştirildi');
 					return;
 				}
 
@@ -283,11 +283,11 @@
 				// After download, activate the model
 				await activateModel();
 				modelState = { type: 'active' };
-				toast.success('Model downloaded and activated successfully');
+				toast.success('Model indirildi ve etkinleştirildi');
 			},
 			catch: (error) => {
 				console.error('Download failed:', error);
-				toast.error('Failed to download model', {
+				toast.error('Model indirilemedi', {
 					description: extractErrorMessage(error),
 				});
 				modelState = { type: 'not-downloaded' };
@@ -302,7 +302,7 @@
 
 		deviceConfig.set(settingsKey, path);
 		// The settings watcher will update modelState to 'active'
-		toast.success('Model activated');
+		toast.success('Model etkinleştirildi');
 	}
 
 	async function deleteModel() {
@@ -323,10 +323,10 @@
 				}
 
 				modelState = { type: 'not-downloaded' };
-				toast.success('Model deleted');
+				toast.success('Model silindi');
 			},
 			catch: (error) => {
-				toast.error('Failed to delete model', {
+				toast.error('Model silinemedi', {
 					description: extractErrorMessage(error),
 				});
 				return Ok(undefined);
@@ -345,9 +345,9 @@
 		<div class="flex items-center gap-2">
 			<span class="font-medium">{model.name}</span>
 			{#if modelState.type === 'active'}
-				<Badge variant="default" class="text-xs">Active</Badge>
+				<Badge variant="default" class="text-xs">Etkin</Badge>
 			{:else if modelState.type === 'ready'}
-				<Badge variant="secondary" class="text-xs">Downloaded</Badge>
+				<Badge variant="secondary" class="text-xs">İndirildi</Badge>
 			{/if}
 		</div>
 		<div class="text-sm text-muted-foreground">{model.description}</div>
@@ -362,7 +362,7 @@
 			</div>
 		{:else if modelState.type === 'ready'}
 			<Button size="sm" variant="outline" onclick={activateModel}>
-				Activate
+				Etkinleştir
 			</Button>
 			<Button size="sm" variant="ghost" onclick={deleteModel}>
 				<X class="size-4" />
@@ -370,7 +370,7 @@
 		{:else if modelState.type === 'active'}
 			<Button size="sm" variant="default" disabled>
 				<CheckIcon class="size-4 mr-1" />
-				Activated
+				Etkinleştirildi
 			</Button>
 			<Button size="sm" variant="ghost" onclick={deleteModel}>
 				<X class="size-4" />
@@ -378,7 +378,7 @@
 		{:else}
 			<Button size="sm" variant="outline" onclick={downloadModel}>
 				<Download class="size-4" />
-				Download
+				İndir
 			</Button>
 		{/if}
 	</div>

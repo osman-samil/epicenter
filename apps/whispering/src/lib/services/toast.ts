@@ -70,11 +70,11 @@ function convertActionToSonner(action: UnifiedNotificationOptions['action']) {
 
 		case 'more-details':
 			return {
-				label: 'More details',
+				label: 'Ayrıntılar',
 				onClick: () =>
 					moreDetailsDialog.open({
-						title: 'More details',
-						description: 'The following is the raw error message.',
+						title: 'Ayrıntılar',
+						description: 'Hatanın ham metni aşağıda.',
 						content: action.error,
 					}),
 			};

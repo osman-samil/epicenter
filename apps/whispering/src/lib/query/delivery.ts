@@ -50,11 +50,11 @@ export const delivery = {
 			const offerManualCopy = () =>
 				rpc.notify.success({
 					id: toastId,
-					title: '📝 Recording transcribed!',
+					title: '📝 Metin hazır',
 					description: text,
 					action: {
 						type: 'button',
-						label: 'Copy to clipboard',
+						label: 'Panoya kopyala',
 						onClick: async () => {
 							const { error } = await rpc.text.copyToClipboard({
 								text,
@@ -62,7 +62,7 @@ export const delivery = {
 							if (error) {
 								// Report that manual copy attempt failed
 								rpc.notify.error({
-									title: 'Error copying transcript to clipboard',
+									title: 'Metin panoya kopyalanamadı',
 									description: error.message,
 									action: { type: 'more-details', error },
 								});
@@ -71,7 +71,7 @@ export const delivery = {
 							// Confirm manual copy succeeded
 							rpc.notify.success({
 								id: toastId,
-								title: 'Copied transcript to clipboard!',
+								title: 'Metin panoya kopyalandı',
 								description: text,
 							});
 						},
@@ -81,7 +81,7 @@ export const delivery = {
 			// Warns that automatic copy failed
 			const warnAutoCopyFailed = (error: TextError) => {
 				rpc.notify.warning({
-					title: "Couldn't copy to clipboard",
+					title: 'Panoya kopyalanamadı',
 					description: error.message,
 					action: { type: 'more-details', error },
 				});
@@ -94,7 +94,7 @@ export const delivery = {
 					return;
 				}
 				rpc.notify.warning({
-					title: 'Unable to write to cursor automatically',
+					title: 'Metin imlecin olduğu yere yazılamadı',
 					description: error.message,
 					action: { type: 'more-details', error },
 				});
@@ -107,11 +107,11 @@ export const delivery = {
 					rpc.notify.success({
 						id: toastId,
 						title:
-							'📝 Recording transcribed, copied to clipboard, and written to cursor!',
+							'📝 Metin hazır: panoya kopyalandı ve imlecin olduğu yere yazıldı',
 						description: text,
 						action: {
 							type: 'link',
-							label: 'Go to recordings',
+							label: 'Kayıtlara git',
 							href: WHISPERING_RECORDINGS_PATHNAME,
 						},
 					});
@@ -119,11 +119,11 @@ export const delivery = {
 					// Only copy succeeded
 					rpc.notify.success({
 						id: toastId,
-						title: '📝 Recording transcribed and copied to clipboard!',
+						title: '📝 Metin hazır, panoya kopyalandı',
 						description: text,
 						action: {
 							type: 'link',
-							label: 'Go to recordings',
+							label: 'Kayıtlara git',
 							href: WHISPERING_RECORDINGS_PATHNAME,
 						},
 					});
@@ -131,11 +131,11 @@ export const delivery = {
 					// Only write succeeded
 					rpc.notify.success({
 						id: toastId,
-						title: '📝 Recording transcribed and written to cursor!',
+						title: '📝 Metin hazır, imlecin olduğu yere yazıldı',
 						description: text,
 						action: {
 							type: 'link',
-							label: 'Go to recordings',
+							label: 'Kayıtlara git',
 							href: WHISPERING_RECORDINGS_PATHNAME,
 						},
 					});
@@ -172,7 +172,7 @@ export const delivery = {
 							await rpc.text.simulateEnterKeystroke();
 						if (enterError) {
 							rpc.notify.warning({
-								title: 'Unable to simulate Enter keystroke',
+								title: 'Enter tuşuna basılamadı',
 								description: enterError.message,
 								action: { type: 'more-details', error: enterError },
 							});
@@ -270,11 +270,11 @@ export const delivery = {
 			const offerManualCopy = () =>
 				rpc.notify.success({
 					id: toastId,
-					title: '🔄 Transformation complete!',
+					title: '🔄 Dönüşüm tamamlandı',
 					description: text,
 					action: {
 						type: 'button',
-						label: 'Copy to clipboard',
+						label: 'Panoya kopyala',
 						onClick: async () => {
 							const { error } = await rpc.text.copyToClipboard({
 								text,
@@ -282,7 +282,7 @@ export const delivery = {
 							if (error) {
 								// Report that manual copy attempt failed
 								rpc.notify.error({
-									title: 'Error copying transformed text to clipboard',
+									title: 'Dönüştürülen metin panoya kopyalanamadı',
 									description: error.message,
 									action: { type: 'more-details', error },
 								});
@@ -291,7 +291,7 @@ export const delivery = {
 							// Confirm manual copy succeeded
 							rpc.notify.success({
 								id: toastId,
-								title: 'Copied transformed text to clipboard!',
+								title: 'Dönüştürülen metin panoya kopyalandı',
 								description: text,
 							});
 						},
@@ -301,7 +301,7 @@ export const delivery = {
 			// Warns that automatic copy failed
 			const warnAutoCopyFailed = (error: TextError) => {
 				rpc.notify.warning({
-					title: "Couldn't copy to clipboard",
+					title: 'Panoya kopyalanamadı',
 					description: error.message,
 					action: { type: 'more-details', error },
 				});
@@ -314,7 +314,7 @@ export const delivery = {
 					return;
 				}
 				rpc.notify.error({
-					title: 'Error writing transformed text to cursor',
+					title: 'Dönüştürülen metin imlecin olduğu yere yazılamadı',
 					description: error.message,
 					action: { type: 'more-details', error },
 				});
@@ -327,11 +327,11 @@ export const delivery = {
 					rpc.notify.success({
 						id: toastId,
 						title:
-							'🔄 Transformation complete, copied to clipboard, and written to cursor!',
+							'🔄 Dönüşüm tamamlandı: panoya kopyalandı ve imlecin olduğu yere yazıldı',
 						description: text,
 						action: {
 							type: 'link',
-							label: 'Go to recordings',
+							label: 'Kayıtlara git',
 							href: WHISPERING_RECORDINGS_PATHNAME,
 						},
 					});
@@ -339,11 +339,11 @@ export const delivery = {
 					// Only copy succeeded
 					rpc.notify.success({
 						id: toastId,
-						title: '🔄 Transformation complete and copied to clipboard!',
+						title: '🔄 Dönüşüm tamamlandı, panoya kopyalandı',
 						description: text,
 						action: {
 							type: 'link',
-							label: 'Go to recordings',
+							label: 'Kayıtlara git',
 							href: WHISPERING_RECORDINGS_PATHNAME,
 						},
 					});
@@ -351,11 +351,11 @@ export const delivery = {
 					// Only write succeeded
 					rpc.notify.success({
 						id: toastId,
-						title: '🔄 Transformation complete and written to cursor!',
+						title: '🔄 Dönüşüm tamamlandı, imlecin olduğu yere yazıldı',
 						description: text,
 						action: {
 							type: 'link',
-							label: 'Go to recordings',
+							label: 'Kayıtlara git',
 							href: WHISPERING_RECORDINGS_PATHNAME,
 						},
 					});
@@ -392,7 +392,7 @@ export const delivery = {
 							await rpc.text.simulateEnterKeystroke();
 						if (enterError) {
 							rpc.notify.warning({
-								title: 'Unable to simulate Enter keystroke',
+								title: 'Enter tuşuna basılamadı',
 								description: enterError.message,
 								action: { type: 'more-details', error: enterError },
 							});

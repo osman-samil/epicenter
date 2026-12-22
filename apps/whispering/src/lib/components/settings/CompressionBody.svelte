@@ -63,15 +63,15 @@
 					for="compression-enabled"
 					class={cn(compressionDisabled && 'text-muted-foreground')}
 				>
-					Compress audio before transcription
+					Göndermeden önce sesi sıkıştır
 				</Field.Label>
 				{#if showRecommendedBadge}
-					<Badge variant="secondary" class="text-xs">Recommended</Badge>
+					<Badge variant="secondary" class="text-xs">Önerilen</Badge>
 				{/if}
 			</div>
 			<Field.Description>
-				Reduce file sizes and trim silence for faster uploads and lower API
-				costs
+				Dosyayı küçültür ve sessizlikleri kırpar: daha hızlı gider, daha az
+				ücretlenir
 			</Field.Description>
 		</Field.Content>
 	</Field.Field>
@@ -80,7 +80,7 @@
 		<!-- Preset Selection Badges -->
 		<Field.Group>
 			<Field.Set>
-				<Field.Legend variant="label">Compression Presets</Field.Legend>
+				<Field.Legend variant="label">Hazır ayarlar</Field.Legend>
 				<div class="flex flex-wrap gap-2">
 					{#each Object.entries(COMPRESSION_PRESETS) as [ presetKey, preset ]}
 						<Button
@@ -107,7 +107,7 @@
 					{/each}
 				</div>
 				<Field.Description>
-					Choose a preset.
+					Bir hazır ayar seçin.
 					{trimmingNote(settings.get('transcription.compressionOptions'))}
 				</Field.Description>
 			</Field.Set>
@@ -118,13 +118,13 @@
 	{#if !isFfmpegInstalled && !isFfmpegCheckLoading}
 		<Alert.Root variant="warning">
 			<AlertTriangle class="size-4" />
-			<Alert.Title>FFmpeg Required</Alert.Title>
+			<Alert.Title>FFmpeg gerekli</Alert.Title>
 			<Alert.Description>
-				Audio compression needs FFmpeg, which is missing. <Link
+				Ses sıkıştırma için gereken FFmpeg bulunamadı. <Link
 					href="/install-ffmpeg"
 					class="font-medium underline underline-offset-4"
-					>Fix FFmpeg</Link
-				> to enable this feature.
+					>FFmpeg'i onarın</Link
+				>
 			</Alert.Description>
 		</Alert.Root>
 	{/if}

@@ -37,7 +37,7 @@
 {copyableText}
 	<CopyButton
 		class="absolute right-4 top-1/2 -translate-y-1/2"
-		copyFn={createCopyFn(variant === 'code' ? 'code' : 'transcript')}
+		copyFn={createCopyFn(variant === 'code' ? 'Kod' : 'Metin')}
 		text={copyableText}
 	/>
 </pre>

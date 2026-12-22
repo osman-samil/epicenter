@@ -7,8 +7,8 @@ import type { KeyboardEventPossibleKey } from './possible-keys';
  */
 export const KEYBOARD_EVENT_SUPPORTED_KEY_SECTIONS = [
 	{
-		title: 'Modifiers',
-		description: 'Hold with other keys',
+		title: 'Değiştirici tuşlar',
+		description: 'Başka tuşlarla birlikte basılı tutulur',
 		keys: [
 			'control',
 			'shift',
@@ -24,8 +24,8 @@ export const KEYBOARD_EVENT_SUPPORTED_KEY_SECTIONS = [
 		] as const satisfies KeyboardEventPossibleKey[],
 	},
 	{
-		title: 'Letters',
-		description: 'Any letter A-Z',
+		title: 'Harfler',
+		description: 'A-Z arası her harf',
 		keys: [
 			'a',
 			'b',
@@ -56,8 +56,8 @@ export const KEYBOARD_EVENT_SUPPORTED_KEY_SECTIONS = [
 		] as const satisfies KeyboardEventPossibleKey[],
 	},
 	{
-		title: 'Numbers',
-		description: 'Number keys 0-9',
+		title: 'Rakamlar',
+		description: '0-9',
 		keys: [
 			'0',
 			'1',
@@ -72,8 +72,8 @@ export const KEYBOARD_EVENT_SUPPORTED_KEY_SECTIONS = [
 		] as const satisfies KeyboardEventPossibleKey[],
 	},
 	{
-		title: 'Symbols & Punctuation',
-		description: 'Common symbols and punctuation',
+		title: 'Simgeler ve noktalama',
+		description: 'Sık kullanılan simgeler',
 		keys: [
 			'`',
 			'~',
@@ -110,13 +110,13 @@ export const KEYBOARD_EVENT_SUPPORTED_KEY_SECTIONS = [
 		] as const satisfies KeyboardEventPossibleKey[],
 	},
 	{
-		title: 'Whitespace',
-		description: 'Space, enter, and tab keys',
+		title: 'Boşluk tuşları',
+		description: 'Boşluk, Enter ve Tab',
 		keys: [' ', 'enter', 'tab'] as const satisfies KeyboardEventPossibleKey[],
 	},
 	{
-		title: 'Navigation',
-		description: 'Arrow and positioning keys',
+		title: 'Gezinme',
+		description: 'Oklar ve konum tuşları',
 		keys: [
 			'arrowleft',
 			'arrowright',
@@ -129,8 +129,8 @@ export const KEYBOARD_EVENT_SUPPORTED_KEY_SECTIONS = [
 		] as const satisfies KeyboardEventPossibleKey[],
 	},
 	{
-		title: 'Editing',
-		description: 'Text editing keys',
+		title: 'Düzenleme',
+		description: 'Metin düzenleme tuşları',
 		keys: [
 			'backspace',
 			'delete',
@@ -144,8 +144,8 @@ export const KEYBOARD_EVENT_SUPPORTED_KEY_SECTIONS = [
 		] as const satisfies KeyboardEventPossibleKey[],
 	},
 	{
-		title: 'Function Keys',
-		description: 'F1-F24 function keys',
+		title: 'İşlev tuşları',
+		description: 'F1-F24',
 		keys: [
 			'f1',
 			'f2',
@@ -174,8 +174,8 @@ export const KEYBOARD_EVENT_SUPPORTED_KEY_SECTIONS = [
 		] as const satisfies KeyboardEventPossibleKey[],
 	},
 	{
-		title: 'Special Keys',
-		description: 'System and browser keys',
+		title: 'Özel tuşlar',
+		description: 'Sistem ve tarayıcı tuşları',
 		keys: [
 			'escape',
 			'contextmenu',
@@ -186,8 +186,8 @@ export const KEYBOARD_EVENT_SUPPORTED_KEY_SECTIONS = [
 		] as const satisfies KeyboardEventPossibleKey[],
 	},
 	{
-		title: 'Media Keys',
-		description: 'Media control keys',
+		title: 'Medya tuşları',
+		description: 'Oynatma ve ses tuşları',
 		keys: [
 			'mediaplaypause',
 			'mediaplay',
@@ -201,8 +201,8 @@ export const KEYBOARD_EVENT_SUPPORTED_KEY_SECTIONS = [
 		] as const satisfies KeyboardEventPossibleKey[],
 	},
 	{
-		title: 'Other Keys',
-		description: 'Additional special keys',
+		title: 'Öbür tuşlar',
+		description: 'Diğer özel tuşlar',
 		keys: [
 			'dead',
 			'compose',

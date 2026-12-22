@@ -73,7 +73,7 @@ export function createBlobStoreDesktop(): BlobStore {
 
 			// Not found in either source (but no errors)
 			return BlobError.ReadFailed({
-				cause: new Error(`Blob not found for key ${key}`),
+				cause: new Error(`Ses bulunamadı: ${key}`),
 			});
 		},
 
@@ -97,8 +97,7 @@ export function createBlobStoreDesktop(): BlobStore {
 
 		ensurePlaybackUrl: async (key) => {
 			// DUAL READ: Check file system first, fallback to IndexedDB
-			const fsResult =
-				await fileSystemDb.ensurePlaybackUrl(key);
+			const fsResult = await fileSystemDb.ensurePlaybackUrl(key);
 
 			// If found in file system, return it
 			if (fsResult.data) {
@@ -120,7 +119,7 @@ export function createBlobStoreDesktop(): BlobStore {
 
 			// Not found in either source (but no errors)
 			return BlobError.ReadFailed({
-				cause: new Error(`Blob not found for key ${key}`),
+				cause: new Error(`Ses bulunamadı: ${key}`),
 			});
 		},
 

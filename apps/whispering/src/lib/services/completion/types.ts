@@ -8,23 +8,23 @@ import type { Result } from 'wellcrafted/result';
 export const CompletionError = defineErrors({
 	/** HTTP-level failure from the provider API. Status preserved for callers that need it. */
 	Http: ({ status, cause }: { status: number; cause: unknown }) => ({
-		message: `Request failed (${status}): ${extractErrorMessage(cause)}`,
+		message: `İstek başarısız (${status}): ${extractErrorMessage(cause)}`,
 		status,
 		cause,
 	}),
 	/** Network/DNS/TLS failure — never reached the server */
 	ConnectionFailed: ({ cause }: { cause: unknown }) => ({
-		message: `Connection failed: ${extractErrorMessage(cause)}`,
+		message: `Bağlantı kurulamadı: ${extractErrorMessage(cause)}`,
 		cause,
 	}),
 	/** Provider returned a successful response with no usable content */
 	EmptyResponse: ({ providerLabel }: { providerLabel: string }) => ({
-		message: `${providerLabel} API returned an empty response`,
+		message: `${providerLabel} boş yanıt verdi`,
 		providerLabel,
 	}),
 	/** Required parameter was not provided */
 	MissingParam: ({ param }: { param: string }) => ({
-		message: `${param} is required`,
+		message: `${param} gerekli`,
 		param,
 	}),
 });

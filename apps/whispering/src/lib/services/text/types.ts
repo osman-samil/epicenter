@@ -9,23 +9,23 @@ import type { WhisperingError } from '$lib/result';
 
 export const TextError = defineErrors({
 	ClipboardRead: ({ cause }: { cause: unknown }) => ({
-		message: `Failed to read from clipboard: ${extractErrorMessage(cause)}`,
+		message: `Pano okunamadı: ${extractErrorMessage(cause)}`,
 		cause,
 	}),
 	ClipboardWrite: ({ cause }: { cause: unknown }) => ({
-		message: `Failed to write to clipboard: ${extractErrorMessage(cause)}`,
+		message: `Panoya yazılamadı: ${extractErrorMessage(cause)}`,
 		cause,
 	}),
 	WriteToCursor: ({ cause }: { cause: unknown }) => ({
-		message: `Failed to write text at cursor position: ${extractErrorMessage(cause)}`,
+		message: `İmlecin olduğu yere yazılamadı: ${extractErrorMessage(cause)}`,
 		cause,
 	}),
 	SimulateKeystroke: ({ cause }: { cause: unknown }) => ({
-		message: `Failed to simulate keystroke: ${extractErrorMessage(cause)}`,
+		message: `Tuşa basılamadı: ${extractErrorMessage(cause)}`,
 		cause,
 	}),
 	NotSupported: ({ operation }: { operation: string }) => ({
-		message: `${operation} is not supported in this environment for security reasons.`,
+		message: `${operation} burada güvenlik nedeniyle desteklenmiyor.`,
 		operation,
 	}),
 });

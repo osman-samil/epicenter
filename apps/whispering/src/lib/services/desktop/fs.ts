@@ -10,17 +10,17 @@ import { tryAsync } from 'wellcrafted/result';
 
 export const FsError = defineErrors({
 	ReadBlobFailed: ({ path, cause }: { path: string; cause: unknown }) => ({
-		message: `Failed to read file as Blob: ${path}: ${extractErrorMessage(cause)}`,
+		message: `Dosya okunamadı: ${path}: ${extractErrorMessage(cause)}`,
 		path,
 		cause,
 	}),
 	ReadFileFailed: ({ path, cause }: { path: string; cause: unknown }) => ({
-		message: `Failed to read file as File: ${path}: ${extractErrorMessage(cause)}`,
+		message: `Dosya okunamadı: ${path}: ${extractErrorMessage(cause)}`,
 		path,
 		cause,
 	}),
 	ReadFilesFailed: ({ paths, cause }: { paths: string[]; cause: unknown }) => ({
-		message: `Failed to read files: ${paths.join(', ')}: ${extractErrorMessage(cause)}`,
+		message: `Dosyalar okunamadı: ${paths.join(', ')}: ${extractErrorMessage(cause)}`,
 		paths,
 		cause,
 	}),

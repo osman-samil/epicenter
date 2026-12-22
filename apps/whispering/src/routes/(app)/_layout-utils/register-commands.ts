@@ -81,7 +81,7 @@ export async function syncLocalShortcutsWithSettings() {
 	const { errs } = partitionResults(results);
 	if (errs.length > 0) {
 		rpc.notify.error({
-			title: 'Error registering local commands',
+			title: 'Uygulama içi kısayollar ayarlanamadı',
 			description: errs.map((err) => err.error.message).join('\n'),
 			action: { type: 'more-details', error: errs },
 		});
@@ -113,7 +113,7 @@ export async function syncGlobalShortcutsWithSettings() {
 	const { errs } = partitionResults(results);
 	if (errs.length > 0) {
 		rpc.notify.error({
-			title: 'Error registering global commands',
+			title: 'Genel kısayollar ayarlanamadı',
 			description: errs.map((err) => err.error.message).join('\n'),
 			action: { type: 'more-details', error: errs },
 		});
@@ -135,12 +135,12 @@ export function resetLocalShortcutsToDefaultIfDuplicates(): boolean {
 				// If duplicates found, reset all local shortcuts to defaults
 				resetLocalShortcuts();
 				rpc.notify.success({
-					title: 'Shortcuts reset',
+					title: 'Kısayollar sıfırlandı',
 					description:
-						'Duplicate local shortcuts detected. All local shortcuts have been reset to defaults.',
+						'Aynı kısayol birden çok işte kullanılmış. Uygulama içi kısayolların hepsi varsayılana döndü.',
 					action: {
 						type: 'link',
-						label: 'Configure shortcuts',
+						label: 'Kısayolları ayarla',
 						href: '/settings/shortcuts/local',
 					},
 				});
@@ -168,12 +168,12 @@ export function resetGlobalShortcutsToDefaultIfDuplicates(): boolean {
 				// If duplicates found, reset all global shortcuts to defaults
 				resetGlobalShortcuts();
 				rpc.notify.success({
-					title: 'Shortcuts reset',
+					title: 'Kısayollar sıfırlandı',
 					description:
-						'Duplicate global shortcuts detected. All global shortcuts have been reset to defaults.',
+						'Aynı kısayol birden çok işte kullanılmış. Genel kısayolların hepsi varsayılana döndü.',
 					action: {
 						type: 'link',
-						label: 'Configure shortcuts',
+						label: 'Kısayolları ayarla',
 						href: '/settings/shortcuts/global',
 					},
 				});

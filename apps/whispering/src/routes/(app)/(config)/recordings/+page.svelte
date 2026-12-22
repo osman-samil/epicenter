@@ -44,6 +44,7 @@
 	} from '@tanstack/table-core';
 	import { type } from 'arktype';
 	import { format } from 'date-fns';
+	import { tr } from 'date-fns/locale';
 	import { createRawSnippet, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
@@ -71,14 +72,14 @@
 			const date = new Date(value);
 			if (Number.isNaN(date.getTime())) return value;
 			try {
-				return format(date, formatString);
+				return format(date, formatString, { locale: tr });
 			} catch {
 				return value;
 			}
 		};
 	}
 
-	const DATE_FORMAT = 'PP p'; // e.g., Aug 13, 2025, 10:00 AM
+	const DATE_FORMAT = 'PP p'; // e.g., 13 Ağu 2025 10:00
 
 	const columns = [
 		{
@@ -89,7 +90,7 @@
 				renderComponent(Checkbox, {
 					checked: row.getIsSelected(),
 					onCheckedChange: (value) => row.toggleSelected(!!value),
-					'aria-label': 'Select row',
+					'aria-label': 'Satırı seç',
 				}),
 			enableSorting: false,
 			enableHiding: false,
@@ -119,40 +120,40 @@
 		},
 		{
 			accessorKey: 'title',
-			meta: { label: 'Title' },
+			meta: { label: 'Başlık' },
 			header: ({ column }) =>
 				renderComponent(SortableTableHeader, {
 					column,
-					headerText: 'Title',
+					headerText: 'Başlık',
 				}),
 		},
 		{
 			accessorKey: 'recordedAt',
-			meta: { label: 'Recorded' },
+			meta: { label: 'Kayıt zamanı' },
 			header: ({ column }) =>
 				renderComponent(SortableTableHeader, {
 					column,
-					headerText: 'Recorded',
+					headerText: 'Kayıt zamanı',
 				}),
 			cell: formattedCell(DATE_FORMAT),
 		},
 		{
 			accessorKey: 'updatedAt',
-			meta: { label: 'Updated At' },
+			meta: { label: 'Güncellenme' },
 			header: ({ column }) =>
 				renderComponent(SortableTableHeader, {
 					column,
-					headerText: 'Updated At',
+					headerText: 'Güncellenme',
 				}),
 			cell: formattedCell(DATE_FORMAT),
 		},
 		{
 			accessorKey: 'transcript',
-			meta: { label: 'Transcript' },
+			meta: { label: 'Metin' },
 			header: ({ column }) =>
 				renderComponent(SortableTableHeader, {
 					column,
-					headerText: 'Transcript',
+					headerText: 'Metin',
 				}),
 			cell: ({ getValue, row }) => {
 				const transcript = getValue<string>();
@@ -167,12 +168,12 @@
 		},
 		{
 			id: 'latestTransformationRunOutput',
-			meta: { label: 'Latest Transformation Run Output' },
+			meta: { label: 'Son dönüşüm sonucu' },
 			accessorFn: ({ id }) => id,
 			header: ({ column }) =>
 				renderComponent(SortableTableHeader, {
 					column,
-					headerText: 'Latest Transformation Run Output',
+					headerText: 'Son dönüşüm sonucu',
 				}),
 			cell: ({ getValue }) => {
 				const recordingId = getValue<string>();
@@ -183,12 +184,12 @@
 		},
 		{
 			id: 'audio',
-			meta: { label: 'Audio' },
+			meta: { label: 'Ses' },
 			accessorFn: ({ id }) => id,
 			header: ({ column }) =>
 				renderComponent(SortableTableHeader, {
 					column,
-					headerText: 'Audio',
+					headerText: 'Ses',
 				}),
 			cell: ({ getValue }) => {
 				const id = getValue<string>();
@@ -197,12 +198,12 @@
 		},
 		{
 			id: 'actions',
-			meta: { label: 'Actions' },
+			meta: { label: 'İşlemler' },
 			accessorFn: (recording) => recording,
 			header: ({ column }) =>
 				renderComponent(SortableTableHeader, {
 					column,
-					headerText: 'Actions',
+					headerText: 'İşlemler',
 				}),
 			cell: ({ getValue }) => {
 				const recording = getValue<Recording>();
@@ -357,7 +358,7 @@
 	});
 </script>
 
-<svelte:head> <title>All Recordings</title> </svelte:head>
+<svelte:head> <title>Kayıtlar</title> </svelte:head>
 
 <main class="flex w-full flex-1 flex-col gap-2 px-4 py-4 sm:px-8 mx-auto">
 	<SectionHeader.Root>
@@ -365,11 +366,11 @@
 			level={1}
 			class="scroll-m-20 text-4xl tracking-tight lg:text-5xl"
 		>
-			Recordings
+			Kayıtlar
 		</SectionHeader.Title>
 		<SectionHeader.Description>
-			Your latest recordings and transcriptions, stored locally
-			{window.__TAURI_INTERNALS__ ? 'on your file system' : 'in IndexedDB'}.
+			Kayıtlarınız ve metinleri
+			{window.__TAURI_INTERNALS__ ? 'bu bilgisayarda saklanır' : 'bu tarayıcıda saklanır'}.
 		</SectionHeader.Description>
 	</SectionHeader.Root>
 	<Card class="flex flex-col gap-4 p-6">
@@ -379,14 +380,14 @@
 					class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"
 				>
 					{openedExists
-						? 'Showing the recording from the notice.'
-						: 'That recording no longer exists.'}
+						? 'Bildirimdeki kayıt gösteriliyor.'
+						: 'O kayıt artık yok.'}
 					<Button
 						variant="outline"
 						size="sm"
 						onclick={() => goto('/recordings', { replaceState: true })}
 					>
-						Show all recordings
+						Bütün kayıtları göster
 					</Button>
 				</Alert.Description>
 			</Alert.Root>
@@ -394,7 +395,7 @@
 		<div class="flex flex-col md:flex-row items-center justify-between gap-2">
 			{#if openedId === null}
 				<Input
-					placeholder="Filter transcripts..."
+					placeholder="Metinlerde ara..."
 					type="text"
 					class="w-full md:max-w-sm"
 					bind:value={globalFilter}
@@ -403,7 +404,7 @@
 			<div class="flex w-full items-center justify-between gap-2">
 				{#if selectedRecordingRows.length > 0}
 					<Button
-						tooltip="Transcribe selected recordings"
+						tooltip="Seçili kayıtları yazıya çevir"
 						variant="outline"
 						size="icon"
 						disabled={transcriptionInFlight.batchRunning() ||
@@ -440,7 +441,7 @@
 					>
 						<Modal.Trigger>
 							<Button
-								tooltip="Copy transcripts from selected recordings"
+								tooltip="Seçili kayıtların metinlerini kopyala"
 								variant="outline"
 								size="icon"
 							>
@@ -449,15 +450,14 @@
 						</Modal.Trigger>
 						<Modal.Content>
 							<Modal.Header>
-								<Modal.Title>Copy Transcripts</Modal.Title>
+								<Modal.Title>Metinleri kopyala</Modal.Title>
 								<Modal.Description>
-									Make changes to your profile here. Click save when you're
-									done.
+									Kopyalanacak metnin biçimini ayarlayın.
 								</Modal.Description>
 							</Modal.Header>
 							<div class="grid gap-4 py-4">
 								<div class="grid grid-cols-4 items-center gap-4">
-									<Label for="template" class="text-right">Template</Label>
+									<Label for="template" class="text-right">Şablon</Label>
 									<Textarea
 										id="template"
 										bind:value={template}
@@ -465,7 +465,7 @@
 									/>
 								</div>
 								<div class="grid grid-cols-4 items-center gap-4">
-									<Label for="delimiter" class="text-right">Delimiter</Label>
+									<Label for="delimiter" class="text-right">Ayraç</Label>
 									<Textarea
 										id="delimiter"
 										bind:value={delimiter}
@@ -474,7 +474,7 @@
 								</div>
 							</div>
 							<Textarea
-								placeholder="Preview of copied text"
+								placeholder="Kopyalanacak metnin önizlemesi"
 								readonly
 								class="h-32"
 								value={joinedTranscriptionsText}
@@ -482,20 +482,20 @@
 							<Modal.Footer>
 								<CopyButton
 									text={joinedTranscriptionsText}
-									copyFn={createCopyFn('transcripts')}
+									copyFn={createCopyFn('Metinler')}
 									size="default"
 									onCopy={(status) => {
 										if (status === 'success') isDialogOpen = false;
 									}}
 								>
-									Copy Transcriptions
+									Metinleri kopyala
 								</CopyButton>
 							</Modal.Footer>
 						</Modal.Content>
 					</Modal.Root>
 
 					<Button
-						tooltip="Delete selected recordings"
+						tooltip="Seçili kayıtları sil"
 						variant="outline"
 						size="icon"
 						onclick={() =>
@@ -509,7 +509,7 @@
 
 				<OpenFolderButton
 					getFolderPath={PATHS.DB.RECORDINGS}
-					tooltipText="Open recordings folder"
+					tooltipText="Kayıt klasörünü aç"
 				/>
 
 				<DropdownMenu.Root>
@@ -519,7 +519,7 @@
 							'ml-auto items-center transition-all [&[data-state=open]>svg]:rotate-180',
 						)}
 					>
-						Columns
+						Sütunlar
 						<ChevronDownIcon class="size-4 transition-transform duration-200" />
 					</DropdownMenu.Trigger>
 					<DropdownMenu.Content>
@@ -584,17 +584,17 @@
 										</Empty.Media>
 										<Empty.Title>
 											{#if globalFilter || openedId !== null}
-												No recordings found
+												Kayıt bulunamadı
 											{:else}
-												No recordings yet
+												Henüz kayıt yok
 											{/if}
 										</Empty.Title>
 										{#if openedId === null}
 											<Empty.Description>
 												{#if globalFilter}
-													Try adjusting your search or filters.
+													Aramayı değiştirmeyi deneyin.
 												{:else}
-													Start recording to add one.
+													İlk kaydınız burada görünecek.
 												{/if}
 											</Empty.Description>
 										{/if}
@@ -610,10 +610,10 @@
 		<div class="flex items-center justify-between">
 			<div class="text-muted-foreground text-sm">
 				{selectedRecordingRows.length}
-				of
+				/
 				{table.getFilteredRowModel().rows
 					.length}
-				row(s) selected.
+				kayıt seçili.
 			</div>
 			<ButtonGroup.Root>
 				<Button
@@ -622,7 +622,7 @@
 					onclick={() => table.previousPage()}
 					disabled={!table.getCanPreviousPage()}
 				>
-					Previous
+					Önceki
 				</Button>
 				<Button
 					variant="outline"
@@ -630,7 +630,7 @@
 					onclick={() => table.nextPage()}
 					disabled={!table.getCanNextPage()}
 				>
-					Next
+					Sonraki
 				</Button>
 			</ButtonGroup.Root>
 		</div>

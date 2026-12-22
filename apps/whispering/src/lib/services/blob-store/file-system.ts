@@ -21,7 +21,7 @@ class SaveConflict extends Error {
 		readonly path: string,
 		readonly sourcePath?: string,
 	) {
-		super(`A different file already exists at ${path}`);
+		super(`${path} konumunda başka bir dosya var`);
 	}
 }
 
@@ -66,16 +66,13 @@ export function createFileSystemBlobStore(): BlobStore {
 					if (sourceExtension && !isAudioExtension(sourceExtension)) {
 						// Saved under this name, nothing here would find it again
 						throw new Error(
-							`Recordings aren't kept as .${sourceExtension} files (${sourcePath})`,
+							`Kayıtlar .${sourceExtension} dosyası olarak saklanmıyor (${sourcePath})`,
 						);
 					}
 					const extension =
 						sourceExtension ||
 						extensionForType(audio instanceof Blob ? audio.type : '');
-					const audioPath = await PATHS.DB.RECORDING_AUDIO(
-						key,
-						extension,
-					);
+					const audioPath = await PATHS.DB.RECORDING_AUDIO(key, extension);
 
 					// Files already holding audio under this recording's name,
 					// whatever their extension: reading, measuring and deleting go
@@ -105,7 +102,7 @@ export function createFileSystemBlobStore(): BlobStore {
 						if (foreign) throw new SaveConflict(foreign, sourcePath);
 						if (own) return;
 						if (isSamePath(audioPath, sourcePath)) {
-							throw new Error(`The recording file is missing: ${sourcePath}`);
+							throw new Error(`Kayıt dosyası yok: ${sourcePath}`);
 						}
 					} else if (held[0]) {
 						throw new SaveConflict(held[0]);
@@ -190,15 +187,10 @@ export function createFileSystemBlobStore(): BlobStore {
 			return tryAsync({
 				try: async () => {
 					const recordingsPath = await PATHS.DB.RECORDINGS();
-					const audioFilename = await findAudioFile(
-						recordingsPath,
-						key,
-					);
+					const audioFilename = await findAudioFile(recordingsPath, key);
 
 					if (!audioFilename) {
-						throw new Error(
-						`Audio file not found for key ${key}`,
-						);
+						throw new Error(`Ses dosyası bulunamadı: ${key}`);
 					}
 
 					const audioPath = await PATHS.DB.RECORDING_FILE(audioFilename);
@@ -256,15 +248,10 @@ export function createFileSystemBlobStore(): BlobStore {
 			return tryAsync({
 				try: async () => {
 					const recordingsPath = await PATHS.DB.RECORDINGS();
-					const audioFilename = await findAudioFile(
-						recordingsPath,
-						key,
-					);
+					const audioFilename = await findAudioFile(recordingsPath, key);
 
 					if (!audioFilename) {
-						throw new Error(
-						`Audio file not found for key ${key}`,
-						);
+						throw new Error(`Ses dosyası bulunamadı: ${key}`);
 					}
 
 					const audioPath = await PATHS.DB.RECORDING_FILE(audioFilename);
@@ -313,7 +300,7 @@ function fileExtension(path: string): string | undefined {
  */
 function isAlreadyExistsError(error: unknown): boolean {
 	const message =
-		error instanceof Error ? error.message : JSON.stringify(error) ?? '';
+		error instanceof Error ? error.message : (JSON.stringify(error) ?? '');
 	return /\(os error (?:80|183|17)\)/.test(`${message} ${String(error)}`);
 }
 

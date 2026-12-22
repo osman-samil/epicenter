@@ -89,9 +89,9 @@
 		}
 
 		confirmationDialog.open({
-			title: 'Unsaved changes',
-			description: 'You have unsaved changes. Are you sure you want to leave?',
-			confirm: { text: 'Leave' },
+			title: 'Saklanmamış değişiklikler',
+			description: 'Değişiklikleriniz saklanmadı. Yine de çıkılsın mı?',
+			confirm: { text: 'Çık' },
 			onConfirm: () => {
 				// Reset working copy and dirty flag
 				workingCopy = recording;
@@ -110,7 +110,7 @@
 <Modal.Root bind:open={isDialogOpen}>
 	<Modal.Trigger>
 		{#snippet child({ props })}
-			<Button tooltip="Edit recording" variant="ghost" size="icon" {...props}>
+			<Button tooltip="Kaydı düzenle" variant="ghost" size="icon" {...props}>
 				<EditIcon class="size-4" />
 			</Button>
 		{/snippet}
@@ -130,14 +130,14 @@
 		}}
 	>
 		<Modal.Header>
-			<Modal.Title>Edit recording</Modal.Title>
+			<Modal.Title>Kaydı düzenle</Modal.Title>
 			<Modal.Description>
-				Make changes to your recording and click save when you're done.
+				Değişiklikleri yapıp Kaydet'e basın.
 			</Modal.Description>
 		</Modal.Header>
 		<div class="space-y-4 p-4">
 			<div class="grid grid-cols-4 items-center gap-4">
-				<Label for="title" class="text-right">Title</Label>
+				<Label for="title" class="text-right">Başlık</Label>
 				<Input
 					id="title"
 					value={workingCopy.title}
@@ -149,7 +149,7 @@
 				/>
 			</div>
 			<div class="grid grid-cols-4 items-center gap-4">
-				<Label for="recordedAt" class="text-right">Recorded At</Label>
+				<Label for="recordedAt" class="text-right">Kayıt zamanı</Label>
 				<Input
 					id="recordedAt"
 					value={workingCopy.recordedAt}
@@ -161,7 +161,7 @@
 				/>
 			</div>
 			<div class="grid grid-cols-4 items-center gap-4">
-				<Label for="transcript" class="text-right">Transcript</Label>
+				<Label for="transcript" class="text-right">Metin</Label>
 				<Textarea
 					id="transcript"
 					value={workingCopy.transcript}
@@ -177,7 +177,7 @@
 			</div>
 			{#if audioUrl}
 				<div class="grid grid-cols-4 items-center gap-4">
-					<Label for="audio" class="text-right">Audio</Label>
+					<Label for="audio" class="text-right">Ses</Label>
 					<audio src={audioUrl} controls class="col-span-3 h-8 w-full"></audio>
 				</div>
 			{/if}
@@ -191,23 +191,23 @@
 					)}
 				variant="destructive"
 			>
-				Delete
+				Sil
 			</Button>
 			<Button variant="outline" onclick={() => promptUserConfirmLeave()}>
-				Close
+				Kapat
 			</Button>
 			<Button
 				onclick={() => {
 				recordings.set($state.snapshot(workingCopy));
 				rpc.notify.success({
-					title: 'Updated recording!',
-					description: 'Your recording has been updated successfully.',
+					title: 'Kayıt güncellendi',
+					description: 'Değişiklikler saklandı.',
 				});
 				isDialogOpen = false;
 			}}
 				disabled={!isWorkingCopyDirty}
 			>
-				Save
+				Kaydet
 			</Button>
 		</Modal.Footer>
 	</Modal.Content>

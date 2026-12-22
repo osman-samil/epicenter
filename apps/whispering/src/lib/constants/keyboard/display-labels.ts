@@ -9,7 +9,7 @@ const BROWSER_KEY_DISPLAY_LABELS: Partial<
 	Record<KeyboardEventSupportedKey, string>
 > = {
 	// Whitespace (PRIMARY FIX)
-	' ': 'Space',
+	' ': 'Boşluk',
 	enter: 'Enter',
 	tab: 'Tab',
 

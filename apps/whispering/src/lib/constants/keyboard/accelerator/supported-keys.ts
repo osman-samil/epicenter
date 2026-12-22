@@ -7,8 +7,8 @@ import type { AcceleratorPossibleKey } from './possible-keys';
  */
 export const ACCELERATOR_SECTIONS = [
 	{
-		title: 'Modifiers',
-		description: 'Modifier keys for global shortcuts',
+		title: 'Değiştirici tuşlar',
+		description: 'Genel kısayollarda kullanılabilenler',
 		keys: [
 			'Command',
 			'Cmd', // macOS Command key
@@ -23,8 +23,8 @@ export const ACCELERATOR_SECTIONS = [
 		] as const satisfies AcceleratorPossibleKey[],
 	},
 	{
-		title: 'Letters',
-		description: 'Uppercase letters A-Z',
+		title: 'Harfler',
+		description: 'Büyük harfler A-Z',
 		keys: [
 			'A',
 			'B',
@@ -55,8 +55,8 @@ export const ACCELERATOR_SECTIONS = [
 		] as const satisfies AcceleratorPossibleKey[],
 	},
 	{
-		title: 'Numbers',
-		description: 'Number keys 0-9',
+		title: 'Rakamlar',
+		description: '0-9',
 		keys: [
 			'0',
 			'1',
@@ -71,8 +71,8 @@ export const ACCELERATOR_SECTIONS = [
 		] as const satisfies AcceleratorPossibleKey[],
 	},
 	{
-		title: 'Function Keys',
-		description: 'F1-F24 function keys',
+		title: 'İşlev tuşları',
+		description: 'F1-F24',
 		keys: [
 			'F1',
 			'F2',
@@ -101,8 +101,8 @@ export const ACCELERATOR_SECTIONS = [
 		] as const satisfies AcceleratorPossibleKey[],
 	},
 	{
-		title: 'Punctuation',
-		description: 'Symbol and punctuation keys',
+		title: 'Noktalama',
+		description: 'Noktalama ve simge tuşları',
 		keys: [
 			')',
 			'!',
@@ -140,8 +140,8 @@ export const ACCELERATOR_SECTIONS = [
 		] as const satisfies AcceleratorPossibleKey[],
 	},
 	{
-		title: 'Special Keys',
-		description: 'Navigation and control keys',
+		title: 'Özel tuşlar',
+		description: 'Gezinme ve denetim tuşları',
 		keys: [
 			'Plus',
 			'Space',
@@ -175,8 +175,8 @@ export const ACCELERATOR_SECTIONS = [
 		] as const satisfies AcceleratorPossibleKey[],
 	},
 	{
-		title: 'Numpad Keys',
-		description: 'Numeric keypad keys',
+		title: 'Sayısal tuş takımı',
+		description: 'Klavyenin sağındaki rakam tuşları',
 		keys: [
 			'num0',
 			'num1',

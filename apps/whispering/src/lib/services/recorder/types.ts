@@ -17,55 +17,54 @@ import type {
 
 export const RecorderError = defineErrors({
 	EnumerateDevices: ({ cause }: { cause: unknown }) => ({
-		message: `Failed to enumerate recording devices: ${extractErrorMessage(cause)}`,
+		message: `Kayıt cihazları listelenemedi: ${extractErrorMessage(cause)}`,
 		cause,
 	}),
 	NoDevice: ({ message }: { message: string }) => ({
 		message,
 	}),
 	AlreadyRecording: () => ({
-		message:
-			'A recording is already in progress. Please stop the current recording before starting a new one.',
+		message: 'Zaten bir kayıt sürüyor. Yenisini başlatmadan önce onu durdurun.',
 	}),
 	NotRecording: ({ message }: { message: string }) => ({
 		message,
 	}),
 	InitFailed: ({ cause }: { cause: unknown }) => ({
-		message: `Failed to initialize the audio recorder: ${extractErrorMessage(cause)}`,
+		message: `Ses kaydedici hazırlanamadı: ${extractErrorMessage(cause)}`,
 		cause,
 	}),
 	StartFailed: ({ cause }: { cause: unknown }) => ({
-		message: `Unable to start recording: ${extractErrorMessage(cause)}`,
+		message: `Kayıt başlatılamadı: ${extractErrorMessage(cause)}`,
 		cause,
 	}),
 	StopFailed: ({ cause }: { cause: unknown }) => ({
-		message: `Failed to stop recording: ${extractErrorMessage(cause)}`,
+		message: `Kayıt durdurulamadı: ${extractErrorMessage(cause)}`,
 		cause,
 	}),
 	StreamAcquisition: ({ cause }: { cause: unknown }) => ({
-		message: `Failed to acquire recording stream: ${extractErrorMessage(cause)}`,
+		message: `Ses akışı alınamadı: ${extractErrorMessage(cause)}`,
 		cause,
 	}),
 	ReadFileFailed: ({ cause }: { cause: unknown }) => ({
-		message: `Unable to read recording file: ${extractErrorMessage(cause)}`,
+		message: `Kayıt dosyası okunamadı: ${extractErrorMessage(cause)}`,
 		cause,
 	}),
 	NoFilePath: () => ({
-		message: 'Recording file path not provided by method.',
+		message: 'Kayıt dosyasının yeri bildirilmedi.',
 	}),
 	EmptyRecording: () => ({
-		message: 'Recording file is empty.',
+		message: 'Kayıt dosyası boş.',
 	}),
 	FileDeleteFailed: ({ cause }: { cause: unknown }) => ({
-		message: `Failed to delete recording file: ${extractErrorMessage(cause)}`,
+		message: `Kayıt dosyası silinemedi: ${extractErrorMessage(cause)}`,
 		cause,
 	}),
 	GetStateFailed: ({ cause }: { cause: unknown }) => ({
-		message: `Failed to get recorder state: ${extractErrorMessage(cause)}`,
+		message: `Kaydedicinin durumu okunamadı: ${extractErrorMessage(cause)}`,
 		cause,
 	}),
 	InvokeFailed: ({ command, cause }: { command: string; cause: unknown }) => ({
-		message: `Tauri invoke '${command}' failed: ${extractErrorMessage(cause)}`,
+		message: `'${command}' komutu başarısız: ${extractErrorMessage(cause)}`,
 		command,
 		cause,
 	}),

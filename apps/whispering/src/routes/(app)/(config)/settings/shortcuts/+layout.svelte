@@ -14,18 +14,18 @@
 	});
 
 	const items = [
-		{ href: '/settings/shortcuts/local', title: 'Local Shortcuts' },
-		{ href: '/settings/shortcuts/global', title: 'Global Shortcuts' },
+		{ href: '/settings/shortcuts/local', title: 'Uygulama içi kısayollar' },
+		{ href: '/settings/shortcuts/global', title: 'Genel kısayollar' },
 	] as const;
 </script>
 
 <div class="mx-auto max-w-4xl space-y-6 py-6">
 	<SectionHeader.Root>
 		<SectionHeader.Title level={1} class="text-3xl">
-			Keyboard Shortcuts
+			Klavye kısayolları
 		</SectionHeader.Title>
 		<SectionHeader.Description class="mt-2">
-			Configure keyboard shortcuts to quickly access Divit features.
+			Divit'i klavyeden kullanmak için kısayollar ayarlayın.
 		</SectionHeader.Description>
 	</SectionHeader.Root>
 

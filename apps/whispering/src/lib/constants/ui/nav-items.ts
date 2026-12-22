@@ -23,25 +23,25 @@ const matchesRoute = (href: string) => (pathname: string) =>
  */
 export const NAV_ITEMS: NavItem[] = [
 	{
-		label: 'Home',
+		label: 'Ana sayfa',
 		href: '/',
 		icon: HomeIcon,
 		isActive: (pathname) => pathname === '/',
 	},
 	{
-		label: 'Recordings',
+		label: 'Kayıtlar',
 		href: '/recordings',
 		icon: ListIcon,
 		isActive: matchesRoute('/recordings'),
 	},
 	{
-		label: 'Transformations',
+		label: 'Dönüşümler',
 		href: '/transformations',
 		icon: LayersIcon,
 		isActive: matchesRoute('/transformations'),
 	},
 	{
-		label: 'Settings',
+		label: 'Ayarlar',
 		href: '/settings',
 		icon: SettingsIcon,
 		isActive: matchesRoute('/settings'),

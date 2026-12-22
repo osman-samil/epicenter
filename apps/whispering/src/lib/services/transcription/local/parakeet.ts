@@ -14,7 +14,7 @@ export const PARAKEET_MODELS = [
 	{
 		id: 'parakeet-tdt-0.6b-v3-int8',
 		name: 'Parakeet TDT 0.6B v3 (INT8)',
-		description: 'Fast and accurate NVIDIA NeMo model',
+		description: 'Hızlı ve doğru NVIDIA NeMo modeli',
 		size: '~670 MB',
 		sizeBytes: 670_619_803, // Total size of all individual files
 		engine: 'parakeet',
@@ -62,11 +62,11 @@ export const ParakeetTranscriptionServiceLive = {
 		// Pre-validation
 		if (!options.modelPath) {
 			return WhisperingErr({
-				title: '📁 Model Directory Required',
-				description: 'Please select a Parakeet model directory in settings.',
+				title: '📁 Model klasörü gerekli',
+				description: 'Ayarlardan bir Parakeet model klasörü seçin.',
 				action: {
 					type: 'link',
-					label: 'Configure model',
+					label: 'Modeli ayarla',
 					href: '/settings/transcription',
 				},
 			});
@@ -80,11 +80,11 @@ export const ParakeetTranscriptionServiceLive = {
 
 		if (!isExists) {
 			return WhisperingErr({
-				title: '❌ Model Directory Not Found',
-				description: `The model directory "${options.modelPath}" does not exist.`,
+				title: '❌ Model klasörü bulunamadı',
+				description: `"${options.modelPath}" model klasörü yok.`,
 				action: {
 					type: 'link',
-					label: 'Select model',
+					label: 'Model seç',
 					href: '/settings/transcription',
 				},
 			});
@@ -98,12 +98,12 @@ export const ParakeetTranscriptionServiceLive = {
 
 		if (!stats || !stats.isDirectory) {
 			return WhisperingErr({
-				title: '❌ Invalid Model Path',
+				title: '❌ Model yolu geçersiz',
 				description:
-					'Parakeet models must be directories containing model files.',
+					'Parakeet modeli, model dosyalarını içeren bir klasör olmalı.',
 				action: {
 					type: 'link',
-					label: 'Select model directory',
+					label: 'Model klasörü seç',
 					href: '/settings/transcription',
 				},
 			});
@@ -125,7 +125,7 @@ export const ParakeetTranscriptionServiceLive = {
 				const result = ParakeetErrorType(unknownError);
 				if (result instanceof type.errors) {
 					return WhisperingErr({
-						title: '❌ Unexpected Parakeet Error',
+						title: '❌ Beklenmeyen Parakeet hatası',
 						description: extractErrorMessage(unknownError),
 						action: { type: 'more-details', error: unknownError },
 					});
@@ -135,7 +135,7 @@ export const ParakeetTranscriptionServiceLive = {
 				switch (error.name) {
 					case 'ModelLoadError':
 						return WhisperingErr({
-							title: '🤖 Model Loading Error',
+							title: '🤖 Model yüklenemedi',
 							description: error.message,
 							action: {
 								type: 'more-details',
@@ -145,19 +145,19 @@ export const ParakeetTranscriptionServiceLive = {
 
 					case 'FfmpegNotFoundError':
 						return WhisperingErr({
-							title: '🛠️ FFmpeg Not Found',
+							title: '🛠️ FFmpeg bulunamadı',
 							description:
-								'Parakeet requires FFmpeg to convert audio formats. Please bring FFmpeg back or switch to CPAL recording at 16kHz.',
+								"Parakeet, ses biçimini dönüştürmek için FFmpeg'e ihtiyaç duyar. Önce FFmpeg'i onarın.",
 							action: {
 								type: 'link',
-								label: 'Fix FFmpeg',
+								label: "FFmpeg'i onar",
 								href: '/install-ffmpeg',
 							},
 						});
 
 					case 'AudioReadError':
 						return WhisperingErr({
-							title: '🔊 Audio Read Error',
+							title: '🔊 Ses okunamadı',
 							description: error.message,
 							action: {
 								type: 'more-details',
@@ -167,7 +167,7 @@ export const ParakeetTranscriptionServiceLive = {
 
 					case 'TranscriptionError':
 						return WhisperingErr({
-							title: '❌ Transcription Error',
+							title: '❌ Yazıya çevrilemedi',
 							description: error.message,
 							action: {
 								type: 'more-details',
@@ -177,8 +177,8 @@ export const ParakeetTranscriptionServiceLive = {
 
 					default:
 						return WhisperingErr({
-							title: '❌ Parakeet Error',
-							description: 'An unexpected error occurred.',
+							title: '❌ Parakeet hatası',
+							description: 'Beklenmeyen bir hata oluştu.',
 							action: {
 								type: 'more-details',
 								error: new Error(String(error)),

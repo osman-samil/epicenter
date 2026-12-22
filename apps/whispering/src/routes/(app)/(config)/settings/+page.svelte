@@ -10,17 +10,17 @@
 	import { settings } from '$lib/state/settings.svelte';
 
 	const retentionItems = [
-		{ value: 'keep-forever', label: 'Keep All Recordings' },
-		{ value: 'limit-count', label: 'Keep Limited Number' },
+		{ value: 'keep-forever', label: 'Bütün kayıtları sakla' },
+		{ value: 'limit-count', label: 'Belirli sayıda sakla' },
 	];
 
 	const maxRecordingItems = [
-		{ value: 0, label: '0 Recordings (Never Save)' },
-		{ value: 5, label: '5 Recordings' },
-		{ value: 10, label: '10 Recordings' },
-		{ value: 25, label: '25 Recordings' },
-		{ value: 50, label: '50 Recordings' },
-		{ value: 100, label: '100 Recordings' },
+		{ value: 0, label: 'Hiç saklama' },
+		{ value: 5, label: '5 kayıt' },
+		{ value: 10, label: '10 kayıt' },
+		{ value: 25, label: '25 kayıt' },
+		{ value: 50, label: '50 kayıt' },
+		{ value: 100, label: '100 kayıt' },
 	];
 
 	const retentionLabel = $derived(
@@ -51,19 +51,17 @@
 	);
 </script>
 
-<svelte:head> <title>Settings - Divit</title> </svelte:head>
+<svelte:head> <title>Ayarlar - Divit</title> </svelte:head>
 
 <Field.Set>
-	<Field.Legend>General</Field.Legend>
-	<Field.Description>
-		Configure your general Divit preferences.
-	</Field.Description>
+	<Field.Legend>Genel</Field.Legend>
+	<Field.Description> Divit'in genel ayarları. </Field.Description>
 	<Field.Separator />
 	<Field.Group>
 		<Field.Set>
-			<Field.Legend variant="label">Transcription output</Field.Legend>
+			<Field.Legend variant="label">Metin hazır olunca</Field.Legend>
 			<Field.Description>
-				Applies immediately after an audio transcription finishes.
+				Kayıt yazıya çevrilir çevrilmez uygulanır.
 			</Field.Description>
 			<Field.Group>
 				<Field.Field orientation="horizontal">
@@ -73,7 +71,7 @@
 							(v) => settings.set('output.transcription.clipboard', v)}
 					/>
 					<Field.Label for="transcription.copyToClipboardOnSuccess">
-						Copy transcript to clipboard
+						Metni panoya kopyala
 					</Field.Label>
 				</Field.Field>
 
@@ -84,7 +82,7 @@
 							(v) => settings.set('output.transcription.cursor', v)}
 					/>
 					<Field.Label for="transcription.writeToCursorOnSuccess">
-						Paste transcript at cursor
+						Metni imlecin olduğu yere yapıştır
 					</Field.Label>
 				</Field.Field>
 
@@ -96,7 +94,7 @@
 								(v) => settings.set('output.transcription.enter', v)}
 						/>
 						<Field.Label for="transcription.simulateEnterAfterOutput">
-							Press Enter after pasting transcript
+							Yapıştırınca Enter'a bas
 						</Field.Label>
 					</Field.Field>
 				{/if}
@@ -106,9 +104,9 @@
 		<Field.Separator />
 
 		<Field.Set>
-			<Field.Legend variant="label">Transformation output</Field.Legend>
+			<Field.Legend variant="label">Dönüşüm tamamlanınca</Field.Legend>
 			<Field.Description>
-				Applies after you run a saved transformation on a transcription.
+				Bir metinde dönüşüm çalıştırdıktan sonra uygulanır.
 			</Field.Description>
 			<Field.Group>
 				<Field.Field orientation="horizontal">
@@ -118,7 +116,7 @@
 							(v) => settings.set('output.transformation.clipboard', v)}
 					/>
 					<Field.Label for="transformation.copyToClipboardOnSuccess">
-						Copy transformed text to clipboard
+						Dönüştürülen metni panoya kopyala
 					</Field.Label>
 				</Field.Field>
 
@@ -129,7 +127,7 @@
 							(v) => settings.set('output.transformation.cursor', v)}
 					/>
 					<Field.Label for="transformation.writeToCursorOnSuccess">
-						Paste transformed text at cursor
+						Dönüştürülen metni imlecin olduğu yere yapıştır
 					</Field.Label>
 				</Field.Field>
 
@@ -141,7 +139,7 @@
 								(v) => settings.set('output.transformation.enter', v)}
 						/>
 						<Field.Label for="transformation.simulateEnterAfterOutput">
-							Press Enter after pasting transformed text
+							Yapıştırınca Enter'a bas
 						</Field.Label>
 					</Field.Field>
 				{/if}
@@ -152,7 +150,7 @@
 
 		<Field.Field>
 			<Field.Label for="recording-retention-strategy"
-				>Auto Delete Recordings</Field.Label
+				>Eski kayıtları kendiliğinden sil</Field.Label
 			>
 			<Select.Root
 				type="single"
@@ -160,7 +158,7 @@
 					(v) => settings.set('retention.strategy', v)}
 			>
 				<Select.Trigger id="recording-retention-strategy" class="w-full">
-					{retentionLabel ?? 'Select retention strategy'}
+					{retentionLabel ?? 'Saklama biçimi seçin'}
 				</Select.Trigger>
 				<Select.Content>
 					{#each retentionItems as item}
@@ -172,14 +170,16 @@
 
 		{#if settings.get('retention.strategy') === 'limit-count'}
 			<Field.Field>
-				<Field.Label for="max-recording-count">Maximum Recordings</Field.Label>
+				<Field.Label for="max-recording-count"
+					>En çok kaç kayıt saklansın</Field.Label
+				>
 				<Select.Root
 					type="single"
 					bind:value={() => String(settings.get('retention.maxCount')),
 						(v) => settings.set('retention.maxCount', Number(v))}
 				>
 					<Select.Trigger id="max-recording-count" class="w-full">
-						{maxRecordingLabel ?? 'Select maximum recordings'}
+						{maxRecordingLabel ?? 'Sayı seçin'}
 					</Select.Trigger>
 					<Select.Content>
 						{#each maxRecordingItems as item}
@@ -193,9 +193,9 @@
 		{#if window.__TAURI_INTERNALS__}
 			<Field.Field orientation="horizontal">
 				<Field.Content>
-					<Field.Label for="autostart">Launch on Startup</Field.Label>
+					<Field.Label for="autostart">Bilgisayar açılınca başlat</Field.Label>
 					<Field.Description>
-						Automatically open Divit when you log in
+						Oturum açtığınızda Divit kendiliğinden açılır
 					</Field.Description>
 				</Field.Content>
 				<Switch
@@ -218,14 +218,14 @@
 				/>
 			</Field.Field>
 			<Field.Field>
-				<Field.Label for="always-on-top">Always On Top</Field.Label>
+				<Field.Label for="always-on-top">Pencereyi üstte tut</Field.Label>
 				<Select.Root
 					type="single"
 					bind:value={() => settings.get('ui.alwaysOnTop'),
 					(v) => settings.set('ui.alwaysOnTop', v)}
 				>
 					<Select.Trigger id="always-on-top" class="w-full">
-						{alwaysOnTopLabel ?? 'Select always on top mode'}
+						{alwaysOnTopLabel ?? 'Ne zaman üstte dursun'}
 					</Select.Trigger>
 					<Select.Content>
 						{#each ALWAYS_ON_TOP_MODE_OPTIONS as item}

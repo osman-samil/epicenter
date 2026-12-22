@@ -101,7 +101,7 @@ export function restoreRecording(): Promise<
 function restoreFailed(title: string, error: RecorderError) {
 	return WhisperingErr({
 		title,
-		description: "Couldn't check whether a recording is already in progress.",
+		description: 'Süren bir kayıt olup olmadığı anlaşılamadı.',
 		serviceError: error,
 	});
 }
@@ -223,7 +223,7 @@ function defineDevicesQuery(method: RecordingMethod) {
 			const { data, error } = await serviceFor(method).enumerateDevices();
 			if (error) {
 				return WhisperingErr({
-					title: '❌ Failed to enumerate devices',
+					title: '❌ Cihazlar listelenemedi',
 					serviceError: error,
 				});
 			}
@@ -264,13 +264,13 @@ export const recorder = {
 			// A picked-up recording decides which recorder to ask
 			const { error: restoreError } = await restoreRecording();
 			if (restoreError) {
-				return restoreFailed('❌ Failed to get recorder state', restoreError);
+				return restoreFailed('❌ Kaydedicinin durumu okunamadı', restoreError);
 			}
 			const { data: state, error: getStateError } =
 				await activeRecorderService().getRecorderState();
 			if (getStateError) {
 				return WhisperingErr({
-					title: '❌ Failed to get recorder state',
+					title: '❌ Kaydedicinin durumu okunamadı',
 					serviceError: getStateError,
 				});
 			}
@@ -284,14 +284,14 @@ export const recorder = {
 		mutationFn: async ({ toastId }: { toastId: string }) => {
 			const { error: restoreError } = await restoreRecording();
 			if (restoreError) {
-				return restoreFailed('❌ Failed to start recording', restoreError);
+				return restoreFailed('❌ Kayıt başlatılamadı', restoreError);
 			}
 			// A second start must not take over the recording in progress
 			if (currentRecording) {
 				return WhisperingErr({
-					title: '❌ Failed to start recording',
+					title: '❌ Kayıt başlatılamadı',
 					description:
-						'A recording is already in progress. Please stop the current recording before starting a new one.',
+						'Zaten bir kayıt sürüyor. Yenisini başlatmadan önce onu durdurun.',
 				});
 			}
 
@@ -374,7 +374,7 @@ export const recorder = {
 
 				if (startRecordingError) {
 					return WhisperingErr({
-						title: '❌ Failed to start recording',
+						title: '❌ Kayıt başlatılamadı',
 						serviceError: startRecordingError,
 					});
 				}
@@ -402,7 +402,7 @@ export const recorder = {
 		mutationFn: async ({ toastId }: { toastId: string }) => {
 			const { error: restoreError } = await restoreRecording();
 			if (restoreError) {
-				return restoreFailed('❌ Failed to stop recording', restoreError);
+				return restoreFailed('❌ Kayıt durdurulamadı', restoreError);
 			}
 			// Taken before awaiting the recorder, so a recording started
 			// meanwhile can't lend it its ID; the recorder is told which
@@ -410,8 +410,8 @@ export const recorder = {
 			const recordingId = currentRecording?.id;
 			if (!recordingId) {
 				return WhisperingErr({
-					title: '❌ Failed to stop recording',
-					description: 'No recording is in progress.',
+					title: '❌ Kayıt durdurulamadı',
+					description: 'Süren bir kayıt yok.',
 				});
 			}
 			// The method it started with, whatever the setting says now
@@ -433,7 +433,7 @@ export const recorder = {
 
 			if (stopRecordingError) {
 				return WhisperingErr({
-					title: '❌ Failed to stop recording',
+					title: '❌ Kayıt durdurulamadı',
 					serviceError: stopRecordingError,
 				});
 			}
@@ -456,7 +456,7 @@ export const recorder = {
 		mutationFn: async ({ toastId }: { toastId: string }) => {
 			const { error: restoreError } = await restoreRecording();
 			if (restoreError) {
-				return restoreFailed('❌ Failed to cancel recording', restoreError);
+				return restoreFailed('❌ Kayıt iptal edilemedi', restoreError);
 			}
 			const recordingId = currentRecording?.id;
 			if (!recordingId) return Ok({ status: 'no-recording' as const });
@@ -474,7 +474,7 @@ export const recorder = {
 
 			if (cancelRecordingError) {
 				return WhisperingErr({
-					title: '❌ Failed to cancel recording',
+					title: '❌ Kayıt iptal edilemedi',
 					serviceError: cancelRecordingError,
 				});
 			}

@@ -34,7 +34,7 @@
 				});
 			if (unregisterError) {
 				rpc.notify.error({
-					title: 'Error unregistering local shortcut',
+					title: 'Kısayol kaldırılamadı',
 					description: unregisterError.message,
 					action: { type: 'more-details', error: unregisterError },
 				});
@@ -48,7 +48,7 @@
 
 			if (registerError) {
 				rpc.notify.error({
-					title: 'Error registering local shortcut',
+					title: 'Kısayol ayarlanamadı',
 					description: registerError.message,
 					action: { type: 'more-details', error: registerError },
 				});
@@ -61,8 +61,8 @@
 			);
 
 			rpc.notify.success({
-				title: `Local shortcut set to ${keyCombination}`,
-				description: `Press the shortcut to trigger "${command.title}"`,
+				title: `Kısayol ayarlandı: ${keyCombination}`,
+				description: `"${command.title}" için bu kısayola basın`,
 			});
 		},
 		onClear: async () => {
@@ -72,7 +72,7 @@
 				});
 			if (unregisterError) {
 				rpc.notify.error({
-					title: 'Error clearing local shortcut',
+					title: 'Kısayol silinemedi',
 					description: unregisterError.message,
 					action: { type: 'more-details', error: unregisterError },
 				});
@@ -80,8 +80,8 @@
 			settings.set(`shortcut.${command.id}`, null);
 
 			rpc.notify.success({
-				title: 'Local shortcut cleared',
-				description: `Please set a new shortcut to trigger "${command.title}"`,
+				title: 'Kısayol silindi',
+				description: `"${command.title}" için yeni bir kısayol ayarlayabilirsiniz`,
 			});
 		},
 	});

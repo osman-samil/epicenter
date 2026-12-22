@@ -31,8 +31,8 @@
 				{...props}
 				class={cn('relative', className)}
 				tooltip={isCompressionEnabled
-					? 'Compression enabled - click to configure'
-					: 'Audio compression disabled - click to enable'}
+					? 'Sıkıştırma açık; ayarlamak için tıklayın'
+					: 'Ses sıkıştırma kapalı; açmak için tıklayın'}
 				variant="ghost"
 				size="icon"
 			>
@@ -68,7 +68,7 @@
 			}}
 		>
 			<SettingsIcon class="h-4 w-4" />
-			Configure in transcription settings
+			Yazıya çevirme ayarlarını aç
 		</Button>
 	</Popover.Content>
 </Popover.Root>

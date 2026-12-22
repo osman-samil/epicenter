@@ -32,13 +32,13 @@ export function createTextServiceWeb(): TextService {
 			// We can copy the text to clipboard but the user must manually paste with Cmd/Ctrl+V
 			await navigator.clipboard.writeText(text);
 			return TextError.NotSupported({
-				operation: 'Automatic paste',
+				operation: 'Otomatik yapıştırma',
 			});
 		},
 
 		simulateEnterKeystroke: async () =>
 			TextError.NotSupported({
-				operation: 'Simulating keystrokes',
+				operation: 'Tuş basma',
 			}),
 	};
 }

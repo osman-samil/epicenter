@@ -8,7 +8,7 @@ import type { WhisperingSoundNames } from '$lib/constants/sounds';
 
 export const SoundError = defineErrors({
 	Play: ({ cause }: { cause: unknown }) => ({
-		message: `Failed to play sound: ${extractErrorMessage(cause)}`,
+		message: `Ses çalınamadı: ${extractErrorMessage(cause)}`,
 		cause,
 	}),
 });

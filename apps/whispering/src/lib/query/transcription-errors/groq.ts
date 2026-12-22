@@ -8,7 +8,7 @@ export function groqErrorToWhisperingErr(error: GroqError) {
 			return WhisperingErr(shared.apiKeyRequired('Groq'));
 		case 'InvalidApiKeyFormat':
 			return WhisperingErr(
-				shared.invalidApiKeyFormat('Groq', '"gsk_" or "xai-"'),
+				shared.invalidApiKeyFormat('Groq', '"gsk_" ya da "xai-"'),
 			);
 		case 'FileTooLarge':
 			return WhisperingErr(shared.fileTooLarge(error));

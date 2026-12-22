@@ -24,7 +24,7 @@ export type MigrationResult = {
 
 export const MigrationError = defineErrors({
 	WorkspaceNotReady: ({ cause }: { cause: unknown }) => ({
-		message: `Workspace failed to initialize: ${extractErrorMessage(cause)}`,
+		message: `Veri alanı açılamadı: ${extractErrorMessage(cause)}`,
 		cause,
 	}),
 });
@@ -60,13 +60,13 @@ export async function migrateDatabaseToWorkspace({
 	const { error: readyError } = await tryAsync({
 		try: () => ws.whenReady,
 		catch: (cause) => {
-			onProgress(`Workspace not ready: ${extractErrorMessage(cause)}`);
+			onProgress(`Veri alanı hazır değil: ${extractErrorMessage(cause)}`);
 			return MigrationError.WorkspaceNotReady({ cause });
 		},
 	});
 
 	if (readyError) return Err(readyError);
 
-	onProgress('All data is workspace-backed. No migration needed.');
+	onProgress('Bütün veriler zaten yeni biçimde. Taşımaya gerek yok.');
 	return Ok(result);
 }

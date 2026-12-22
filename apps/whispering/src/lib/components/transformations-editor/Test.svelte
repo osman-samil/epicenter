@@ -29,9 +29,9 @@
 
 <div class="flex flex-col gap-6 overflow-y-auto h-full px-2">
 	<SectionHeader.Root>
-		<SectionHeader.Title>Test Transformation</SectionHeader.Title>
+		<SectionHeader.Title>Dönüşümü dene</SectionHeader.Title>
 		<SectionHeader.Description>
-			Try out your transformation with sample input
+			Dönüşümü örnek bir metinle deneyin
 		</SectionHeader.Description>
 	</SectionHeader.Root>
 
@@ -39,21 +39,21 @@
 
 	<div class="grid grid-cols-1 md:grid-cols-2 gap-6">
 		<Field.Field>
-			<Field.Label for="input">Input Text</Field.Label>
+			<Field.Label for="input">Örnek metin</Field.Label>
 			<Textarea
 				id="input"
 				bind:value={input}
-				placeholder="Enter text to transform..."
+				placeholder="Dönüştürülecek metni yazın..."
 				rows={5}
 			/>
 		</Field.Field>
 
 		<Field.Field>
-			<Field.Label for="output">Output Text</Field.Label>
+			<Field.Label for="output">Sonuç</Field.Label>
 			<Textarea
 				id="output"
 				value={output}
-				placeholder="Transformed text will appear here..."
+				placeholder="Sonuç burada görünür..."
 				rows={5}
 				readonly
 			/>
@@ -81,7 +81,7 @@
 			<PlayIcon class="size-4" />
 		{/if}
 		{transformInput.isPending
-			? 'Running Transformation...'
-			: 'Run Transformation'}
+			? 'Çalışıyor...'
+			: 'Dönüşümü çalıştır'}
 	</Button>
 </div>

@@ -9,7 +9,7 @@ import type { WhisperingRecordingState } from '$lib/constants/audio';
 
 const TrayError = defineErrors({
 	SetIcon: ({ cause }: { cause: unknown }) => ({
-		message: `Failed to set tray icon: ${extractErrorMessage(cause)}`,
+		message: `Tepsi simgesi değiştirilemedi: ${extractErrorMessage(cause)}`,
 		cause,
 	}),
 });

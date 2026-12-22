@@ -18,9 +18,9 @@
 
 	function promptUserConfirmLeave() {
 		confirmationDialog.open({
-			title: 'Unsaved changes',
-			description: 'You have unsaved changes. Are you sure you want to leave?',
-			confirm: { text: 'Leave' },
+			title: 'Saklanmamış değişiklikler',
+			description: 'Değişiklikleriniz saklanmadı. Yine de çıkılsın mı?',
+			confirm: { text: 'Çık' },
 			onConfirm: () => {
 				isModalOpen = false;
 			},
@@ -37,8 +37,8 @@
 		transformation = generateDefaultTransformation();
 		steps = [];
 		rpc.notify.success({
-			title: 'Created transformation!',
-			description: 'Your transformation has been created successfully.',
+			title: 'Dönüşüm oluşturuldu',
+			description: 'Artık kullanabilirsiniz.',
 		});
 	}
 </script>
@@ -48,7 +48,7 @@
 		{#snippet child({ props })}
 			<Button {...props}>
 				<PlusIcon class="size-4" />
-				Create Transformation
+				Dönüşüm oluştur
 			</Button>
 		{/snippet}
 	</Modal.Trigger>
@@ -69,7 +69,7 @@
 		}}
 	>
 		<Modal.Header>
-			<Modal.Title>Create Transformation</Modal.Title>
+			<Modal.Title>Dönüşüm oluştur</Modal.Title>
 			<Separator />
 		</Modal.Header>
 
@@ -77,9 +77,9 @@
 
 		<Modal.Footer>
 			<Button variant="outline" onclick={() => (isModalOpen = false)}>
-				Cancel
+				Vazgeç
 			</Button>
-			<Button onclick={() => createTransformation()}> Create </Button>
+			<Button onclick={() => createTransformation()}> Oluştur </Button>
 		</Modal.Footer>
 	</Modal.Content>
 </Modal.Root>

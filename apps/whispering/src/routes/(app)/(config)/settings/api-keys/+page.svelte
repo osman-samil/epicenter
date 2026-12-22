@@ -9,13 +9,13 @@
 	} from '$lib/components/settings';
 </script>
 
-<svelte:head> <title>API Keys - Divit</title> </svelte:head>
+<svelte:head> <title>API anahtarları - Divit</title> </svelte:head>
 
 <Field.Set>
-	<Field.Legend>API Keys</Field.Legend>
+	<Field.Legend>API anahtarları</Field.Legend>
 	<Field.Description>
-		You only need the key of the service you use. Google and Anthropic are for
-		transformations.
+		Yalnızca kullandığınız servisin anahtarı yeter. Google ve Anthropic
+		dönüşümler içindir.
 	</Field.Description>
 	<Field.Separator />
 	<Field.Group>

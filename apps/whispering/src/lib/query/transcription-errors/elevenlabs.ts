@@ -13,13 +13,13 @@ export function elevenlabsErrorToWhisperingErr(error: ElevenLabsError) {
 			return WhisperingErr({
 				...shared.connectionIssue('ElevenLabs', error),
 				description:
-					'ElevenLabs did not answer, so the recording may or may not have reached it. Please check your connection and try again.',
+					'ElevenLabs yanıt vermedi; kayıt ulaşmış da olabilir, ulaşmamış da. Bağlantınızı denetleyip yeniden deneyin.',
 			});
 		case 'Unexpected':
 			return WhisperingErr({
-				title: '🔧 Transcription Failed',
+				title: '🔧 Yazıya çevrilemedi',
 				description:
-					'Unable to complete the transcription using ElevenLabs. This may be due to a service issue or unsupported audio format. Please try again.',
+					'ElevenLabs kaydı yazıya çeviremedi. Serviste bir sorun olabilir ya da ses biçimi desteklenmiyor olabilir. Yeniden deneyin.',
 				serviceError: error,
 			});
 		case 'ApiError':
@@ -48,20 +48,20 @@ function describeApiError(
 	) {
 		return {
 			sendFailure: 'credits' as const,
-			title: '💳 Insufficient ElevenLabs credits',
+			title: '💳 ElevenLabs kredisi yetersiz',
 			description:
-				"Your ElevenLabs account doesn't have enough credits for this recording. Add credits there, then try again.",
+				'ElevenLabs hesabınızdaki kredi bu kayda yetmiyor. Kredi ekleyip yeniden deneyin.',
 		};
 	}
 	if (status >= 500) {
 		return {
 			...shared.serviceUnavailable('ElevenLabs', error),
-			description: `The ElevenLabs service had a problem (error ${status}). Please try again later.`,
+			description: `ElevenLabs servisinde sorun var (hata ${status}). Daha sonra yeniden deneyin.`,
 		};
 	}
 	const refused = {
 		...shared.badRequest('ElevenLabs', error),
-		description: `ElevenLabs refused the request (error ${status}).`,
+		description: `ElevenLabs isteği reddetti (hata ${status}).`,
 	};
 	switch (status) {
 		case 400:
@@ -70,37 +70,35 @@ function describeApiError(
 			return {
 				...shared.unauthorized(error),
 				description:
-					'ElevenLabs did not accept your API key. Please update it in settings.',
+					'ElevenLabs API anahtarınızı kabul etmedi. Anahtarı ayarlardan güncelleyin.',
 			};
 		case 402:
 			return {
 				sendFailure: 'credits' as const,
-				title: '💳 Payment Required',
+				title: '💳 Ödeme gerekiyor',
 				description:
-					'ElevenLabs asks for a payment first. Please check your plan and billing there.',
+					'ElevenLabs önce ödeme istiyor. Oradaki planınızı ve faturalandırmayı denetleyin.',
 			};
 		case 403:
 			return {
 				...shared.permissionDenied(error),
 				description:
-					"Your ElevenLabs plan or API key doesn't allow this transcription.",
+					'ElevenLabs planınız ya da API anahtarınız bu işleme izin vermiyor.',
 			};
 		case 413:
 			return {
 				...shared.payloadTooLarge(error),
-				description: 'ElevenLabs refused the recording as too large.',
+				description: 'ElevenLabs kaydı çok büyük bulup reddetti.',
 			};
 		case 422:
 			return {
 				...shared.unprocessableEntity(error),
-				description:
-					'ElevenLabs could not process the recording with these settings.',
+				description: 'ElevenLabs kaydı bu ayarlarla işleyemedi.',
 			};
 		case 429:
 			return {
 				...shared.rateLimit(error),
-				description:
-					'ElevenLabs is getting too many requests. Please try again in a moment.',
+				description: 'ElevenLabs şu an çok yoğun. Biraz sonra yeniden deneyin.',
 			};
 		default:
 			// Not an answer we know, so not known to be free either

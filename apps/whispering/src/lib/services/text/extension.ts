@@ -30,7 +30,7 @@ export function createTextServiceExtension(): TextService {
 
 		simulateEnterKeystroke: async () =>
 			TextError.NotSupported({
-				operation: 'Simulating keystrokes',
+				operation: 'Tuş basma',
 			}),
 	};
 }

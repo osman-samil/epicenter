@@ -23,7 +23,7 @@
 		{#snippet child({ props })}
 			<Button
 				{...props}
-				tooltip="Run a post-processing transformation to run on your recording"
+				tooltip="Bu kayıtta bir dönüşüm çalıştır"
 				role="combobox"
 				aria-expanded={combobox.open}
 				variant="ghost"
@@ -41,9 +41,9 @@
 				const toastId = nanoid();
 				rpc.notify.loading({
 					id: toastId,
-					title: '🔄 Running transformation...',
+					title: '🔄 Dönüşüm çalışıyor...',
 					description:
-						'Applying your selected transformation to the transcribed text...',
+						'Seçtiğiniz dönüşüm metne uygulanıyor...',
 				});
 
 				transformRecording.mutate(
@@ -53,7 +53,7 @@
 						onSuccess: (transformationRun) => {
 							if (transformationRun.status === 'failed') {
 								rpc.notify.error({
-									title: '⚠️ Transformation error',
+									title: '⚠️ Dönüşüm hatası',
 									description: transformationRun.error,
 									action: {
 										type: 'more-details',
@@ -77,7 +77,7 @@
 				combobox.closeAndFocusTrigger();
 				goto('/transformations');
 			}}
-			placeholder="Select transcription post-processing..."
+			placeholder="Dönüşüm ara..."
 		/>
 	</Popover.Content>
 </Popover.Root>

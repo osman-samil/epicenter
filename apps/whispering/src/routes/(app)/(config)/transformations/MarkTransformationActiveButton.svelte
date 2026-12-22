@@ -21,8 +21,8 @@
 
 	const displayText = $derived(
 		isTransformationActive
-			? 'Transformation selected to run on future transcriptions'
-			: 'Select this transformation to run on future transcriptions',
+			? 'Yeni metinlerde bu dönüşüm çalışacak'
+			: 'Yeni metinlerde bu dönüşümü çalıştır',
 	);
 </script>
 

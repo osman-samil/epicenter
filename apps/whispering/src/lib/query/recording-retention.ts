@@ -149,11 +149,11 @@ async function warnIfPendingTooLarge(pending: string[]) {
 	warned = true;
 	const count =
 		pending.length === 1
-			? '1 recording not transcribed yet takes'
-			: `${pending.length} recordings not transcribed yet take`;
+			? 'Yazıya çevrilmemiş 1 kayıt'
+			: `Yazıya çevrilmemiş ${pending.length} kayıt`;
 	notify.warning({
-		title: '⚠️ Recordings waiting for you take over 1 GB',
-		description: `${count} ${(total / 2 ** 30).toFixed(1)} GB. They're kept for ${RETENTION.pendingGraceDays} days; send or delete them in Recordings.`,
-		action: { type: 'link', label: 'Open Recordings', href: '/recordings' },
+		title: "⚠️ Sizi bekleyen kayıtlar 1 GB'ı geçti",
+		description: `${count} ${(total / 2 ** 30).toFixed(1).replace('.', ',')} GB yer tutuyor. ${RETENTION.pendingGraceDays} gün saklanır; Kayıtlar sayfasından gönderin ya da silin.`,
+		action: { type: 'link', label: 'Kayıtları aç', href: '/recordings' },
 	});
 }

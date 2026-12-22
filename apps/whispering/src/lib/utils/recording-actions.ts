@@ -46,12 +46,14 @@ export const recordingActions = {
 		// recording (a newer one on the home page)
 		const ids = arr.map(({ id }) => id);
 		const isSingle = arr.length === 1;
-		const noun = isSingle ? 'recording' : 'recordings';
+		const failed = isSingle ? 'Kayıt silinemedi' : 'Kayıtlar silinemedi';
 
 		confirmationDialog.open({
-			title: `Delete ${noun}`,
-			description: `Are you sure you want to delete ${isSingle ? 'this' : 'these'} ${noun}?`,
-			confirm: { text: 'Delete', variant: 'destructive' },
+			title: isSingle ? 'Kayıt silinsin mi?' : 'Kayıtlar silinsin mi?',
+			description: isSingle
+				? 'Ses dosyası ve metni kalıcı olarak silinir.'
+				: `${arr.length} kaydın ses dosyaları ve metinleri kalıcı olarak silinir.`,
+			confirm: { text: 'Sil', variant: 'destructive' },
 			onConfirm: async () => {
 				// Each row goes only once its audio is gone
 				const { data: result, error: unexpected } = await tryAsync({
@@ -62,8 +64,8 @@ export const recordingActions = {
 				if (unexpected) {
 					// Not necessarily the audio: the rows may be what failed
 					rpc.notify.error({
-						title: `Could not delete ${noun}`,
-						description: `Deleting stopped partway: ${extractErrorMessage(unexpected.cause)}`,
+						title: failed,
+						description: `Silme yarıda kaldı: ${extractErrorMessage(unexpected.cause)}`,
 						action: { type: 'more-details', error: unexpected.cause },
 					});
 					return;
@@ -71,33 +73,31 @@ export const recordingActions = {
 				const { deleted, kept, error } = result;
 				if (kept.length === 0) {
 					rpc.notify.success({
-						title: `Deleted ${noun}!`,
-						description: `Your ${noun} ${isSingle ? 'has' : 'have'} been deleted.`,
+						title: isSingle ? 'Kayıt silindi' : `${arr.length} kayıt silindi`,
+						description: 'Ses dosyası ve metniyle birlikte.',
 					});
 					options?.onSuccess?.();
 					return;
 				}
 				const whose =
-					kept.length === 1
-						? "The recording's audio"
-						: `The audio of ${kept.length} recordings`;
-				const wasKept = kept.length === 1 ? 'it was' : 'they were';
+					kept.length === 1 ? 'Kaydın sesi' : `${kept.length} kaydın sesi`;
+				const stays = kept.length === 1 ? 'kayıt duruyor' : 'kayıtlar duruyor';
 				// Only DeleteIncomplete saw the audio still there; any other error
 				// means the delete couldn't be confirmed either way
 				const audio =
 					error?.name === 'DeleteIncomplete'
-						? `${whose} couldn't be deleted, so ${wasKept} kept. Try again.`
-						: `${whose} couldn't be confirmed as deleted (${error?.message ?? 'unknown error'}), so ${wasKept} kept. Try again.`;
+						? `${whose} silinemedi, bu yüzden ${stays}. Yeniden deneyin.`
+						: `${whose} silindi mi anlaşılamadı (${error?.message ?? 'bilinmeyen hata'}), bu yüzden ${stays}. Yeniden deneyin.`;
 				if (deleted.length === 0) {
 					rpc.notify.error({
-						title: `Could not delete ${noun}`,
+						title: failed,
 						description: audio,
 						action: { type: 'more-details', error },
 					});
 					return;
 				}
 				rpc.notify.warning({
-					title: `Deleted ${deleted.length} of ${deleted.length + kept.length} recordings`,
+					title: `${deleted.length + kept.length} kayıttan ${deleted.length} tanesi silindi`,
 					description: audio,
 					action: { type: 'more-details', error },
 				});

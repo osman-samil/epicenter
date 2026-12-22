@@ -23,16 +23,16 @@
 			<Card.Title class="flex items-center gap-3 text-2xl">
 				FFmpeg
 				{#if ffmpegQuery.data === true}
-					<Badge variant="secondary">Working</Badge>
+					<Badge variant="secondary">Çalışıyor</Badge>
 				{:else if ffmpegQuery.data === false}
-					<Badge variant="destructive">Not found</Badge>
+					<Badge variant="destructive">Bulunamadı</Badge>
 				{/if}
 			</Card.Title>
 			<Card.Description class="text-base leading-relaxed">
-				Divit compresses and converts audio with FFmpeg, which is installed
-				along with it. If it isn't found, its file was deleted or blocked, most
-				likely by an antivirus program. Installing Divit again brings it back.
-				Your recordings and settings stay.
+				Divit, sesi sıkıştırmak ve dönüştürmek için kendisiyle birlikte kurulan
+				FFmpeg'i kullanır. Bulunamıyorsa dosyası silinmiş ya da büyük olasılıkla
+				bir virüs programı tarafından engellenmiştir. Divit'i yeniden kurmak onu
+				geri getirir. Kayıtlarınız ve ayarlarınız kalır.
 			</Card.Description>
 		</Card.Header>
 		<Card.Content>
@@ -42,7 +42,7 @@
 				rel="noopener noreferrer"
 				class={buttonVariants()}
 			>
-				Download Divit
+				Divit'i indir
 			</Link>
 		</Card.Content>
 	</Card.Root>

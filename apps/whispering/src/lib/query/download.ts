@@ -17,8 +17,8 @@ export const download = {
 
 			if (getAudioBlobError) {
 				return WhisperingErr({
-					title: '⚠️ Failed to fetch audio',
-					description: `Unable to load audio for recording: ${getAudioBlobError.message}`,
+					title: '⚠️ Ses alınamadı',
+					description: `Kaydın sesi yüklenemedi: ${getAudioBlobError.message}`,
 				});
 			}
 

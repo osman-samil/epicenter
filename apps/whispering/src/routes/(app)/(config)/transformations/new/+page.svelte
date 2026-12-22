@@ -16,9 +16,9 @@
 
 <Card.Root class="w-full max-w-4xl">
 	<Card.Header>
-		<Card.Title>Create Transformation</Card.Title>
+		<Card.Title>Dönüşüm oluştur</Card.Title>
 		<Card.Description>
-			Create a new transformation to transform text.
+			Metni sizin istediğiniz biçime sokan yeni bir dönüşüm oluşturun.
 		</Card.Description>
 	</Card.Header>
 	<Card.Content class="space-y-6">
@@ -32,12 +32,12 @@
 					);
 					goto('/transformations');
 					rpc.notify.success({
-						title: 'Created transformation!',
-						description: 'Your transformation has been created successfully.',
+						title: 'Dönüşüm oluşturuldu',
+						description: 'Artık kullanabilirsiniz.',
 					});
 				}}
 			>
-				Create Transformation
+				Dönüşüm oluştur
 			</Button>
 		</Card.Footer>
 	</Card.Content>

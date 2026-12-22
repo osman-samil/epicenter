@@ -70,8 +70,8 @@
 			<Button
 				{...props}
 				tooltip={isDeviceSelected
-					? 'Change recording device'
-					: 'Select recording device'}
+					? 'Kayıt cihazını değiştir'
+					: 'Kayıt cihazı seç'}
 				role="combobox"
 				aria-expanded={combobox.open}
 				variant="ghost"
@@ -87,15 +87,15 @@
 	</Popover.Trigger>
 	<Popover.Content class="p-0">
 		<Command.Root loop>
-			<Command.Input placeholder="Search devices..." />
+			<Command.Input placeholder="Cihaz ara..." />
 			<Command.List class="max-h-[40vh]">
-				<Command.Empty>No recording devices found.</Command.Empty>
+				<Command.Empty>Kayıt cihazı bulunamadı.</Command.Empty>
 
 				<!-- Device Selection -->
-				<Command.Group heading="Recording Device">
+				<Command.Group heading="Kayıt cihazı">
 					{#if getDevicesQuery.isPending}
 						<div class="p-4 text-center text-sm text-muted-foreground">
-							Loading devices...
+							Cihazlar yükleniyor...
 						</div>
 					{:else if getDevicesQuery.isError}
 						<div class="p-4 text-center text-sm text-destructive">
@@ -122,7 +122,7 @@
 						{:else}
 							<RefreshCwIcon class="size-4" />
 						{/if}
-						Refresh devices
+						Cihazları yenile
 					</Command.Item>
 				</Command.Group>
 			</Command.List>

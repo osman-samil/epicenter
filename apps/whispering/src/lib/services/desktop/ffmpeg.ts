@@ -13,15 +13,15 @@ import { getFileExtensionFromFfmpegOptions } from './recorder/ffmpeg';
 
 export const FfmpegError = defineErrors({
 	InstallCheckFailed: ({ cause }: { cause: unknown }) => ({
-		message: `Failed to check FFmpeg installation: ${extractErrorMessage(cause)}`,
+		message: `FFmpeg denetlenemedi: ${extractErrorMessage(cause)}`,
 		cause,
 	}),
 	VerifyFailed: ({ cause }: { cause: unknown }) => ({
-		message: `Failed to verify temp file accessibility: ${extractErrorMessage(cause)}`,
+		message: `Geçici dosyaya erişilemedi: ${extractErrorMessage(cause)}`,
 		cause,
 	}),
 	CompressFailed: ({ cause }: { cause: unknown }) => ({
-		message: `Failed to compress audio: ${extractErrorMessage(cause)}`,
+		message: `Ses sıkıştırılamadı: ${extractErrorMessage(cause)}`,
 		cause,
 	}),
 });
@@ -185,24 +185,20 @@ export const FfmpegServiceLive = {
 					const { data: result, error: commandError } =
 						await CommandServiceLive.execute(asShellCommand(command));
 					if (commandError) {
-						throw new Error(
-							`FFmpeg compression failed: ${commandError.message}`,
-						);
+						throw new Error(`FFmpeg çalıştırılamadı: ${commandError.message}`);
 					}
 
 					// Check if FFmpeg command was successful
 					if (result.code !== 0) {
 						throw new Error(
-							`FFmpeg compression failed with exit code ${result.code}: ${result.stderr}`,
+							`FFmpeg ${result.code} koduyla durdu: ${result.stderr}`,
 						);
 					}
 
 					// Verify output file exists
 					const outputExists = await exists(outputPath);
 					if (!outputExists) {
-						throw new Error(
-							'FFmpeg compression completed but output file was not created',
-						);
+						throw new Error('FFmpeg bitti ama çıktı dosyası oluşmadı');
 					}
 
 					// Read compressed file back as blob
@@ -210,7 +206,7 @@ export const FfmpegServiceLive = {
 						await FsServiceLive.pathToBlob(outputPath);
 					if (readError) {
 						throw new Error(
-							`Failed to read compressed audio file: ${readError.message}`,
+							`Sıkıştırılmış ses okunamadı: ${readError.message}`,
 						);
 					}
 

@@ -60,7 +60,7 @@
 
 		if (clipboardQuery.error) {
 			rpc.notify.error({
-				title: '❌ Failed to read clipboard',
+				title: '❌ Pano okunamadı',
 				description: clipboardQuery.error.message,
 				action: { type: 'more-details', error: clipboardQuery.error },
 			});
@@ -69,8 +69,8 @@
 
 		if (clipboardQuery.isSuccess && !clipboardQuery.data?.trim()) {
 			rpc.notify.info({
-				title: 'Empty clipboard',
-				description: 'Please copy some text before running a transformation.',
+				title: 'Pano boş',
+				description: 'Dönüşümü çalıştırmadan önce bir metin kopyalayın.',
 			});
 			void transformClipboardWindow.hide();
 		}
@@ -80,8 +80,8 @@
 		const toastId = nanoid();
 		rpc.notify.loading({
 			id: toastId,
-			title: '🔄 Running transformation...',
-			description: 'Transforming your clipboard text...',
+			title: '🔄 Dönüşüm çalışıyor...',
+			description: 'Panodaki metin dönüştürülüyor...',
 		});
 
 		const { data: output, error: transformError } =
@@ -114,15 +114,15 @@
 
 <div class="flex h-screen flex-col p-6 gap-4">
 	<div class="space-y-2">
-		<h2 class="text-2xl font-semibold">Transform Clipboard</h2>
+		<h2 class="text-2xl font-semibold">Panodaki metni dönüştür</h2>
 		<p class="text-sm text-muted-foreground">
-			Select a transformation to apply to your clipboard text
+			Panodaki metne uygulanacak dönüşümü seçin
 		</p>
 	</div>
 
 	{#if clipboardQuery.isPending}
 		<div class="flex min-h-32 items-center justify-center">
-			<p class="text-sm text-muted-foreground">Reading clipboard...</p>
+			<p class="text-sm text-muted-foreground">Pano okunuyor...</p>
 		</div>
 	{:else}
 		<Textarea
@@ -143,7 +143,7 @@
 					class="w-full justify-start gap-2"
 				>
 					<LayersIcon class="size-4" />
-					Select Transformation
+					Dönüşüm seçin
 				</Button>
 			{/snippet}
 		</Popover.Trigger>
@@ -162,9 +162,9 @@
 						outcome === 'closing'
 							? APP_CLOSING_NOTICE
 							: {
-									title: '⚠️ Transformation not started',
+									title: '⚠️ Dönüşüm başlatılamadı',
 									description:
-										"Couldn't check whether Divit is about to restart. Your clipboard is unchanged. Restart Divit and try again.",
+										"Divit'in yeniden başlamak üzere olup olmadığı anlaşılamadı. Panonuz değişmedi. Divit'i yeniden başlatıp yeniden deneyin.",
 								},
 					);
 					await transformClipboardWindow.hide();
@@ -174,7 +174,7 @@
 					await transformClipboardWindow.hide();
 					await emit('navigate-main-window', { path: '/transformations' });
 				}}
-				placeholder="Search transformations..."
+				placeholder="Dönüşüm ara..."
 			/>
 		</Popover.Content>
 	</Popover.Root>

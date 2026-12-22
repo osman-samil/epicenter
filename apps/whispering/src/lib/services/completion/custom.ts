@@ -8,17 +8,17 @@ import { CompletionError } from './types';
  */
 export const CustomCompletionServiceLive =
 	createOpenAiCompatibleCompletionService({
-		providerLabel: 'Custom',
+		providerLabel: 'Özel servis',
 		getBaseUrl: (params) => params.baseUrl,
 		validateParams: (params) => {
 			if (!params.baseUrl) {
 				return CompletionError.MissingParam({
-					param: 'Custom provider base URL',
+					param: 'Özel servisin adresi',
 				});
 			}
 			if (!params.model) {
 				return CompletionError.MissingParam({
-					param: 'Custom provider model name',
+					param: 'Özel servisin model adı',
 				});
 			}
 			return Ok(undefined);

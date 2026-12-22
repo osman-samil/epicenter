@@ -6,7 +6,8 @@
 	import { migrationDialog } from './migration-dialog.svelte';
 	import { MOCK_RECORDING_COUNT } from './migration-test-data';
 
-	let { trigger }: { trigger?: Snippet<[{ props: Record<string, unknown> }]> } = $props();
+	let { trigger }: { trigger?: Snippet<[{ props: Record<string, unknown> }]> } =
+		$props();
 
 	let logsContainer = $state<HTMLDivElement | null>(null);
 
@@ -28,9 +29,9 @@
 	{/if}
 	<Dialog.Content class="max-h-[90vh] max-w-2xl overflow-y-auto">
 		<Dialog.Header>
-			<Dialog.Title>Database Migration</Dialog.Title>
+			<Dialog.Title>Veri taşıma</Dialog.Title>
 			<Dialog.Description>
-				Migrate your recordings and transformations to the new workspace format.
+				Kayıtlarınızı ve dönüşümlerinizi yeni saklama biçimine taşıyın.
 			</Dialog.Description>
 		</Dialog.Header>
 
@@ -41,15 +42,15 @@
 					disabled={migrationDialog.phase === 'running'}
 					class="w-full"
 				>
-					{migrationDialog.phase === 'running' ? 'Migrating…' : migrationDialog.hasFailedAttempt ? 'Retry Migration' : 'Start Migration'}
+					{migrationDialog.phase === 'running' ? 'Taşınıyor…' : migrationDialog.hasFailedAttempt ? 'Yeniden dene' : 'Taşımayı başlat'}
 				</Button>
 			{:else}
-				<Field.Description>Migration is already complete.</Field.Description>
+				<Field.Description>Taşıma zaten tamamlanmış.</Field.Description>
 			{/if}
 
 			{#if migrationDialog.logs.length > 0}
 				<Field.Set>
-					<Field.Legend variant="label">Progress</Field.Legend>
+					<Field.Legend variant="label">İlerleme</Field.Legend>
 					<div
 						bind:this={logsContainer}
 						class="max-h-48 overflow-y-auto rounded-lg border bg-muted p-3 font-mono text-xs"
@@ -64,19 +65,24 @@
 			{#if migrationDialog.migrationResult}
 				{@const r = migrationDialog.migrationResult}
 				<Field.Set class="rounded-lg border p-4">
-					<Field.Legend variant="label">Results</Field.Legend>
+					<Field.Legend variant="label">Sonuçlar</Field.Legend>
 					<div class="space-y-1">
 						<Field.Description>
-							Recordings: {r.recordings.migrated} migrated,
-							{r.recordings.skipped} skipped, {r.recordings.failed} failed (of {r.recordings.total})
+							Kayıtlar: {r.recordings.migrated} taşındı,
+							{r.recordings.skipped}
+							atlandı, {r.recordings.failed} başarısız (toplam
+							{r.recordings.total})
 						</Field.Description>
 						<Field.Description>
-							Transformations: {r.transformations.migrated} migrated,
-							{r.transformations.skipped} skipped, {r.transformations.failed} failed (of {r.transformations.total})
+							Dönüşümler: {r.transformations.migrated} taşındı,
+							{r.transformations.skipped}
+							atlandı, {r.transformations.failed} başarısız (toplam
+							{r.transformations.total})
 						</Field.Description>
 						<Field.Description>
-							Steps: {r.steps.migrated} migrated, {r.steps.skipped} skipped,
-							{r.steps.failed} failed (of {r.steps.total})
+							Adımlar: {r.steps.migrated} taşındı, {r.steps.skipped} atlandı,
+							{r.steps.failed}
+							başarısız (toplam {r.steps.total})
 						</Field.Description>
 					</div>
 				</Field.Set>
@@ -113,7 +119,8 @@
 						<Field.Set>
 							<Field.Legend variant="label">Reset</Field.Legend>
 							<Field.Description>
-								Clears workspace tables and resets localStorage—re-enables the migration button.
+								Clears workspace tables and resets localStorage—re-enables the
+								migration button.
 							</Field.Description>
 							<Button
 								onclick={migrationDialog.resetMigration}
@@ -136,7 +143,7 @@
 				onclick={() => (migrationDialog.isOpen = false)}
 				variant="outline"
 			>
-				Close
+				Kapat
 			</Button>
 		</Dialog.Footer>
 	</Dialog.Content>

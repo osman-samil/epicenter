@@ -14,24 +14,18 @@ type GroqAPIError = InstanceType<typeof Groq.APIError>;
 
 export const GroqError = defineErrors({
 	MissingApiKey: () => ({
-		message: 'Groq API key is required',
+		message: 'Groq API anahtarı gerekli',
 	}),
 	InvalidApiKeyFormat: () => ({
-		message: 'Groq API keys must start with "gsk_" or "xai-"',
+		message: 'Groq API anahtarı "gsk_" ya da "xai-" ile başlar',
 	}),
-	FileTooLarge: ({
-		sizeMb,
-		maxMb,
-	}: {
-		sizeMb: number;
-		maxMb: number;
-	}) => ({
-		message: `File size ${sizeMb.toFixed(1)}MB exceeds ${maxMb}MB limit`,
+	FileTooLarge: ({ sizeMb, maxMb }: { sizeMb: number; maxMb: number }) => ({
+		message: `Dosya ${sizeMb.toFixed(1).replace('.', ',')} MB, sınır ${maxMb} MB`,
 		sizeMb,
 		maxMb,
 	}),
 	FileCreationFailed: ({ cause }: { cause: unknown }) => ({
-		message: `Failed to create audio file for transcription: ${extractErrorMessage(cause)}`,
+		message: `Gönderilecek ses dosyası oluşturulamadı: ${extractErrorMessage(cause)}`,
 		cause,
 	}),
 	BadRequest: ({ cause }: { cause: GroqAPIError }) => ({

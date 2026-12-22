@@ -21,15 +21,15 @@
 {#if latestRun?.status === 'failed'}
 	<TextPreviewDialog
 		{id}
-		title="Transformation Error"
-		label="transformation error"
+		title="Dönüşüm hatası"
+		label="Dönüşüm hatası"
 		text={latestRun.error}
 	/>
 {:else if latestRun?.status === 'completed'}
 	<TextPreviewDialog
 		{id}
-		title="Transformation Output"
-		label="transformation output"
+		title="Dönüşüm sonucu"
+		label="Dönüşüm sonucu"
 		text={latestRun.output}
 	/>
 {/if}

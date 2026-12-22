@@ -51,7 +51,7 @@ function createVadRecorder() {
 				const { data, error } = await enumerateDevices();
 				if (error) {
 					return WhisperingErr({
-						title: '❌ Failed to enumerate devices',
+						title: '❌ Cihazlar listelenemedi',
 						serviceError: error,
 					});
 				}
@@ -77,8 +77,8 @@ function createVadRecorder() {
 			// Prevent starting if already active
 			if (_maybeVad) {
 				return WhisperingErr({
-					title: '⚠️ VAD already active',
-					description: 'Stop the current session before starting a new one.',
+					title: '⚠️ Sesle kayıt zaten açık',
+					description: 'Yenisini başlatmadan önce süren oturumu kapatın.',
 				});
 			}
 
@@ -103,7 +103,7 @@ function createVadRecorder() {
 
 			if (streamError) {
 				return WhisperingErr({
-					title: '❌ Failed to get recording stream',
+					title: '❌ Ses akışı alınamadı',
 					serviceError: streamError,
 				});
 			}
@@ -138,9 +138,9 @@ function createVadRecorder() {
 					}),
 				catch: (error) =>
 					WhisperingErr({
-						title: '❌ Failed to initialize VAD',
+						title: '❌ Sesle kayıt hazırlanamadı',
 						description:
-							'Voice activity detection could not be started. Your microphone may be in use by another application.',
+							'Ses algılama başlatılamadı. Mikrofonu başka bir uygulama kullanıyor olabilir.',
 						action: { type: 'more-details', error },
 					}),
 			});
@@ -157,8 +157,8 @@ function createVadRecorder() {
 				try: () => newVad.start(),
 				catch: (error) =>
 					WhisperingErr({
-						title: '❌ Failed to start VAD',
-						description: `Failed to start Voice Activity Detector. ${extractErrorMessage(error)}`,
+						title: '❌ Sesle kayıt başlatılamadı',
+						description: `Ses algılama başlatılamadı. ${extractErrorMessage(error)}`,
 						action: { type: 'more-details', error },
 					}),
 			});
@@ -192,8 +192,8 @@ function createVadRecorder() {
 				try: () => vadInstance.destroy(),
 				catch: (error) =>
 					WhisperingErr({
-						title: '❌ Failed to stop VAD',
-						description: `Failed to stop Voice Activity Detector. ${extractErrorMessage(error)}`,
+						title: '❌ Sesle kayıt kapatılamadı',
+						description: `Ses algılama kapatılamadı. ${extractErrorMessage(error)}`,
 						action: { type: 'more-details', error },
 					}),
 			});

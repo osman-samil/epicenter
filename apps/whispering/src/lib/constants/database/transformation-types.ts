@@ -8,8 +8,8 @@ export const TRANSFORMATION_STEP_TYPES = [
 ] as const;
 
 export const TRANSFORMATION_STEP_TYPES_TO_LABEL = {
-	prompt_transform: 'Prompt Transform',
-	find_replace: 'Find Replace',
+	prompt_transform: 'Yapay zekâ ile dönüştür',
+	find_replace: 'Bul ve değiştir',
 } as const satisfies Record<(typeof TRANSFORMATION_STEP_TYPES)[number], string>;
 
 export const TRANSFORMATION_STEP_TYPE_OPTIONS = TRANSFORMATION_STEP_TYPES.map(

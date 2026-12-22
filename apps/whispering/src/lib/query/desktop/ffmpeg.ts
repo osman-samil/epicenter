@@ -10,7 +10,7 @@ export const ffmpeg = {
 			const { data, error } = await desktopServices.ffmpeg.checkInstalled();
 			if (error) {
 				return WhisperingErr({
-					title: '❌ Error checking FFmpeg installation',
+					title: '❌ FFmpeg denetlenemedi',
 					serviceError: error,
 				});
 			}

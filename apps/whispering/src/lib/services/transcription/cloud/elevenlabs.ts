@@ -97,34 +97,20 @@ export function formatSpeakerTurns(words: ElevenLabsWord[]): string | null {
 	}
 
 	if (labels.size < 2) return null;
-	return turns
-		.map(({ label, text }) => `${label}: ${text.trim()}`)
-		.join('\n');
+	return turns.map(({ label, text }) => `${label}: ${text.trim()}`).join('\n');
 }
 
 export const ElevenLabsError = defineErrors({
 	MissingApiKey: () => ({
-		message: 'ElevenLabs API key is required',
+		message: 'ElevenLabs API anahtarı gerekli',
 	}),
-	FileTooLarge: ({
-		sizeMb,
-		maxMb,
-	}: {
-		sizeMb: number;
-		maxMb: number;
-	}) => ({
-		message: `File size ${sizeMb.toFixed(1)}MB exceeds ${maxMb}MB limit`,
+	FileTooLarge: ({ sizeMb, maxMb }: { sizeMb: number; maxMb: number }) => ({
+		message: `Dosya ${sizeMb.toFixed(1).replace('.', ',')} MB, sınır ${maxMb} MB`,
 		sizeMb,
 		maxMb,
 	}),
-	ApiError: ({
-		status,
-		body,
-	}: {
-		status: number;
-		body: string;
-	}) => ({
-		message: `ElevenLabs API error ${status}: ${body}`,
+	ApiError: ({ status, body }: { status: number; body: string }) => ({
+		message: `ElevenLabs API hatası ${status}: ${body}`,
 		status,
 		body,
 	}),

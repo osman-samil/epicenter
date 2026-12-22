@@ -17,15 +17,15 @@ import { IS_MACOS } from '$lib/constants/platform';
 
 const LocalShortcutError = defineErrors({
 	RegisterFailed: ({ cause }: { cause: unknown }) => ({
-		message: `Failed to register local shortcut: ${extractErrorMessage(cause)}`,
+		message: `Kısayol ayarlanamadı: ${extractErrorMessage(cause)}`,
 		cause,
 	}),
 	UnregisterFailed: ({ cause }: { cause: unknown }) => ({
-		message: `Failed to unregister local shortcut: ${extractErrorMessage(cause)}`,
+		message: `Kısayol kaldırılamadı: ${extractErrorMessage(cause)}`,
 		cause,
 	}),
 	UnregisterAllFailed: ({ cause }: { cause: unknown }) => ({
-		message: `Failed to unregister all local shortcuts: ${extractErrorMessage(cause)}`,
+		message: `Kısayollar kaldırılamadı: ${extractErrorMessage(cause)}`,
 		cause,
 	}),
 });

@@ -12,7 +12,7 @@
 
 	let {
 		id = 'transcription-service',
-		label = 'Transcription Service',
+		label = 'Yazıya çevirme servisi',
 		selected = $bindable(),
 		class: className,
 		disabled = false,
@@ -42,8 +42,8 @@
 
 	// Create items array with group information
 	const items = $derived([
-		...localServices.map((s) => ({ ...s, group: 'Local' })),
-		...cloudServices.map((s) => ({ ...s, group: 'Cloud' })),
+		...localServices.map((s) => ({ ...s, group: 'Yerel' })),
+		...cloudServices.map((s) => ({ ...s, group: 'Bulut' })),
 	]);
 </script>
 
@@ -70,14 +70,14 @@
 					{@render renderServiceIcon(selectedService)}
 					<span>{selectedService.name}</span>
 				{:else}
-					<span>Select a transcription service</span>
+					<span>Yazıya çevirme servisi seçin</span>
 				{/if}
 			</div>
 		</Select.Trigger>
 		<Select.Content class="max-h-[400px]">
 			{#if localServices.length > 0}
 				<Select.Group>
-					<Select.GroupHeading>Local (Offline)</Select.GroupHeading>
+					<Select.GroupHeading>Yerel (internetsiz)</Select.GroupHeading>
 					{#each localServices as service}
 						<Select.Item value={service.id} label={service.name}>
 							<div class="flex items-start gap-3 py-1">
@@ -85,7 +85,7 @@
 								<div class="flex-1 min-w-0">
 									<div class="flex items-center gap-2">
 										<span class="font-medium">{service.name}</span>
-										<Badge variant="secondary" class="text-xs">Local</Badge>
+										<Badge variant="secondary" class="text-xs">Yerel</Badge>
 									</div>
 									{#if service.description}
 										<div class="text-xs text-muted-foreground mt-1">
@@ -104,7 +104,7 @@
 					<Select.Separator />
 				{/if}
 				<Select.Group>
-					<Select.GroupHeading>Cloud (API)</Select.GroupHeading>
+					<Select.GroupHeading>Bulut (API)</Select.GroupHeading>
 					{#each cloudServices as service}
 						<Select.Item value={service.id} label={service.name}>
 							<div class="flex items-start gap-3 py-1">
@@ -122,10 +122,7 @@
 									{#if service.location === 'cloud' && service.models.length > 0}
 										<div class="text-xs text-muted-foreground mt-1">
 											{service.models.length}
-											model{service.models.length > 1
-												? 's'
-												: ''}
-											available
+											model
 										</div>
 									{/if}
 								</div>

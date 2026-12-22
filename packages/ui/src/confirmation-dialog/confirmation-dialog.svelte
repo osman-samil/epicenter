@@ -187,7 +187,7 @@
 			{#if confirmationDialog.options?.input}
 				<Input
 					bind:value={confirmationDialog.inputText}
-					placeholder={`Type "${confirmationDialog.options.input.confirmationText}" to confirm`}
+					placeholder={`Onaylamak için "${confirmationDialog.options.input.confirmationText}" yazın`}
 				/>
 			{/if}
 
@@ -197,7 +197,7 @@
 					onclick={confirmationDialog.cancel}
 					disabled={confirmationDialog.isPending}
 				>
-					{confirmationDialog.options?.cancel?.text ?? 'Cancel'}
+					{confirmationDialog.options?.cancel?.text ?? 'Vazgeç'}
 				</AlertDialog.Cancel>
 				<AlertDialog.Action
 					type="submit"
@@ -211,7 +211,7 @@
 					{#if confirmationDialog.isPending}
 						<Spinner class="size-4" />
 					{/if}
-					{confirmationDialog.options?.confirm?.text ?? 'Confirm'}
+					{confirmationDialog.options?.confirm?.text ?? 'Onayla'}
 				</AlertDialog.Action>
 			</AlertDialog.Footer>
 		</form>

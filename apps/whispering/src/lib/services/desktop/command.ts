@@ -10,11 +10,11 @@ import { Err, Ok, tryAsync } from 'wellcrafted/result';
 
 export const CommandError = defineErrors({
 	ExecuteFailed: ({ cause }: { cause: unknown }) => ({
-		message: `Failed to execute command: ${extractErrorMessage(cause)}`,
+		message: `Komut çalıştırılamadı: ${extractErrorMessage(cause)}`,
 		cause,
 	}),
 	SpawnFailed: ({ cause }: { cause: unknown }) => ({
-		message: `Failed to spawn command: ${extractErrorMessage(cause)}`,
+		message: `Komut başlatılamadı: ${extractErrorMessage(cause)}`,
 		cause,
 	}),
 });

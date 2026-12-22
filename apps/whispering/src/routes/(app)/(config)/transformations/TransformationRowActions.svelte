@@ -20,17 +20,17 @@
 		<EditTransformationModal {transformation} />
 
 		<Button
-			tooltip="Delete transformation"
+			tooltip="Dönüşümü sil"
 			onclick={() => {
 				confirmationDialog.open({
-					title: 'Delete transformation',
-					description: 'Are you sure you want to delete this transformation?',
-					confirm: { text: 'Delete', variant: 'destructive' },
+					title: 'Dönüşüm silinsin mi?',
+					description: 'Bu dönüşüm kalıcı olarak silinir.',
+					confirm: { text: 'Sil', variant: 'destructive' },
 					onConfirm: () => {
 						transformations.delete(transformation.id);
 						rpc.notify.success({
-							title: 'Deleted transformation!',
-							description: 'Your transformation has been deleted successfully.',
+							title: 'Dönüşüm silindi',
+							description: 'Dönüşüm kalıcı olarak silindi.',
 						});
 					},
 				});

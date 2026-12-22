@@ -18,12 +18,12 @@
 	<DropdownMenu.Root>
 		<DropdownMenu.Trigger
 			class="flex items-center gap-2"
-			aria-label="Selection options"
+			aria-label="Seçim seçenekleri"
 		>
 			<Checkbox
 				checked={table.getIsAllRowsSelected()}
 				indeterminate={isSomeRowsSelected && !table.getIsAllRowsSelected()}
-				aria-label="Selection options"
+				aria-label="Seçim seçenekleri"
 			/>
 		</DropdownMenu.Trigger>
 		<DropdownMenu.Content align="start">
@@ -34,8 +34,7 @@
 						table.toggleAllPageRowsSelected(true);
 					}}
 				>
-					Select this page ({currentPageCount}
-					items)
+					Bu sayfayı seç ({currentPageCount})
 				</DropdownMenu.Item>
 			{/if}
 			{#if !table.getIsAllRowsSelected()}
@@ -44,8 +43,7 @@
 						table.toggleAllRowsSelected(true);
 					}}
 				>
-					Select all ({totalRowCount}
-					items)
+					Hepsini seç ({totalRowCount})
 				</DropdownMenu.Item>
 			{/if}
 			{#if isSomeRowsSelected}
@@ -55,7 +53,7 @@
 						table.toggleAllPageRowsSelected(false);
 					}}
 				>
-					Clear selection
+					Seçimi kaldır
 				</DropdownMenu.Item>
 			{/if}
 		</DropdownMenu.Content>
@@ -65,6 +63,6 @@
 		bind:checked={() => table.getIsAllPageRowsSelected(),
 			(value) => table.toggleAllPageRowsSelected(!!value)}
 		indeterminate={isSomeRowsSelected && !table.getIsAllPageRowsSelected()}
-		aria-label="Select all"
+		aria-label="Hepsini seç"
 	/>
 {/if}

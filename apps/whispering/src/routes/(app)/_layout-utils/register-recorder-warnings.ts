@@ -49,7 +49,7 @@ export function registerRecorderWarnings(onListening?: () => void) {
 			return;
 		}
 		if (!shouldShowRecorderWarning(recordingId, message)) return;
-		notify.warning({ title: '⚠️ Recording warning', description: message });
+		notify.warning({ title: '⚠️ Kayıt uyarısı', description: message });
 	})
 		.then((fn) => {
 			if (disposed) fn();

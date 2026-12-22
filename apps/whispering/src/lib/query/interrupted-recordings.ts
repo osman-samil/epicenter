@@ -80,13 +80,13 @@ async function recover(
 	if (!(await exists(path))) {
 		// On a drive that isn't there now, it may come back
 		if (await exists(await dirname(path))) return 'nothing-to-keep';
-		throw new Error('Its folder is not there');
+		throw new Error('Klasörü yerinde yok');
 	}
 	const load = () => desktopServices.fs.pathToBlob(path);
 	const { data: blob, error: readError } = await load();
 	if (readError) throw readError;
 	const audio = await wavAudioOnDisk(blob);
-	if (!audio) throw new Error('Not a WAV file that can be read');
+	if (!audio) throw new Error('Okunabilir bir WAV dosyası değil');
 	if (audio.frames === 0) return 'nothing-to-keep';
 
 	// As when a recording is stopped: its row only once its file is its own
@@ -150,12 +150,13 @@ async function describeFile(
 	wav: Blob,
 	{ frames, seconds }: { frames: number; seconds: number },
 ): Promise<string> {
-	const closed = 'The app closed while this was being recorded.';
+	const closed = 'Bu kayıt sürerken uygulama kapandı.';
 	// The recorder's header is always 44 bytes: the size of a frame is at 32,
 	// and of all the audio at 40
 	const header = new DataView(await wav.slice(0, 44).arrayBuffer());
 	const claimed = header.getUint32(40, true) / header.getUint16(32, true);
 	if (claimed === frames) return closed;
-	const inSeconds = (count: number) => ((count / frames) * seconds).toFixed(1);
-	return `${closed} The file holds ${inSeconds(frames)} s; its header says ${inSeconds(claimed)} s.`;
+	const inSeconds = (count: number) =>
+		((count / frames) * seconds).toFixed(1).replace('.', ',');
+	return `${closed} Dosyada ${inSeconds(frames)} sn ses var; başlığında ${inSeconds(claimed)} sn yazıyor.`;
 }

@@ -45,8 +45,8 @@
 	const pressedKeys = createPressedKeys({
 		onUnsupportedKey: (key) => {
 			rpc.notify.warning({
-				title: 'Unsupported key',
-				description: `The key "${key}" is not supported. Please try a different key.`,
+				title: 'Desteklenmeyen tuş',
+				description: `"${key}" tuşu desteklenmiyor. Başka bir tuş deneyin.`,
 			});
 		},
 	});
@@ -60,7 +60,7 @@
 		/>
 		<Input
 			type="search"
-			placeholder="Search commands..."
+			placeholder="Komut ara..."
 			class="pl-10"
 			bind:value={searchQuery}
 		/>
@@ -71,8 +71,8 @@
 		<Table.Root>
 			<Table.Header>
 				<Table.Row>
-					<Table.Head class="min-w-[150px]">Command</Table.Head>
-					<Table.Head class="text-right min-w-[200px]">Shortcut</Table.Head>
+					<Table.Head class="min-w-[150px]">Komut</Table.Head>
+					<Table.Head class="text-right min-w-[200px]">Kısayol</Table.Head>
 				</Table.Row>
 			</Table.Header>
 			<Table.Body>
@@ -87,16 +87,16 @@
 								<LocalKeyboardShortcutRecorder
 									{command}
 									placeholder={defaultShortcut
-										? `Default: ${defaultShortcut}`
-										: 'Set shortcut'}
+										? `Varsayılan: ${defaultShortcut}`
+										: 'Kısayol ayarla'}
 									{pressedKeys}
 								/>
 							{:else}
 								<GlobalKeyboardShortcutRecorder
 									{command}
 									placeholder={defaultShortcut
-										? `Default: ${defaultShortcut}`
-										: 'Set shortcut'}
+										? `Varsayılan: ${defaultShortcut}`
+										: 'Kısayol ayarla'}
 									{pressedKeys}
 								/>
 							{/if}

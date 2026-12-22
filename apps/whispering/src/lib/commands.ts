@@ -31,7 +31,7 @@ type SatisfiedCommand = {
 export const commands = [
 	{
 		id: 'pushToTalk',
-		title: 'Push to talk',
+		title: 'Bas konuş',
 		on: ['Pressed', 'Released'],
 		// A press starts a recording only when none is running; its release
 		// stops only the recording that press started
@@ -43,31 +43,31 @@ export const commands = [
 	},
 	{
 		id: 'toggleManualRecording',
-		title: 'Toggle recording',
+		title: 'Kaydı başlat/durdur',
 		on: ['Pressed'],
 		callback: () => rpc.actions.toggleManualRecording(undefined),
 	},
 	{
 		id: 'cancelManualRecording',
-		title: 'Cancel recording',
+		title: 'Kaydı iptal et',
 		on: ['Pressed'],
 		callback: () => rpc.actions.cancelManualRecording(undefined),
 	},
 	{
 		id: 'toggleVadRecording',
-		title: 'Toggle voice activated recording',
+		title: 'Sesle kaydı aç/kapat',
 		on: ['Pressed'],
 		callback: () => rpc.actions.toggleVadRecording(undefined),
 	},
 	{
 		id: 'openTransformationPicker',
-		title: 'Open transformation picker',
+		title: 'Dönüşüm seç',
 		on: ['Pressed'],
 		callback: () => rpc.actions.openTransformationPicker(undefined),
 	},
 	{
 		id: 'runTransformationOnClipboard',
-		title: 'Run transformation on clipboard',
+		title: 'Panodaki metni dönüştür',
 		on: ['Pressed'],
 		callback: () => rpc.actions.runTransformationOnClipboard(undefined),
 	},

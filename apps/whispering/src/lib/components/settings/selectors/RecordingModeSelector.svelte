@@ -39,8 +39,8 @@
 				{...props}
 				class={cn('relative', className)}
 				tooltip={currentMode
-					? `Recording mode: ${currentMode.label}`
-					: 'Select recording mode'}
+					? `Kayıt modu: ${currentMode.label}`
+					: 'Kayıt modu seç'}
 				role="combobox"
 				aria-expanded={combobox.open}
 				variant="ghost"

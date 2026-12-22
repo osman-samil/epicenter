@@ -7,18 +7,18 @@ import type { Result } from 'wellcrafted/result';
 
 export const DownloadError = defineErrors({
 	SaveDialogFailed: ({ cause }: { cause: unknown }) => ({
-		message: `Failed to open save dialog: ${extractErrorMessage(cause)}`,
+		message: `Kaydetme penceresi açılamadı: ${extractErrorMessage(cause)}`,
 		cause,
 	}),
 	SaveCancelled: () => ({
-		message: 'Please specify a path to save the recording.',
+		message: 'Kaydın yazılacağı yeri seçin.',
 	}),
 	WriteFailed: ({ cause }: { cause: unknown }) => ({
-		message: `Failed to write file: ${extractErrorMessage(cause)}`,
+		message: `Dosya yazılamadı: ${extractErrorMessage(cause)}`,
 		cause,
 	}),
 	BrowserDownloadFailed: ({ cause }: { cause: unknown }) => ({
-		message: `Failed to download in browser: ${extractErrorMessage(cause)}`,
+		message: `Tarayıcıda indirilemedi: ${extractErrorMessage(cause)}`,
 		cause,
 	}),
 });

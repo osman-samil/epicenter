@@ -65,11 +65,11 @@ export function createBlobStoreWeb(): BlobStore {
 					const recordingWithAudio = await db.recordings.get(key);
 
 					if (!recordingWithAudio) {
-						throw new Error(`Blob ${key} not found`);
+						throw new Error(`Ses bulunamadı: ${key}`);
 					}
 
 					if (!recordingWithAudio.serializedAudio) {
-						throw new Error(`No blob data found for ${key}`);
+						throw new Error(`Ses verisi yok: ${key}`);
 					}
 
 					const blob = serializedAudioToBlob(
@@ -110,11 +110,11 @@ export function createBlobStoreWeb(): BlobStore {
 					const recordingWithAudio = await db.recordings.get(key);
 
 					if (!recordingWithAudio) {
-						throw new Error(`Blob ${key} not found`);
+						throw new Error(`Ses bulunamadı: ${key}`);
 					}
 
 					if (!recordingWithAudio.serializedAudio) {
-						throw new Error(`No blob data found for ${key}`);
+						throw new Error(`Ses verisi yok: ${key}`);
 					}
 
 					const blob = serializedAudioToBlob(

@@ -7,7 +7,7 @@ import {
 
 export const OsError = defineErrors({
 	DetectionFailed: ({ cause }: { cause: unknown }) => ({
-		message: `Failed to detect OS type: ${extractErrorMessage(cause)}`,
+		message: `İşletim sistemi anlaşılamadı: ${extractErrorMessage(cause)}`,
 		cause,
 	}),
 });

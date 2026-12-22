@@ -78,6 +78,12 @@
 	);
 	const isPrebuiltModel = $derived(!!prebuiltModelInfo);
 
+	const selectLabel = $derived(
+		fileSelectionMode === 'directory'
+			? 'Model klasörünü seçin'
+			: 'Model dosyasını seçin',
+	);
+
 	/**
 	 * Open file/folder browser for manual model selection
 	 */
@@ -91,19 +97,19 @@
 					const selected = await open({
 						directory: true,
 						multiple: false,
-						title: `Select ${title} Directory`,
+						title: `${title}: klasör seçin`,
 					});
 
 					if (selected) {
 						// Validate that it's a directory with expected files
 						const entries = await readDir(selected);
 						if (!entries || entries.length === 0) {
-							toast.error('Selected directory appears to be empty');
+							toast.error('Seçilen klasör boş görünüyor');
 							return;
 						}
 
 						value = selected;
-						toast.success('Model directory selected');
+						toast.success('Model klasörü seçildi');
 					}
 				} else {
 					// File selection for single-file models
@@ -111,7 +117,7 @@
 						fileExtensions.length > 0
 							? [
 									{
-										name: `${title} Files`,
+										name: `${title} dosyaları`,
 										extensions: fileExtensions,
 									},
 								]
@@ -120,17 +126,17 @@
 					const selected = await open({
 						multiple: false,
 						filters,
-						title: `Select ${title} File`,
+						title: `${title}: dosya seçin`,
 					});
 
 					if (selected) {
 						value = selected;
-						toast.success('Model file selected');
+						toast.success('Model dosyası seçildi');
 					}
 				}
 			},
 			catch: (error) => {
-				toast.error('Failed to select model', {
+				toast.error('Model seçilemedi', {
 					description: extractErrorMessage(error),
 				});
 				return Ok(undefined);
@@ -143,7 +149,7 @@
 	 */
 	function clearModel() {
 		value = '';
-		toast.success('Model path cleared');
+		toast.success('Model seçimi kaldırıldı');
 	}
 </script>
 
@@ -155,8 +161,8 @@
 	<Card.Content class="space-y-6">
 		<Tabs.Root value="prebuilt" class="w-full">
 			<Tabs.List class="grid w-full grid-cols-2">
-				<Tabs.Trigger value="prebuilt">Pre-built Models</Tabs.Trigger>
-				<Tabs.Trigger value="manual">Manual Selection</Tabs.Trigger>
+				<Tabs.Trigger value="prebuilt">Hazır modeller</Tabs.Trigger>
+				<Tabs.Trigger value="manual">Elle seçim</Tabs.Trigger>
 			</Tabs.List>
 
 			<!-- Pre-built Models Tab -->
@@ -182,12 +188,10 @@
 				<div>
 					<p class="text-sm font-medium mb-2">
 						{#if manualInstructions}
-							<span class="text-muted-foreground">Step 2:</span>
-							Select the model
-							{fileSelectionMode === 'directory' ? 'directory' : 'file'}
+							<span class="text-muted-foreground">2. adım:</span>
+							{selectLabel}
 						{:else}
-							Select the model
-							{fileSelectionMode === 'directory' ? 'directory' : 'file'}
+							{selectLabel}
 						{/if}
 					</p>
 					<div class="flex items-center gap-2">
@@ -195,7 +199,7 @@
 							type="text"
 							{value}
 							readonly
-							placeholder="No model selected"
+							placeholder="Model seçilmedi"
 							class="flex-1"
 						/>
 						{#if value}
@@ -203,7 +207,7 @@
 								variant="outline"
 								size="icon"
 								onclick={clearModel}
-								title="Clear model path"
+								title="Model seçimini kaldır"
 							>
 								<X class="size-4" />
 							</Button>
@@ -213,8 +217,8 @@
 							size="icon"
 							onclick={selectModel}
 							title={fileSelectionMode === 'directory'
-								? 'Browse for model directory'
-								: 'Browse for model file'}
+								? 'Model klasörüne göz at'
+								: 'Model dosyasına göz at'}
 						>
 							{#if fileSelectionMode === 'directory'}
 								<FolderOpen class="size-4" />
@@ -230,7 +234,7 @@
 							{#await modelName then name}
 								{#if name}
 									<p class="text-sm text-muted-foreground">
-										<span class="font-medium">Selected:</span>
+										<span class="font-medium">Seçilen:</span>
 										{name}
 									</p>
 								{/if}
@@ -238,10 +242,10 @@
 
 							{#if isPrebuiltModel && prebuiltModelInfo}
 								<p class="text-sm text-muted-foreground">
-									<span class="font-medium">Size:</span>
+									<span class="font-medium">Boyut:</span>
 									{prebuiltModelInfo.size}
 									{#if fileSelectionMode === 'directory'}
-										(directory with model files)
+										(model dosyalarının klasörü)
 									{/if}
 								</p>
 							{/if}

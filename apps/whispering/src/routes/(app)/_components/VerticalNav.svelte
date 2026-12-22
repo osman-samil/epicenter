@@ -32,13 +32,13 @@
 				>
 					{#snippet child({ props })}
 						<button {...props} onclick={sidebar.toggle}>
-							<img src="/divit.svg" alt="" class="size-8" />
+							<img src="/divit.svg" alt="" class="size-8">
 							<div
 								class="grid flex-1 text-left text-sm leading-tight group-data-[collapsible=icon]:hidden"
 							>
 								<span class="truncate font-semibold">Divit</span>
 								<span class="truncate text-xs text-muted-foreground"
-									>Speech to text</span
+									>Konuşmadan yazıya</span
 								>
 							</div>
 						</button>
@@ -51,7 +51,7 @@
 	<Sidebar.Content>
 		<!-- Navigation Group -->
 		<Sidebar.Group>
-			<Sidebar.GroupLabel>Navigation</Sidebar.GroupLabel>
+			<Sidebar.GroupLabel>Menü</Sidebar.GroupLabel>
 			<Sidebar.GroupContent>
 				<Sidebar.Menu>
 					{#each NAV_ITEMS as item}
@@ -85,7 +85,7 @@
 							<MoonIcon
 								class="absolute h-4 w-4 rotate-90 scale-0 transition-all dark:rotate-0 dark:scale-100"
 							/>
-							<span>Toggle theme</span>
+							<span>Açık/koyu görünüm</span>
 						</button>
 					{/snippet}
 				</Sidebar.MenuButton>
@@ -114,7 +114,7 @@
 					{#snippet child({ props })}
 						<button onclick={() => (notificationLog.isOpen = true)} {...props}>
 							<LogsIcon />
-							<span>Notifications</span>
+							<span>Bildirimler</span>
 						</button>
 					{/snippet}
 				</Sidebar.MenuButton>
@@ -129,7 +129,7 @@
 								{#snippet trigger({ props: dialogProps })}
 									<button {...props} {...dialogProps}>
 										<Database />
-										<span>Database Migration</span>
+										<span>Veri taşıma</span>
 										<span
 											class="absolute right-2 top-2 size-2 rounded-full bg-warning before:absolute before:left-0 before:top-0 before:h-full before:w-full before:rounded-full before:bg-warning/50 before:animate-ping"
 										></span>
@@ -154,7 +154,7 @@
 								{...props}
 							>
 								<Minimize2Icon />
-								<span>Minimize</span>
+								<span>Küçült</span>
 							</button>
 						{/snippet}
 					</Sidebar.MenuButton>

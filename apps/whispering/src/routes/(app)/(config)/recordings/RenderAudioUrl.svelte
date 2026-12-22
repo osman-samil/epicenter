@@ -24,6 +24,6 @@
 		controls
 		src={audioUrlQuery.data}
 	>
-		Your browser does not support the audio element.
+		Ses çalınamıyor.
 	</audio>
 {/if}

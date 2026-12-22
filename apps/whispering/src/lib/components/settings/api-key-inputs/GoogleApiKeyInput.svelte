@@ -6,23 +6,22 @@
 </script>
 
 <Field.Field>
-	<Field.Label for="google-api-key">Google API Key</Field.Label>
+	<Field.Label for="google-api-key">Google API anahtarı</Field.Label>
 	<Input
 		id="google-api-key"
 		type="password"
-		placeholder="Your Google API Key"
+		placeholder="Google API anahtarınız"
 		autocomplete="off"
 		bind:value={() => deviceConfig.get('apiKeys.google'),
 			(value) => deviceConfig.set('apiKeys.google', value)}
 	/>
 	<Field.Description>
-		You can find your Google API key in your <Link
+		Anahtarınızı şuradan alabilirsiniz: <Link
 			href="https://aistudio.google.com/app/apikey"
 			target="_blank"
 			rel="noopener noreferrer"
 		>
 			Google AI Studio
 		</Link>
-		.
 	</Field.Description>
 </Field.Field>

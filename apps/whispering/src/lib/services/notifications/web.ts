@@ -48,7 +48,7 @@ export function createNotificationServiceWeb(): NotificationService {
 					// Check if browser supports notifications
 					const isNotificationsSupported = 'Notification' in window;
 					if (!isNotificationsSupported) {
-						throw new Error('Browser does not support notifications');
+						throw new Error('Tarayıcı bildirimleri desteklemiyor');
 					}
 
 					// Check/request permission
@@ -58,7 +58,7 @@ export function createNotificationServiceWeb(): NotificationService {
 					}
 
 					if (permission !== 'granted') {
-						throw new Error('Notification permission denied');
+						throw new Error('Bildirim izni verilmedi');
 					}
 
 					// Create notification

@@ -6,13 +6,13 @@
 	import { page } from '$app/state';
 
 	const items = [
-		{ title: 'General', href: '/settings' },
-		{ title: 'Recording', href: '/settings/recording' },
-		{ title: 'Transcription', href: '/settings/transcription' },
-		{ title: 'API Keys', href: '/settings/api-keys' },
-		{ title: 'Sound', href: '/settings/sound' },
+		{ title: 'Genel', href: '/settings' },
+		{ title: 'Kayıt', href: '/settings/recording' },
+		{ title: 'Yazıya çevirme', href: '/settings/transcription' },
+		{ title: 'API anahtarları', href: '/settings/api-keys' },
+		{ title: 'Sesler', href: '/settings/sound' },
 		{
-			title: 'Shortcuts',
+			title: 'Kısayollar',
 			href: '/settings/shortcuts/local',
 			activePathPrefix: '/settings/shortcuts',
 		},
@@ -34,7 +34,7 @@
 
 <nav
 	class="flex gap-2 overflow-auto lg:flex-col lg:gap-1"
-	aria-label="Settings navigation"
+	aria-label="Ayarlar menüsü"
 >
 	{#each items as item (item.href)}
 		{@const isActive = item.activePathPrefix

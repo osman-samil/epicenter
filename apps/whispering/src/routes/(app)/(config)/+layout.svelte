@@ -34,7 +34,7 @@
 	)}
 	style="view-transition-name: {viewTransition.global.header}"
 >
-	<Button tooltip="Go home" href="/" variant="ghost" class="-ml-4">
+	<Button tooltip="Ana sayfaya dön" href="/" variant="ghost" class="-ml-4">
 		<span class="text-lg font-bold">Divit</span>
 	</Button>
 
@@ -43,7 +43,7 @@
 			{#if settings.get('recording.mode') === 'manual'}
 				{#if getRecorderStateQuery.data === 'RECORDING'}
 					<Button
-						tooltip="Cancel recording"
+						tooltip="Kaydı iptal et"
 						onclick={() => commandCallbacks.cancelManualRecording()}
 						variant="ghost"
 						size="icon"
@@ -59,7 +59,7 @@
 				{/if}
 				{#if getRecorderStateQuery.data === 'RECORDING'}
 					<Button
-						tooltip="Stop recording"
+						tooltip="Kaydı durdur"
 						onclick={() => commandCallbacks.toggleManualRecording()}
 						variant="ghost"
 						size="icon"
@@ -70,7 +70,7 @@
 				{:else}
 					<div class="flex">
 						<Button
-							tooltip="Start recording"
+							tooltip="Kaydı başlat"
 							onclick={() => commandCallbacks.toggleManualRecording()}
 							variant="ghost"
 							size="icon"
@@ -92,7 +92,7 @@
 				{#if vadRecorder.state === 'IDLE'}
 					<div class="flex">
 						<Button
-							tooltip="Start voice activated recording"
+							tooltip="Sesle kaydı başlat"
 							onclick={() => commandCallbacks.toggleVadRecording()}
 							variant="ghost"
 							size="icon"
@@ -105,7 +105,7 @@
 					</div>
 				{:else}
 					<Button
-						tooltip="Stop voice activated recording"
+						tooltip="Sesle kaydı kapat"
 						onclick={() => commandCallbacks.toggleVadRecording()}
 						variant="ghost"
 						size="icon"

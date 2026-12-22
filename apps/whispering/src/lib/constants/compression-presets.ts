@@ -11,21 +11,21 @@ import {
  */
 export const COMPRESSION_PRESETS = {
 	recommended: {
-		label: 'Recommended',
+		label: 'Önerilen',
 		icon: '🎯',
-		summary: 'Opus at 32 kbps',
+		summary: 'Opus, 32 kbps',
 		options: FFMPEG_DEFAULT_COMPRESSION_OPTIONS,
 	},
 	preserve: {
-		label: 'Preserve Audio',
+		label: 'Sesi koru',
 		icon: '📼',
-		summary: 'Opus at 32 kbps',
+		summary: 'Opus, 32 kbps',
 		options: '-c:a libopus -b:a 32k -ar 16000 -ac 1 -compression_level 10',
 	},
 	smallest: {
-		label: 'Smallest',
+		label: 'En küçük',
 		icon: '🗜️',
-		summary: 'Opus at 16 kbps',
+		summary: 'Opus, 16 kbps',
 		options: FFMPEG_SMALLEST_COMPRESSION_OPTIONS,
 	},
 	compatible: {
@@ -44,8 +44,8 @@ type CompressionPreset = (typeof COMPRESSION_PRESETS)[CompressionPresetKey];
 export function presetTooltip(preset: CompressionPreset): string {
 	return `${preset.summary}; ${
 		trimsSilence(preset.options)
-			? 'removes silence'
-			: 'keeps all audio (no silence removed)'
+			? 'sessizlikleri çıkarır'
+			: 'sesin tamamını korur'
 	}`;
 }
 
@@ -68,10 +68,10 @@ export function trimmingNote(options: string): string {
 	const trims = trimsSilence(options);
 	if (preset) {
 		return trims
-			? "This preset removes silence: long pauses are shortened, and a recording with nothing but silence isn't sent."
-			: 'This preset keeps all audio: no silence is removed.';
+			? 'Bu ayar sessizlikleri çıkarır: uzun duraklamalar kısalır, yalnızca sessizlik içeren kayıt gönderilmez.'
+			: 'Bu ayar sesin tamamını korur: sessizlikler çıkarılmaz.';
 	}
 	return trims
-		? 'Silence removal filter detected in these options.'
-		: 'No silence removal filter detected in these options.';
+		? 'Bu seçeneklerde sessizlikleri çıkaran bir süzgeç var.'
+		: 'Bu seçeneklerde sessizlikleri çıkaran bir süzgeç yok.';
 }

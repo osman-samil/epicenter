@@ -70,7 +70,7 @@
 
 	// Second language for scribe_v3, e.g. Turkish dictation with English terms
 	const secondaryLanguageItems = [
-		{ value: 'none', label: 'None' },
+		{ value: 'none', label: 'Yok' },
 		...SUPPORTED_LANGUAGES_OPTIONS.filter((i) => i.value !== 'auto'),
 	];
 	const secondaryLanguageLabel = $derived(
@@ -81,9 +81,9 @@
 	);
 
 	const numbersFormatItems = [
-		{ value: 'auto', label: 'Let the model choose' },
-		{ value: 'digits', label: 'Digits (42)' },
-		{ value: 'words', label: 'Words (forty-two)' },
+		{ value: 'auto', label: 'Modele bırak' },
+		{ value: 'digits', label: 'Rakamla (42)' },
+		{ value: 'words', label: 'Yazıyla (kırk iki)' },
 	] as const;
 	const numbersFormatLabel = $derived(
 		numbersFormatItems.find(
@@ -102,18 +102,18 @@
 	);
 </script>
 
-<svelte:head> <title>Transcription Settings - Divit</title> </svelte:head>
+<svelte:head> <title>Yazıya çevirme ayarları - Divit</title> </svelte:head>
 
 <Field.Set>
-	<Field.Legend>Transcription</Field.Legend>
+	<Field.Legend>Yazıya çevirme</Field.Legend>
 	<Field.Description>
-		Configure your Divit transcription preferences.
+		Kayıtların nasıl yazıya çevrileceğini ayarlayın.
 	</Field.Description>
 	<Field.Separator />
 	<Field.Group>
 		<TranscriptionServiceSelect
 			id="selected-transcription-service"
-			label="Transcription Service"
+			label="Yazıya çevirme servisi"
 			bind:selected={() => settings.get('transcription.service'),
 				(selected) =>
 					settings.set('transcription.service', selected)}
@@ -121,14 +121,14 @@
 
 		{#if settings.get('transcription.service') === 'OpenAI'}
 			<Field.Field>
-				<Field.Label for="openai-model">OpenAI Model</Field.Label>
+				<Field.Label for="openai-model">OpenAI modeli</Field.Label>
 				<Select.Root
 					type="single"
 					bind:value={() => settings.get('transcription.openai.model'),
 						(v) => settings.set('transcription.openai.model', v)}
 				>
 					<Select.Trigger id="openai-model" class="w-full">
-						{openaiModelLabel ?? 'Select a model'}
+						{openaiModelLabel ?? 'Model seçin'}
 					</Select.Trigger>
 					<Select.Content>
 						{#each openaiModelItems as item}
@@ -139,27 +139,26 @@
 					</Select.Content>
 				</Select.Root>
 				<Field.Description>
-					You can find more details about the models in the <Link
+					Modellerin ayrıntıları: <Link
 						href="https://platform.openai.com/docs/guides/speech-to-text"
 						target="_blank"
 						rel="noopener noreferrer"
 					>
-						OpenAI docs
+						OpenAI belgeleri
 					</Link>
-					.
 				</Field.Description>
 			</Field.Field>
 			<OpenAiApiKeyInput />
 		{:else if settings.get('transcription.service') === 'Groq'}
 			<Field.Field>
-				<Field.Label for="groq-model">Groq Model</Field.Label>
+				<Field.Label for="groq-model">Groq modeli</Field.Label>
 				<Select.Root
 					type="single"
 					bind:value={() => settings.get('transcription.groq.model'),
 						(v) => settings.set('transcription.groq.model', v)}
 				>
 					<Select.Trigger id="groq-model" class="w-full">
-						{groqModelLabel ?? 'Select a model'}
+						{groqModelLabel ?? 'Model seçin'}
 					</Select.Trigger>
 					<Select.Content>
 						{#each groqModelItems as item}
@@ -170,27 +169,26 @@
 					</Select.Content>
 				</Select.Root>
 				<Field.Description>
-					You can find more details about the models in the <Link
+					Modellerin ayrıntıları: <Link
 						href="https://console.groq.com/docs/speech-to-text"
 						target="_blank"
 						rel="noopener noreferrer"
 					>
-						Groq docs
+						Groq belgeleri
 					</Link>
-					.
 				</Field.Description>
 			</Field.Field>
 			<GroqApiKeyInput />
 		{:else if settings.get('transcription.service') === 'ElevenLabs'}
 			<Field.Field>
-				<Field.Label for="elevenlabs-model">ElevenLabs Model</Field.Label>
+				<Field.Label for="elevenlabs-model">ElevenLabs modeli</Field.Label>
 				<Select.Root
 					type="single"
 					bind:value={() => settings.get('transcription.elevenlabs.model'),
 						(v) => settings.set('transcription.elevenlabs.model', v)}
 				>
 					<Select.Trigger id="elevenlabs-model" class="w-full">
-						{elevenlabsModelLabel ?? 'Select a model'}
+						{elevenlabsModelLabel ?? 'Model seçin'}
 					</Select.Trigger>
 					<Select.Content>
 						{#each elevenlabsModelItems as item}
@@ -201,24 +199,23 @@
 					</Select.Content>
 				</Select.Root>
 				<Field.Description>
-					You can find more details about the models in the <Link
+					Modellerin ayrıntıları: <Link
 						href="https://elevenlabs.io/docs/capabilities/speech-to-text"
 						target="_blank"
 						rel="noopener noreferrer"
 					>
-						ElevenLabs docs
+						ElevenLabs belgeleri
 					</Link>
-					.
 				</Field.Description>
 			</Field.Field>
 			<Field.Field orientation="horizontal">
 				<Field.Content>
 					<Field.Label for="elevenlabs-no-verbatim">
-						Remove filler words
+						Dolgu sözlerini çıkar
 					</Field.Label>
 					<Field.Description>
-						Drops filler words like "um" and "uh", false starts, and sounds like
-						laughter. Works with scribe_v3 and scribe_v2.
+						"Eee", "hmm" gibi dolgu sözlerini, yarım kalan başlangıçları ve
+						gülme gibi sesleri yazmaz. scribe_v3 ve scribe_v2 ile çalışır.
 					</Field.Description>
 				</Field.Content>
 				<Switch
@@ -229,9 +226,10 @@
 			</Field.Field>
 			<Field.Field orientation="horizontal">
 				<Field.Content>
-					<Field.Label for="elevenlabs-diarize">Detect speakers</Field.Label>
+					<Field.Label for="elevenlabs-diarize">Konuşmacıları ayır</Field.Label>
 					<Field.Description>
-						Works out which speaker said each word. Needed for speaker labels.
+						Hangi sözü kimin söylediğini belirler. Konuşmacı etiketleri için
+						gerekir.
 					</Field.Description>
 				</Field.Content>
 				<Switch
@@ -243,11 +241,11 @@
 			<Field.Field orientation="horizontal">
 				<Field.Content>
 					<Field.Label for="elevenlabs-label-speakers">
-						Label speakers
+						Konuşmacıları etiketle
 					</Field.Label>
 					<Field.Description>
-						When more than one person talks, each turn starts with S1, S2, and so
-						on. Recordings with a single speaker stay plain text.
+						Birden çok kişi konuşuyorsa her söz S1, S2 diye başlar. Tek kişilik
+						kayıtlar düz metin kalır.
 					</Field.Description>
 				</Field.Content>
 				<Switch
@@ -260,7 +258,7 @@
 			</Field.Field>
 			<Field.Field>
 				<Field.Label for="elevenlabs-secondary-language">
-					Second Language
+					İkinci dil
 				</Field.Label>
 				<Select.Root
 					type="single"
@@ -270,7 +268,7 @@
 					disabled={!isScribeV3}
 				>
 					<Select.Trigger id="elevenlabs-secondary-language" class="w-full">
-						{secondaryLanguageLabel ?? 'Select a language'}
+						{secondaryLanguageLabel ?? 'Dil seçin'}
 					</Select.Trigger>
 					<Select.Content>
 						{#each secondaryLanguageItems as item}
@@ -279,12 +277,12 @@
 					</Select.Content>
 				</Select.Root>
 				<Field.Description>
-					Helps when you mix in words from another language. Needs scribe_v3 and
-					an Output Language other than Auto.
+					Konuşmaya başka dilden sözcükler karışıyorsa işe yarar. scribe_v3 ve
+					"Otomatik" dışında bir konuşma dili gerektirir.
 				</Field.Description>
 			</Field.Field>
 			<Field.Field>
-				<Field.Label for="elevenlabs-numbers-format">Numbers</Field.Label>
+				<Field.Label for="elevenlabs-numbers-format">Sayılar</Field.Label>
 				<Select.Root
 					type="single"
 					bind:value={() =>
@@ -297,7 +295,7 @@
 					disabled={!isScribeV3}
 				>
 					<Select.Trigger id="elevenlabs-numbers-format" class="w-full">
-						{numbersFormatLabel ?? 'Select a format'}
+						{numbersFormatLabel ?? 'Biçim seçin'}
 					</Select.Trigger>
 					<Select.Content>
 						{#each numbersFormatItems as item}
@@ -306,7 +304,7 @@
 					</Select.Content>
 				</Select.Root>
 				<Field.Description>
-					How numbers are written in the transcript. Needs scribe_v3.
+					Metinde sayıların nasıl yazılacağı. scribe_v3 gerektirir.
 				</Field.Description>
 			</Field.Field>
 			<ElevenLabsApiKeyInput />
@@ -316,8 +314,8 @@
 				{#if window.__TAURI_INTERNALS__}
 					<LocalModelSelector
 						models={WHISPER_MODELS}
-						title="Whisper Model"
-						description="Select a pre-built model or browse for your own. Models run locally for private, offline transcription."
+						title="Whisper modeli"
+						description="Hazır bir model seçin ya da kendi modelinizi gösterin. Modeller internetsiz, bu bilgisayarda çalışır."
 						fileSelectionMode="file"
 						fileExtensions={['bin', 'gguf', 'ggml']}
 						bind:value={() => deviceConfig.get('transcription.whispercpp.modelPath'),
@@ -325,7 +323,7 @@
 					>
 						{#snippet prebuiltFooter()}
 							<Field.Description>
-								Models are downloaded from{' '}
+								Modeller{' '}
 								<Link
 									href="https://huggingface.co/ggerganov/whisper.cpp"
 									target="_blank"
@@ -333,41 +331,41 @@
 								>
 									Hugging Face
 								</Link>
-								{' '}and stored locally in your app data directory. Quantized
-								models offer smaller sizes with minimal quality loss.
+								{' '}üzerinden indirilir ve uygulamanın veri klasöründe
+								saklanır. Küçültülmüş (quantized) modeller az kalite kaybıyla
+								daha az yer kaplar.
 							</Field.Description>
 						{/snippet}
 
 						{#snippet manualInstructions()}
 							<div>
 								<p class="text-sm font-medium mb-2">
-									<span class="text-muted-foreground">Step 1:</span>
-									Download a Whisper model
+									<span class="text-muted-foreground">1. adım:</span>
+									Bir Whisper modeli indirin
 								</p>
 								<ul class="ml-6 mt-2 space-y-2 text-sm text-muted-foreground">
 									<li class="list-disc">
-										Visit the{' '}
+										Şuraya gidin:{' '}
 										<Link
 											href="https://huggingface.co/ggerganov/whisper.cpp/tree/main"
 											target="_blank"
 											rel="noopener noreferrer"
 										>
-											model repository
+											model deposu
 										</Link>
 									</li>
 									<li class="list-disc">
-										Download any model file (e.g., ggml-base.en.bin for
-										English-only)
+										Bir model dosyası indirin (örn. yalnız İngilizce için
+										ggml-base.en.bin)
 									</li>
 									<li class="list-disc">
-										Quantized models (q5_0, q8_0) offer smaller sizes with
-										minimal quality loss
+										Küçültülmüş modeller (q5_0, q8_0) az kalite kaybıyla daha az
+										yer kaplar
 									</li>
 								</ul>
 							</div>
 						{/snippet}
 					</LocalModelSelector>
-
 				{/if}
 			</div>
 		{:else if settings.get('transcription.service') === 'parakeet'}
@@ -376,25 +374,25 @@
 				{#if window.__TAURI_INTERNALS__}
 					<LocalModelSelector
 						models={PARAKEET_MODELS}
-						title="Parakeet Model"
-						description="Parakeet is an NVIDIA NeMo model optimized for fast local transcription. It automatically detects the language and doesn't support manual language selection."
+						title="Parakeet modeli"
+						description="Parakeet, hızlı çalışan bir NVIDIA NeMo modelidir. İnternetsiz çalışır, dili kendisi algılar; elle dil seçilemez."
 						fileSelectionMode="directory"
 						bind:value={() => deviceConfig.get('transcription.parakeet.modelPath'),
 						(v) => deviceConfig.set('transcription.parakeet.modelPath', v)}
 					>
 						{#snippet prebuiltFooter()}
 							<Field.Description>
-								Models are downloaded from{' '}
+								Modeller{' '}
 								<Link
 									href="https://github.com/EpicenterHQ/epicenter/releases/tag/models/parakeet-tdt-0.6b-v3-int8"
 									target="_blank"
 									rel="noopener noreferrer"
 								>
-									GitHub releases
+									GitHub yayınlarından
 								</Link>
-								{' '}and stored in your app data directory. The pre-packaged
-								archive contains the NVIDIA Parakeet model with INT8
-								quantization and is extracted after download.
+								{' '}indirilir ve uygulamanın veri klasöründe saklanır. Arşivde
+								INT8 ile küçültülmüş NVIDIA Parakeet modeli bulunur; indirilince
+								kendiliğinden açılır.
 							</Field.Description>
 						{/snippet}
 
@@ -402,24 +400,21 @@
 							<Card.Root class="bg-muted/50">
 								<Card.Content class="p-4">
 									<Field.Legend variant="label">
-										Getting Parakeet Models
+										Parakeet modeli nereden bulunur
 									</Field.Legend>
 									<ul class="space-y-2 text-sm text-muted-foreground">
 										<li class="flex items-start gap-2">
 											<span
 												class="mt-0.5 block size-1.5 rounded-full bg-muted-foreground/50"
 											/>
-											<span>
-												Download pre-built models from the "Pre-built Models"
-												tab
-											</span>
+											<span> "Hazır modeller" sekmesinden indirin </span>
 										</li>
 										<li class="flex items-start gap-2">
 											<span
 												class="mt-0.5 block size-1.5 rounded-full bg-muted-foreground/50"
 											/>
 											<span>
-												Or download from{' '}
+												Ya da buradan indirin:{' '}
 												<Link
 													href="https://github.com/NVIDIA/NeMo"
 													target="_blank"
@@ -434,7 +429,7 @@
 												class="mt-0.5 block size-1.5 rounded-full bg-muted-foreground/50"
 											/>
 											<span>
-												Parakeet models are directories containing ONNX files
+												Parakeet modeli, ONNX dosyalarını içeren bir klasördür
 											</span>
 										</li>
 									</ul>
@@ -442,7 +437,6 @@
 							</Card.Root>
 						{/snippet}
 					</LocalModelSelector>
-
 				{/if}
 			</div>
 		{:else if settings.get('transcription.service') === 'moonshine'}
@@ -451,15 +445,15 @@
 				{#if window.__TAURI_INTERNALS__}
 					<LocalModelSelector
 						models={MOONSHINE_MODELS}
-						title="Moonshine Model"
-						description="Moonshine is an efficient ONNX model by UsefulSensors. English-only with fast inference and small model sizes (~30 MB)."
+						title="Moonshine modeli"
+						description="Moonshine, UsefulSensors'ın verimli ONNX modelidir. Yalnızca İngilizce; hızlı ve küçüktür (~30 MB)."
 						fileSelectionMode="directory"
 						bind:value={() => deviceConfig.get('transcription.moonshine.modelPath'),
 						(v) => deviceConfig.set('transcription.moonshine.modelPath', v)}
 					>
 						{#snippet prebuiltFooter()}
 							<Field.Description>
-								Models are downloaded from{' '}
+								Modeller{' '}
 								<Link
 									href="https://huggingface.co/UsefulSensors/moonshine"
 									target="_blank"
@@ -467,8 +461,8 @@
 								>
 									Hugging Face
 								</Link>
-								{' '}and stored in your app data directory. Moonshine uses
-								quantized ONNX models for efficient local inference.
+								{' '}üzerinden indirilir ve uygulamanın veri klasöründe
+								saklanır. Moonshine, küçültülmüş ONNX modelleri kullanır.
 							</Field.Description>
 						{/snippet}
 
@@ -476,30 +470,27 @@
 							<Card.Root class="bg-muted/50">
 								<Card.Content class="p-4">
 									<Field.Legend variant="label">
-										Getting Moonshine Models
+										Moonshine modeli nereden bulunur
 									</Field.Legend>
 									<ul class="space-y-2 text-sm text-muted-foreground">
 										<li class="flex items-start gap-2">
 											<span
 												class="mt-0.5 block size-1.5 rounded-full bg-muted-foreground/50"
 											/>
-											<span>
-												Download pre-built models from the "Pre-built Models"
-												tab
-											</span>
+											<span> "Hazır modeller" sekmesinden indirin </span>
 										</li>
 										<li class="flex items-start gap-2">
 											<span
 												class="mt-0.5 block size-1.5 rounded-full bg-muted-foreground/50"
 											/>
 											<span>
-												Or download from{' '}
+												Ya da buradan indirin:{' '}
 												<Link
 													href="https://huggingface.co/UsefulSensors/moonshine"
 													target="_blank"
 													rel="noopener noreferrer"
 												>
-													UsefulSensors on Hugging Face
+													Hugging Face'te UsefulSensors
 												</Link>
 											</span>
 										</li>
@@ -508,8 +499,8 @@
 												class="mt-0.5 block size-1.5 rounded-full bg-muted-foreground/50"
 											/>
 											<span>
-												Moonshine models are directories containing ONNX files
-												and tokenizer
+												Moonshine modeli, ONNX dosyalarını ve tokenizer'ı içeren
+												bir klasördür
 											</span>
 										</li>
 									</ul>
@@ -519,28 +510,27 @@
 										<p
 											class="text-xs font-medium text-amber-600 dark:text-amber-400"
 										>
-											Directory Naming Requirement
+											Klasör adı kuralı
 										</p>
 										<p class="mt-1 text-xs text-muted-foreground">
-											The model directory must be named{' '}
+											Model klasörünün adı şöyle olmalı:{' '}
 											<code class="rounded bg-muted px-1 py-0.5 font-mono"
 												>moonshine-&#123;variant&#125;-&#123;lang&#125;</code
 											>
-											{' '}(e.g.,
+											{' '}(örn.
 											<code class="rounded bg-muted px-1 py-0.5 font-mono"
 												>moonshine-tiny-en</code
 											>,
 											{' '}
 											<code class="rounded bg-muted px-1 py-0.5 font-mono"
 												>moonshine-base-en</code
-											>). The variant (tiny/base) determines model architecture.
+											>). Modelin yapısını tür (tiny/base) belirler.
 										</p>
 									</div>
 								</Card.Content>
 							</Card.Root>
 						{/snippet}
 					</LocalModelSelector>
-
 				{/if}
 			</div>
 		{/if}
@@ -549,7 +539,7 @@
 		<CompressionBody />
 
 		<Field.Field>
-			<Field.Label for="output-language">Output Language</Field.Label>
+			<Field.Label for="output-language">Konuşma dili</Field.Label>
 			<Select.Root
 				type="single"
 				bind:value={() => settings.get('transcription.language'),
@@ -557,7 +547,7 @@
 				disabled={!currentServiceCapabilities.supportsLanguage}
 			>
 				<Select.Trigger id="output-language" class="w-full">
-					{outputLanguageLabel ?? 'Select a language'}
+					{outputLanguageLabel ?? 'Dil seçin'}
 				</Select.Trigger>
 				<Select.Content>
 					{#each SUPPORTED_LANGUAGES_OPTIONS as item}
@@ -569,25 +559,25 @@
 				<Field.Description>
 					{settings.get('transcription.service') ===
 					'moonshine'
-						? 'Moonshine is English-only'
-						: 'Parakeet automatically detects the language'}
+						? 'Moonshine yalnızca İngilizce anlar'
+						: 'Parakeet dili kendisi algılar'}
 				</Field.Description>
 			{/if}
 		</Field.Field>
 
 		<Field.Field>
-			<Field.Label for="transcription-prompt">System Prompt</Field.Label>
+			<Field.Label for="transcription-prompt">İpucu metni</Field.Label>
 			<Textarea
 				id="transcription-prompt"
-				placeholder="e.g., This is an academic lecture about quantum physics with technical terms like 'eigenvalue' and 'Schrödinger'"
+				placeholder="örn. Kuantum fiziği dersi; 'özdeğer' ve 'Schrödinger' gibi terimler geçiyor"
 				disabled={!currentServiceCapabilities.supportsPrompt}
 				bind:value={() => settings.get('transcription.prompt'),
 					(value) => settings.set('transcription.prompt', value)}
 			/>
 			<Field.Description>
 				{currentServiceCapabilities.supportsPrompt
-					? 'Helps transcription service (e.g., Whisper) better recognize specific terms, names, or context during initial transcription. Not for text transformations - use the Transformations tab for post-processing rules.'
-					: 'System prompt is not supported for local models (Parakeet, Moonshine)'}
+					? 'Servisin özel adları, terimleri ve konuyu daha iyi tanımasına yardım eder. Metni sonradan değiştirmek için Dönüşümler sayfasını kullanın.'
+					: 'Seçili servis ipucu metni kabul etmiyor'}
 			</Field.Description>
 		</Field.Field>
 	</Field.Group>

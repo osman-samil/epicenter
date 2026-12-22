@@ -138,7 +138,7 @@ export const deviceConfig: PersistedMap<typeof DEVICE_DEFINITIONS> =
 		},
 		onUpdateError: (key, error) => {
 			rpc.notify.error({
-				title: 'Error updating device config',
+				title: 'Cihaz ayarı güncellenemedi',
 				description: extractErrorMessage(error),
 			});
 		},

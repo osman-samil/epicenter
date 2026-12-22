@@ -22,20 +22,17 @@
 			(o) => o.value === settings.get('recording.mode'),
 		)?.label,
 	);
-
 </script>
 
-<svelte:head> <title>Recording Settings - Divit</title> </svelte:head>
+<svelte:head> <title>Kayıt ayarları - Divit</title> </svelte:head>
 
 <Field.Set>
-	<Field.Legend>Recording</Field.Legend>
-	<Field.Description>
-		Configure your Divit recording preferences.
-	</Field.Description>
+	<Field.Legend>Kayıt</Field.Legend>
+	<Field.Description> Kaydın nasıl yapılacağını ayarlayın. </Field.Description>
 	<Field.Separator />
 	<Field.Group>
 		<Field.Field>
-			<Field.Label for="recording-mode">Recording Mode</Field.Label>
+			<Field.Label for="recording-mode">Kayıt modu</Field.Label>
 			<Select.Root
 				type="single"
 				bind:value={() => settings.get('recording.mode'),
@@ -44,7 +41,7 @@
 					}}
 			>
 				<Select.Trigger id="recording-mode" class="w-full">
-					{recordingModeLabel ?? 'Select a recording mode'}
+					{recordingModeLabel ?? 'Kayıt modu seçin'}
 				</Select.Trigger>
 				<Select.Content>
 					{#each RECORDING_MODE_OPTIONS as item}
@@ -52,12 +49,7 @@
 					{/each}
 				</Select.Content>
 			</Select.Root>
-			<Field.Description>
-				Choose how you want to activate recording:
-				{RECORDING_MODE_OPTIONS.map(
-					(option) => option.label.toLowerCase(),
-				).join(', ')}
-			</Field.Description>
+			<Field.Description> Kaydın nasıl başlayacağını seçin. </Field.Description>
 		</Field.Field>
 
 		{#if window.__TAURI_INTERNALS__ && settings.get('recording.mode') === 'manual'}
@@ -65,7 +57,7 @@
 				<Alert.Root class="border-blue-500/20 bg-blue-500/5">
 					<InfoIcon class="size-4 text-blue-600 dark:text-blue-400" />
 					<Alert.Title class="text-blue-600 dark:text-blue-400">
-						Enable Compression for Faster Uploads
+						Daha hızlı gönderim için sıkıştırmayı açın
 					</Alert.Title>
 					<Alert.Description>
 						{COMPRESSION_RECOMMENDED_MESSAGE}
@@ -73,12 +65,11 @@
 							href="/settings/transcription"
 							class="font-medium underline underline-offset-4 hover:text-blue-700 dark:hover:text-blue-300"
 						>
-							Enable in Transcription Settings →
+							Yazıya çevirme ayarlarını aç →
 						</Link>
 					</Alert.Description>
 				</Alert.Root>
 			{/if}
-
 		{/if}
 
 		{#if settings.get('recording.mode') === 'manual'}
@@ -102,11 +93,10 @@
 
 		{#if window.__TAURI_INTERNALS__ && settings.get('recording.mode') === 'manual'}
 			<Field.Field>
-				<Field.Label for="output-folder">Recording Output Folder</Field.Label>
+				<Field.Label for="output-folder">Kayıt klasörü</Field.Label>
 				<DesktopOutputFolder></DesktopOutputFolder>
 				<Field.Description>
-					Choose where to save your recordings. Default location is secure and
-					managed by the app.
+					Kayıtların saklanacağı yer. Varsayılan klasörü uygulama yönetir.
 				</Field.Description>
 			</Field.Field>
 		{/if}

@@ -20,7 +20,7 @@ export const tray = {
 
 			if (error) {
 				return WhisperingErr({
-					title: '⚠️ Failed to set tray icon',
+					title: '⚠️ Tepsi simgesi değiştirilemedi',
 					serviceError: error,
 				});
 			}

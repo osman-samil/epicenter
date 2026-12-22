@@ -127,7 +127,7 @@
 								? ` - ${getSelectedModelNameOrUrl(selectedService)}`
 								: ''
 						}`
-					: 'Select transcription service'}
+					: 'Yazıya çevirme servisi seç'}
 				role="combobox"
 				aria-expanded={combobox.open}
 				variant="ghost"
@@ -158,12 +158,12 @@
 	</Popover.Trigger>
 	<Popover.Content class="p-0">
 		<Command.Root loop>
-			<Command.Input placeholder="Search services..." class="h-9 text-sm" />
+			<Command.Input placeholder="Servis ara..." class="h-9 text-sm" />
 			<Command.List class="max-h-[40vh]">
-				<Command.Empty>No service found.</Command.Empty>
+				<Command.Empty>Servis bulunamadı.</Command.Empty>
 
 				<!-- Local Services -->
-				<Command.Group heading="Local">
+				<Command.Group heading="Yerel">
 					{#each localServices as service (service.id)}
 						{@const isSelected =
 							getSelectedServiceId() === service.id}
@@ -171,7 +171,7 @@
 						{@const modelPath = getSelectedModelNameOrUrl(service)}
 
 						<Command.Item
-							value={`${service.id} ${service.name} whisper cpp ggml local offline`}
+							value={`${service.id} ${service.name} whisper cpp ggml local offline yerel internetsiz`}
 							onSelect={() => {
 								settings.set('transcription.service', service.id);
 								combobox.closeAndFocusTrigger();
@@ -192,7 +192,7 @@
 									</div>
 								{:else if !isConfigured}
 									<span class="text-xs text-warning">
-										Model file required
+										Model dosyası gerekli
 									</span>
 								{/if}
 							</div>
@@ -201,7 +201,7 @@
 				</Command.Group>
 
 				<!-- Cloud Services -->
-				<Command.Group heading="Cloud">
+				<Command.Group heading="Bulut">
 					{#each cloudServices as service (service.id)}
 						{@const isSelected =
 							getSelectedServiceId() === service.id}
@@ -226,7 +226,9 @@
 								<div class="flex items-center gap-2">
 									<span class="font-medium text-sm">{service.name}</span>
 									{#if !isConfigured}
-										<span class="text-xs text-warning"> API key required </span>
+										<span class="text-xs text-warning">
+											API anahtarı gerekli
+										</span>
 									{/if}
 								</div>
 								{#if isSelected && currentSelectedModelName}
@@ -288,7 +290,7 @@
 					class="flex items-center gap-2 px-2 py-2 text-sm text-muted-foreground"
 				>
 					<SettingsIcon class="size-3.5" />
-					Configure services
+					Servisleri ayarla
 				</Command.Item>
 			</Command.List>
 		</Command.Root>

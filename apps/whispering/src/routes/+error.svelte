@@ -5,25 +5,25 @@
 </script>
 
 <svelte:head>
-	<title>{page.status === 404 ? 'Page Not Found' : 'Error'} - Divit</title>
+	<title>{page.status === 404 ? 'Sayfa bulunamadı' : 'Hata'} - Divit</title>
 </svelte:head>
 
 <Empty.Root class="flex-1 p-8">
 	<Empty.Header>
 		<Empty.Title class="text-4xl font-bold text-foreground">
 			{#if page.status === 404}
-				404 - Page Not Found
+				404 - Sayfa bulunamadı
 			{:else}
-				Something Went Wrong
+				Bir şeyler ters gitti
 			{/if}
 		</Empty.Title>
 		<Empty.Description class="text-lg">
 			{#if page.status === 404}
-				The page you're looking for doesn't exist.
+				Aradığınız sayfa yok.
 			{:else}
-				An unexpected error occurred.
+				Beklenmeyen bir hata oluştu.
 			{/if}
 		</Empty.Description>
 	</Empty.Header>
-	<Empty.Content> <Button href="/">Go Home</Button> </Empty.Content>
+	<Empty.Content> <Button href="/">Ana sayfaya dön</Button> </Empty.Content>
 </Empty.Root>

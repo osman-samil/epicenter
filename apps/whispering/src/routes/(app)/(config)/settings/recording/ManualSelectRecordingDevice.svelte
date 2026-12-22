@@ -48,13 +48,13 @@
 
 {#if getDevicesQuery.isPending}
 	<Field.Field>
-		<Field.Label for="manual-recording-device">Recording Device</Field.Label>
+		<Field.Label for="manual-recording-device">Kayıt cihazı</Field.Label>
 		<Select.Root type="single" disabled>
 			<Select.Trigger id="manual-recording-device" class="w-full">
-				Loading devices...
+				Cihazlar yükleniyor...
 			</Select.Trigger>
 			<Select.Content>
-				<Select.Item value="" label="Loading devices..." />
+				<Select.Item value="" label="Cihazlar yükleniyor..." />
 			</Select.Content>
 		</Select.Root>
 	</Field.Field>
@@ -62,14 +62,14 @@
 	<p class="text-sm text-red-500">{getDevicesQuery.error.title}</p>
 {:else}
 	<Field.Field>
-		<Field.Label for="manual-recording-device">Recording Device</Field.Label>
+		<Field.Label for="manual-recording-device">Kayıt cihazı</Field.Label>
 		<Select.Root
 			type="single"
 			bind:value={() => selected ?? asDeviceIdentifier(''),
 				(value) => (selected = value ? asDeviceIdentifier(value) : null)}
 		>
 			<Select.Trigger id="manual-recording-device" class="w-full">
-				{selectedLabel ?? 'Select a device'}
+				{selectedLabel ?? 'Cihaz seçin'}
 			</Select.Trigger>
 			<Select.Content>
 				{#each items as item}

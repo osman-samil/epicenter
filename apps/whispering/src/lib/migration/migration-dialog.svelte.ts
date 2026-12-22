@@ -34,12 +34,12 @@ function createMigrationDialog() {
 		ToastServiceLive.show({
 			variant: 'info',
 			id: toastId,
-			title: 'Data Migration Available',
+			title: 'Verileriniz taşınabilir',
 			description:
-				'Your recordings and transformations can be migrated to the new workspace storage.',
+				'Kayıtlarınız ve dönüşümleriniz yeni saklama alanına taşınabilir.',
 			action: {
 				type: 'button',
-				label: 'Migrate Now',
+				label: 'Şimdi taşı',
 				onClick: () => {
 					isOpen = true;
 				},
@@ -77,7 +77,7 @@ function createMigrationDialog() {
 			logs = [];
 			migrationResult = null;
 			hasFailedAttempt = false;
-			addLog('Starting workspace migration...');
+			addLog('Taşıma başlıyor...');
 
 			const { data: migrationOutcome } = await tryAsync({
 				try: () =>
@@ -87,20 +87,20 @@ function createMigrationDialog() {
 					}),
 				catch: (error) => {
 					addLog(
-						`❌ Migration failed: ${error instanceof Error ? error.message : String(error)}`,
+						`❌ Taşınamadı: ${error instanceof Error ? error.message : String(error)}`,
 					);
 					hasFailedAttempt = true;
 					phase = 'failed';
-					addLog('Migration state remains pending — you can retry.');
+					addLog('Taşıma bekliyor; yeniden deneyebilirsiniz.');
 					return Ok(null);
 				},
 			});
 
 			if (migrationOutcome?.error) {
-				addLog(`❌ Migration failed: ${migrationOutcome.error.message}`);
+				addLog(`❌ Taşınamadı: ${migrationOutcome.error.message}`);
 				hasFailedAttempt = true;
 				phase = 'failed';
-				addLog('Migration state remains pending — you can retry.');
+				addLog('Taşıma bekliyor; yeniden deneyebilirsiniz.');
 			}
 
 			const result = migrationOutcome?.data ?? null;
@@ -108,19 +108,19 @@ function createMigrationDialog() {
 			if (result) {
 				migrationResult = result;
 				setPersistedState('done');
-				addLog('✅ Migration complete');
+				addLog('✅ Taşıma tamamlandı');
 				if (migrationToastId) {
 					ToastServiceLive.dismiss(migrationToastId);
 					migrationToastId = undefined;
 				}
 				addLog(
-					`Recordings: ${result.recordings.migrated} migrated, ${result.recordings.skipped} skipped, ${result.recordings.failed} failed`,
+					`Kayıtlar: ${result.recordings.migrated} taşındı, ${result.recordings.skipped} atlandı, ${result.recordings.failed} başarısız`,
 				);
 				addLog(
-					`Transformations: ${result.transformations.migrated} migrated, ${result.transformations.skipped} skipped, ${result.transformations.failed} failed`,
+					`Dönüşümler: ${result.transformations.migrated} taşındı, ${result.transformations.skipped} atlandı, ${result.transformations.failed} başarısız`,
 				);
 				addLog(
-					`Steps: ${result.steps.migrated} migrated, ${result.steps.skipped} skipped, ${result.steps.failed} failed`,
+					`Adımlar: ${result.steps.migrated} taşındı, ${result.steps.skipped} atlandı, ${result.steps.failed} başarısız`,
 				);
 				phase = 'completed';
 			}
@@ -174,10 +174,9 @@ function createMigrationDialog() {
 			isSeeding = true;
 			logs = [];
 
-			const {
-				createMigrationTestData,
-				MOCK_RECORDING_COUNT,
-			} = await import('./migration-test-data');
+			const { createMigrationTestData, MOCK_RECORDING_COUNT } = await import(
+				'./migration-test-data'
+			);
 			const testData = createMigrationTestData();
 
 			await tryAsync({

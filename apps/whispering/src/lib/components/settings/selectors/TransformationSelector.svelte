@@ -51,8 +51,8 @@
 				{...props}
 				class={cn('relative', className)}
 				tooltip={selectedTransformation
-					? 'Change post-processing transformation to run after your text is transcribed'
-					: 'Select a post-processing transformation to run after your text is transcribed'}
+					? 'Metin hazır olunca çalışacak dönüşümü değiştir'
+					: 'Metin hazır olunca çalışacak dönüşümü seç'}
 				role="combobox"
 				aria-expanded={combobox.open}
 				variant="ghost"
@@ -76,8 +76,8 @@
 	</Popover.Trigger>
 	<Popover.Content class="w-80 max-w-xl p-0">
 		<Command.Root loop>
-			<Command.Input placeholder="Select transcription post-processing..." />
-			<Command.Empty>No transformation found.</Command.Empty>
+			<Command.Input placeholder="Dönüşüm ara..." />
+			<Command.Empty>Dönüşüm bulunamadı.</Command.Empty>
 			<Command.Group class="overflow-y-auto max-h-[400px]">
 				{#each sortedTransformations as transformation (transformation.id)}
 					{@const isSelectedTransformation =
@@ -122,7 +122,7 @@
 				class="rounded-none p-2 bg-muted/50 text-muted-foreground"
 			>
 				<LayersIcon class="size-4 mx-2.5" />
-				Manage transformations
+				Dönüşümleri yönet
 			</Command.Item>
 		</Command.Root>
 	</Popover.Content>

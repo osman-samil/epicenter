@@ -8,15 +8,15 @@ import { tryAsync } from 'wellcrafted/result';
 
 export const AutostartError = defineErrors({
 	CheckFailed: ({ cause }: { cause: unknown }) => ({
-		message: `Failed to check autostart: ${extractErrorMessage(cause)}`,
+		message: `Otomatik başlatma denetlenemedi: ${extractErrorMessage(cause)}`,
 		cause,
 	}),
 	EnableFailed: ({ cause }: { cause: unknown }) => ({
-		message: `Failed to enable autostart: ${extractErrorMessage(cause)}`,
+		message: `Otomatik başlatma açılamadı: ${extractErrorMessage(cause)}`,
 		cause,
 	}),
 	DisableFailed: ({ cause }: { cause: unknown }) => ({
-		message: `Failed to disable autostart: ${extractErrorMessage(cause)}`,
+		message: `Otomatik başlatma kapatılamadı: ${extractErrorMessage(cause)}`,
 		cause,
 	}),
 });

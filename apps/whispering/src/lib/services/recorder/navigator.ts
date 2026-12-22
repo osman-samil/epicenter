@@ -60,8 +60,8 @@ export const NavigatorRecorderServiceLive: RecorderService = {
 		}
 
 		sendStatus({
-			title: '🎙️ Starting Recording',
-			description: 'Setting up your microphone...',
+			title: '🎙️ Kayıt başlıyor',
+			description: 'Mikrofon hazırlanıyor...',
 		});
 
 		// Get the recording stream
@@ -121,8 +121,7 @@ export const NavigatorRecorderServiceLive: RecorderService = {
 	): Promise<Result<StoppedRecording, RecorderError>> => {
 		if (!activeRecording) {
 			return RecorderError.NotRecording({
-				message:
-					'Cannot stop recording because no active recording session was found. Make sure you have started recording before attempting to stop it.',
+				message: 'Süren bir kayıt olmadığı için durdurulamadı.',
 			});
 		}
 
@@ -130,8 +129,8 @@ export const NavigatorRecorderServiceLive: RecorderService = {
 		activeRecording = null; // Clear immediately to prevent race conditions
 
 		sendStatus({
-			title: '⏸️ Finishing Recording',
-			description: 'Saving your audio...',
+			title: '⏸️ Kayıt bitiriliyor',
+			description: 'Ses saklanıyor...',
 		});
 
 		// Stop the recorder and wait for the final data
@@ -155,8 +154,8 @@ export const NavigatorRecorderServiceLive: RecorderService = {
 		if (stopError) return Err(stopError);
 
 		sendStatus({
-			title: '✅ Recording Saved',
-			description: 'Your recording is ready for transcription!',
+			title: '✅ Kayıt saklandı',
+			description: 'Kayıt yazıya çevrilmeye hazır.',
 		});
 		// This call's own blob (narrowed to Blob here), whatever starts after
 		const recordedBlob = blob;
@@ -175,8 +174,8 @@ export const NavigatorRecorderServiceLive: RecorderService = {
 		activeRecording = null; // Clear immediately
 
 		sendStatus({
-			title: '🛑 Cancelling',
-			description: 'Discarding your recording...',
+			title: '🛑 İptal ediliyor',
+			description: 'Kayıt siliniyor...',
 		});
 
 		// Stop the recorder
@@ -186,8 +185,8 @@ export const NavigatorRecorderServiceLive: RecorderService = {
 		cleanupRecordingStream(recording.stream);
 
 		sendStatus({
-			title: '✨ Cancelled',
-			description: 'Recording discarded successfully!',
+			title: '✨ İptal edildi',
+			description: 'Kayıt silindi',
 		});
 
 		return Ok({ status: 'cancelled' });

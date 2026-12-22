@@ -127,8 +127,8 @@
 
 						if (validPaths.length === 0) {
 							rpc.notify.warning({
-								title: '⚠️ No valid files',
-								description: 'Please drop audio or video files',
+								title: '⚠️ Uygun dosya yok',
+								description: 'Ses ya da video dosyası bırakın',
 							});
 							return;
 						}
@@ -141,7 +141,7 @@
 
 						if (error) {
 							rpc.notify.error({
-								title: '❌ Failed to read files',
+								title: '❌ Dosyalar okunamadı',
 								description: error.message,
 							});
 							return;
@@ -155,7 +155,7 @@
 			},
 			catch: (error) =>
 				WhisperingErr({
-					title: '❌ Failed to set up drag drop listener',
+					title: '❌ Dosya bırakma hazırlanamadı',
 					description: extractErrorMessage(error),
 				}),
 		});
@@ -211,9 +211,8 @@
 			console.error('Failed to stop active recordings:', errs);
 			rpc.notify.warning({
 				id: toastId,
-				title: '⚠️ Recording may still be active',
-				description:
-					'Previous recording could not be stopped automatically. Please stop it manually.',
+				title: '⚠️ Kayıt hâlâ sürüyor olabilir',
+				description: 'Önceki kayıt kendiliğinden durdurulamadı. Elle durdurun.',
 			});
 		}
 
@@ -221,8 +220,10 @@
 			settings.set('recording.mode', newMode);
 			rpc.notify.success({
 				id: toastId,
-				title: '✅ Recording mode switched',
-				description: `Switched to ${newMode} recording mode`,
+				title: '✅ Kayıt modu değişti',
+				description:
+					RECORDING_MODE_OPTIONS.find(({ value }) => value === newMode)
+						?.label ?? '',
 			});
 		}
 	}
@@ -241,7 +242,7 @@
 			Divit
 		</SectionHeader.Title>
 		<SectionHeader.Description class="text-center">
-			Press shortcut → speak → get text
+			Kısayola basın → konuşun → metni alın
 		</SectionHeader.Description>
 	</SectionHeader.Root>
 
@@ -257,7 +258,7 @@
 		{#each availableModes as option}
 			<ToggleGroup.Item
 				value={option.value}
-				aria-label={`Switch to ${option.label.toLowerCase()} mode`}
+				aria-label={`Kayıt modu: ${option.label}`}
 			>
 				{option.icon}
 				<span class="hidden sm:inline">{option.label}</span>
@@ -270,8 +271,8 @@
 		<div class="relative">
 			<Button
 				tooltip={getRecorderStateQuery.data === 'IDLE'
-					? 'Start recording'
-					: 'Stop recording'}
+					? 'Kaydı başlat'
+					: 'Kaydı durdur'}
 				onclick={() => commandCallbacks.toggleManualRecording()}
 				variant="ghost"
 				class="shrink-0 size-32 sm:size-36 lg:size-40 xl:size-44 transform items-center justify-center overflow-hidden duration-300 ease-in-out"
@@ -287,7 +288,7 @@
 			{#if getRecorderStateQuery.data === 'RECORDING'}
 				<div class="absolute -right-12 bottom-4 flex items-center">
 					<Button
-						tooltip="Cancel recording"
+						tooltip="Kaydı iptal et"
 						onclick={() => commandCallbacks.cancelManualRecording()}
 						variant="ghost"
 						size="icon"
@@ -310,8 +311,8 @@
 		<div class="relative">
 			<Button
 				tooltip={vadRecorder.state === 'IDLE'
-					? 'Start voice activated session'
-					: 'Stop voice activated session'}
+					? 'Sesle kaydı başlat'
+					: 'Sesle kaydı kapat'}
 				onclick={() => commandCallbacks.toggleVadRecording()}
 				variant="ghost"
 				class="shrink-0 size-32 sm:size-36 lg:size-40 xl:size-44 transform items-center justify-center overflow-hidden duration-300 ease-in-out"
@@ -346,7 +347,7 @@
 				}}
 				onFileRejected={({ file, reason }) => {
 					rpc.notify.error({
-						title: '❌ File rejected',
+						title: '❌ Dosya kabul edilmedi',
 						description: `${file.name}: ${reason}`,
 					});
 				}}
@@ -392,10 +393,10 @@
 	<div class="xs:flex hidden flex-col items-center gap-3">
 		{#if settings.get('recording.mode') === 'manual'}
 			<p class="text-foreground/75 text-center text-sm">
-				Click the microphone or press
+				Kaydı başlatmak için mikrofona tıklayın ya da
 				{' '}
 				<Link
-					tooltip="Go to local shortcut in settings"
+					tooltip="Uygulama içi kısayolu ayarla"
 					href="/settings/shortcuts/local"
 				>
 					<Kbd.Root
@@ -405,14 +406,14 @@
 					>
 				</Link>
 				{' '}
-				to start recording here.
+				kısayoluna basın.
 			</p>
 			{#if window.__TAURI_INTERNALS__}
 				<p class="text-foreground/75 text-sm">
-					Press
+					Başka bir uygulamadayken
 					{' '}
 					<Link
-						tooltip="Go to global shortcut in settings"
+						tooltip="Genel kısayolu ayarla"
 						href="/settings/shortcuts/global"
 					>
 						<Kbd.Root
@@ -422,15 +423,15 @@
 						>
 					</Link>
 					{' '}
-					to start recording anywhere.
+					kısayolunu kullanın.
 				</p>
 			{/if}
 		{:else if settings.get('recording.mode') === 'vad'}
 			<p class="text-foreground/75 text-center text-sm">
-				Click the microphone or press
+				Sesle kaydı başlatmak için mikrofona tıklayın ya da
 				{' '}
 				<Link
-					tooltip="Go to local shortcut in settings"
+					tooltip="Uygulama içi kısayolu ayarla"
 					href="/settings/shortcuts/local"
 				>
 					<Kbd.Root
@@ -440,18 +441,15 @@
 					>
 				</Link>
 				{' '}
-				to start a voice activated session.
+				kısayoluna basın.
 			</p>
 		{:else if settings.get('recording.mode') === 'upload'}
-			<p class="text-foreground/75 text-center text-sm">
-				Drag files here or click to browse.
-			</p>
 			{#if window.__TAURI_INTERNALS__}
 				<p class="text-foreground/75 text-sm">
-					Press
+					Mikrofonla kaydetmek için
 					{' '}
 					<Link
-						tooltip="Go to global shortcut in settings"
+						tooltip="Genel kısayolu ayarla"
 						href="/settings/shortcuts/global"
 					>
 						<Kbd.Root
@@ -461,7 +459,7 @@
 						>
 					</Link>
 					{' '}
-					to start recording instead.
+					kısayoluna basın.
 				</p>
 			{/if}
 		{/if}

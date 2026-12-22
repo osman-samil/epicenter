@@ -9,7 +9,7 @@
 	import ShortcutTable from '../keyboard-shortcut-recorder/ShortcutTable.svelte';
 </script>
 
-<svelte:head> <title>Local Shortcuts - Divit</title> </svelte:head>
+<svelte:head> <title>Uygulama içi kısayollar - Divit</title> </svelte:head>
 
 <section>
 	<div
@@ -21,13 +21,12 @@
 					level={2}
 					class="text-xl tracking-tight sm:text-2xl"
 				>
-					Local Shortcuts
+					Uygulama içi kısayollar
 				</SectionHeader.Title>
 				<ShortcutFormatHelp type="local" />
 			</div>
 			<SectionHeader.Description>
-				Set keyboard shortcuts that work when the app is in focus. These
-				shortcuts will only trigger when Divit is the active application.
+				Yalnızca Divit öndeyken çalışan kısayollar.
 			</SectionHeader.Description>
 		</SectionHeader.Root>
 		<Button
@@ -36,14 +35,14 @@
 			onclick={() => {
 				resetLocalShortcuts();
 				rpc.notify.success({
-					title: 'Shortcuts reset',
-					description: 'All local shortcuts have been reset to defaults.',
+					title: 'Kısayollar sıfırlandı',
+					description: 'Uygulama içi kısayolların hepsi varsayılana döndü.',
 				});
 			}}
 			class="shrink-0"
 		>
 			<RotateCcw class="size-4" />
-			Reset to defaults
+			Varsayılana döndür
 		</Button>
 	</div>
 

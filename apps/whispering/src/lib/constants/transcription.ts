@@ -21,20 +21,20 @@ export const TRANSCRIPTION = {
 			{
 				name: 'whisper-1',
 				description:
-					"OpenAI's flagship speech-to-text model with multilingual support. Reliable and accurate transcription for a wide variety of use cases.",
-				cost: '$0.36/hour',
+					"OpenAI'ın çok dilli temel modeli. Birçok iş için güvenilir ve doğru.",
+				cost: '$0.36/saat',
 			},
 			{
 				name: 'gpt-4o-transcribe',
 				description:
-					'GPT-4o powered transcription with enhanced understanding and context. Best for complex audio requiring deep comprehension.',
-				cost: '$0.36/hour',
+					'GPT-4o tabanlı; bağlamı daha iyi anlar. Zor ses kayıtları için en iyisi.',
+				cost: '$0.36/saat',
 			},
 			{
 				name: 'gpt-4o-mini-transcribe',
 				description:
-					'Cost-effective GPT-4o mini transcription model. Good balance of performance and cost for standard transcription needs.',
-				cost: '$0.18/hour',
+					'Daha ucuz GPT-4o mini modeli. Sıradan işler için başarım ve fiyat dengesi iyi.',
+				cost: '$0.18/saat',
 			},
 		],
 		capabilities: {
@@ -51,14 +51,14 @@ export const TRANSCRIPTION = {
 			{
 				name: 'whisper-large-v3',
 				description:
-					'Best accuracy (10.3% WER) and full multilingual support, including translation. Recommended for error-sensitive applications requiring multilingual support.',
-				cost: '$0.111/hour',
+					'En yüksek doğruluk (%10,3 kelime hatası) ve çeviri dâhil tam çok dilli destek. Hatanın önemli olduğu işler için önerilir.',
+				cost: '$0.111/saat',
 			},
 			{
 				name: 'whisper-large-v3-turbo',
 				description:
-					'Fast multilingual model with good accuracy (12% WER). Best price-to-performance ratio for multilingual applications.',
-				cost: '$0.04/hour',
+					'Hızlı, çok dilli ve doğruluğu iyi (%12 kelime hatası). Fiyatına göre en iyi seçenek.',
+				cost: '$0.04/saat',
 			},
 		],
 		capabilities: {
@@ -75,30 +75,31 @@ export const TRANSCRIPTION = {
 			{
 				name: 'scribe_v3',
 				description:
-					'Latest flagship transcription model. Makes 27% fewer word errors than Scribe v2 across 102 languages, with better speaker labels. Supports no-verbatim mode, keyterm prompting, and entity detection.',
-				cost: '$0.20/hour',
+					"En yeni model. 102 dilde Scribe v2'den %27 daha az kelime hatası yapar, konuşmacıları daha iyi ayırır. Dolgu sözlerini çıkarmayı, anahtar sözcük ipucunu ve varlık tanımayı destekler.",
+				cost: '$0.20/saat',
 			},
 			{
 				name: 'scribe_v2',
 				description:
-					'Previous flagship transcription model. Features speaker diarization, entity detection, keyterm prompting, and no-verbatim mode across 90+ languages.',
-				cost: '$0.20/hour',
+					"Bir önceki ana model. 90'dan fazla dilde konuşmacı ayırma, varlık tanıma, anahtar sözcük ipucu ve dolgu sözlerini çıkarma sunar.",
+				cost: '$0.20/saat',
 			},
 			{
 				name: 'scribe_v1',
 				description:
-					'Previous generation transcription model with 96.7% accuracy for English. Supports 99 languages with word-level timestamps and speaker diarization.',
-				cost: '$0.40/hour',
+					'Önceki kuşak model; İngilizcede %96,7 doğruluk. 99 dil, sözcük düzeyinde zaman damgası ve konuşmacı ayırma.',
+				cost: '$0.40/saat',
 			},
 			{
 				name: 'scribe_v1_experimental',
 				description:
-					'Experimental version of Scribe with latest features and improvements. May include cutting-edge capabilities but with potential instability.',
-				cost: '$0.40/hour',
+					"Scribe'ın deneme sürümü. En yeni özellikleri içerebilir ama kararsız çalışabilir.",
+				cost: '$0.40/saat',
 			},
 		],
 		capabilities: {
-			supportsPrompt: true,
+			// Its API takes no free text hint: the setting isn't sent
+			supportsPrompt: false,
 			supportsTemperature: true,
 			supportsLanguage: true,
 		},

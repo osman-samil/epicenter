@@ -53,9 +53,9 @@
 		}
 
 		confirmationDialog.open({
-			title: 'Unsaved changes',
-			description: 'You have unsaved changes. Are you sure you want to leave?',
-			confirm: { text: 'Leave' },
+			title: 'Saklanmamış değişiklikler',
+			description: 'Değişiklikleriniz saklanmadı. Yine de çıkılsın mı?',
+			confirm: { text: 'Çık' },
 			onConfirm: () => {
 				workingCopy = transformation;
 				workingSteps = transformationSteps.getByTransformationId(
@@ -74,8 +74,8 @@
 		);
 
 		rpc.notify.success({
-			title: 'Updated transformation!',
-			description: 'Your transformation has been updated successfully.',
+			title: 'Dönüşüm güncellendi',
+			description: 'Değişiklikler saklandı.',
 		});
 		isDialogOpen = false;
 	}
@@ -86,7 +86,7 @@
 		{#snippet child({ props })}
 			<Button
 				{...props}
-				tooltip="Edit transformation, test transformation, and view run history"
+				tooltip="Dönüşümü düzenle, dene ve geçmişini gör"
 				variant="ghost"
 				class={className}
 			>
@@ -113,7 +113,7 @@
 		}}
 	>
 		<Modal.Header>
-			<Modal.Title>Transformation Settings</Modal.Title>
+			<Modal.Title>Dönüşüm ayarları</Modal.Title>
 			<Separator />
 		</Modal.Header>
 
@@ -134,16 +134,16 @@
 			<Button
 				onclick={() => {
 					confirmationDialog.open({
-						title: 'Delete transformation',
-						description: 'Are you sure? This action cannot be undone.',
-						confirm: { text: 'Delete', variant: 'destructive' },
+						title: 'Dönüşüm silinsin mi?',
+						description: 'Bu işlem geri alınamaz.',
+						confirm: { text: 'Sil', variant: 'destructive' },
 						onConfirm: () => {
 							transformations.delete(transformation.id);
 							isDialogOpen = false;
 							rpc.notify.success({
-								title: 'Deleted transformation!',
+								title: 'Dönüşüm silindi',
 								description:
-									'Your transformation has been deleted successfully.',
+									'Dönüşüm kalıcı olarak silindi.',
 							});
 						},
 					});
@@ -151,18 +151,18 @@
 				variant="destructive"
 			>
 				<TrashIcon class="size-4" />
-				Delete
+				Sil
 			</Button>
 			<div class="flex items-center gap-2">
 				<MarkTransformationActiveButton {transformation} />
 				<Button variant="outline" onclick={() => promptUserConfirmLeave()}>
-					Close
+					Kapat
 				</Button>
 				<Button
 					onclick={() => saveTransformation()}
 					disabled={!isWorkingCopyDirty}
 				>
-					Save
+					Kaydet
 				</Button>
 			</div>
 		</Modal.Footer>

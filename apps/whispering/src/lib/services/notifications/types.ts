@@ -21,15 +21,15 @@ import type { Result } from 'wellcrafted/result';
 
 export const NotificationError = defineErrors({
 	SendFailed: ({ cause }: { cause: unknown }) => ({
-		message: `Failed to send notification: ${extractErrorMessage(cause)}`,
+		message: `Bildirim gönderilemedi: ${extractErrorMessage(cause)}`,
 		cause,
 	}),
 	ListActiveFailed: ({ cause }: { cause: unknown }) => ({
-		message: `Failed to retrieve active notifications: ${extractErrorMessage(cause)}`,
+		message: `Etkin bildirimler alınamadı: ${extractErrorMessage(cause)}`,
 		cause,
 	}),
 	RemoveFailed: ({ id, cause }: { id: number; cause: unknown }) => ({
-		message: `Failed to remove notification with id ${id}: ${extractErrorMessage(cause)}`,
+		message: `${id} numaralı bildirim kaldırılamadı: ${extractErrorMessage(cause)}`,
 		id,
 		cause,
 	}),

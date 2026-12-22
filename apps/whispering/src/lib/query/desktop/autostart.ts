@@ -20,7 +20,7 @@ export const autostart = {
 			const { data, error } = await desktopServices.autostart.isEnabled();
 			if (error) {
 				return WhisperingErr({
-					title: '❌ Failed to check autostart status',
+					title: '❌ Otomatik başlatma durumu okunamadı',
 					serviceError: error,
 				});
 			}
@@ -35,7 +35,7 @@ export const autostart = {
 			const { data, error } = await desktopServices.autostart.enable();
 			if (error) {
 				return WhisperingErr({
-					title: '❌ Failed to enable autostart',
+					title: '❌ Otomatik başlatma açılamadı',
 					serviceError: error,
 				});
 			}
@@ -50,7 +50,7 @@ export const autostart = {
 			const { data, error } = await desktopServices.autostart.disable();
 			if (error) {
 				return WhisperingErr({
-					title: '❌ Failed to disable autostart',
+					title: '❌ Otomatik başlatma kapatılamadı',
 					serviceError: error,
 				});
 			}

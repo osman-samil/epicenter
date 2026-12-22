@@ -6,6 +6,12 @@
 
 	type Status = 'completed' | 'failed' | 'running';
 	let { status }: { status: Status } = $props();
+
+	const STATUS_LABELS: Record<Status, string> = {
+		completed: 'Tamamlandı',
+		failed: 'Başarısız',
+		running: 'Çalışıyor',
+	};
 </script>
 
 <Badge
@@ -23,5 +29,5 @@
 	{:else}
 		<Spinner class="size-3" />
 	{/if}
-	{status}
+	{STATUS_LABELS[status]}
 </Badge>

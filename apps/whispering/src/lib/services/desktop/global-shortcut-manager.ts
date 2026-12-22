@@ -28,17 +28,17 @@ import {
 
 const ShortcutError = defineErrors({
 	InvalidFormat: ({ accelerator }: { accelerator: string }) => ({
-		message: `Invalid accelerator format: '${accelerator}'. Must follow Electron accelerator specification.`,
+		message: `Geçersiz kısayol: '${accelerator}'`,
 		accelerator,
 	}),
 	NoKeyCode: () => ({
-		message: 'No valid key code found in pressed keys',
+		message: 'Basılanlar arasında geçerli bir tuş yok',
 	}),
 	MultipleKeyCodes: () => ({
-		message: 'Multiple key codes not allowed in accelerator',
+		message: 'Kısayolda birden çok ana tuş olamaz',
 	}),
 	GeneratedInvalid: ({ accelerator }: { accelerator: string }) => ({
-		message: `Generated invalid accelerator: ${accelerator}`,
+		message: `Oluşan kısayol geçersiz: ${accelerator}`,
 		accelerator,
 	}),
 	RegisterFailed: ({
@@ -48,7 +48,7 @@ const ShortcutError = defineErrors({
 		accelerator: string;
 		cause: unknown;
 	}) => ({
-		message: `Failed to register global shortcut '${accelerator}': ${extractErrorMessage(cause)}`,
+		message: `'${accelerator}' kısayolu ayarlanamadı: ${extractErrorMessage(cause)}`,
 		accelerator,
 		cause,
 	}),
@@ -59,12 +59,12 @@ const ShortcutError = defineErrors({
 		accelerator: string;
 		cause: unknown;
 	}) => ({
-		message: `Failed to unregister global shortcut '${accelerator}': ${extractErrorMessage(cause)}`,
+		message: `'${accelerator}' kısayolu kaldırılamadı: ${extractErrorMessage(cause)}`,
 		accelerator,
 		cause,
 	}),
 	UnregisterAllFailed: ({ cause }: { cause: unknown }) => ({
-		message: `Failed to unregister all global shortcuts: ${extractErrorMessage(cause)}`,
+		message: `Genel kısayollar kaldırılamadı: ${extractErrorMessage(cause)}`,
 		cause,
 	}),
 });

@@ -12,7 +12,7 @@
 	import ShortcutTable from '../keyboard-shortcut-recorder/ShortcutTable.svelte';
 </script>
 
-<svelte:head> <title>Global Shortcuts - Divit</title> </svelte:head>
+<svelte:head> <title>Genel kısayollar - Divit</title> </svelte:head>
 
 {#if window.__TAURI_INTERNALS__}
 	<section>
@@ -25,14 +25,12 @@
 						level={2}
 						class="text-xl tracking-tight sm:text-2xl"
 					>
-						Global Shortcuts
+						Genel kısayollar
 					</SectionHeader.Title>
 					<ShortcutFormatHelp type="global" />
 				</div>
 				<SectionHeader.Description>
-					Set system-wide keyboard shortcuts that work even when Divit is
-					not in focus. These shortcuts will trigger from anywhere on your
-					system.
+					Divit önde değilken de, bilgisayarın her yerinde çalışan kısayollar.
 				</SectionHeader.Description>
 			</SectionHeader.Root>
 			<Button
@@ -42,14 +40,14 @@
 					await desktopRpc.globalShortcuts.unregisterAll();
 					resetGlobalShortcuts();
 					rpc.notify.success({
-						title: 'Shortcuts reset',
-						description: 'All global shortcuts have been reset to defaults.',
+						title: 'Kısayollar sıfırlandı',
+						description: 'Genel kısayolların hepsi varsayılana döndü.',
 					});
 				}}
 				class="shrink-0"
 			>
 				<RotateCcw class="size-4" />
-				Reset to defaults
+				Varsayılana döndür
 			</Button>
 		</div>
 
@@ -63,10 +61,10 @@
 			<Empty.Media>
 				<Layers2Icon class="size-10 text-muted-foreground" />
 			</Empty.Media>
-			<Empty.Title>Global Shortcuts</Empty.Title>
+			<Empty.Title>Genel kısayollar</Empty.Title>
 			<Empty.Description>
-				Global shortcuts allow you to use Divit from any application on
-				your computer. They work in the installed app only.
+				Genel kısayollarla Divit'i her uygulamanın içinden kullanabilirsiniz.
+				Yalnızca kurulu uygulamada çalışır.
 			</Empty.Description>
 		</Empty.Header>
 	</Empty.Root>

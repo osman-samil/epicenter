@@ -13,36 +13,34 @@
 <Field.Group>
 	{#if showBaseUrl}
 		<Field.Field>
-			<Field.Label for="custom-endpoint-base-url"
-				>Custom API Base URL</Field.Label
-			>
+			<Field.Label for="custom-endpoint-base-url">Özel API adresi</Field.Label>
 			<Input
 				id="custom-endpoint-base-url"
-				placeholder="e.g. http://localhost:11434/v1"
+				placeholder="örn. http://localhost:11434/v1"
 				autocomplete="off"
 				bind:value={() => deviceConfig.get('completion.custom.baseUrl'),
 					(value) => deviceConfig.set('completion.custom.baseUrl', value)}
 			/>
 			<Field.Description>
-				Global default URL for OpenAI-compatible endpoints (Ollama, LM Studio,
-				llama.cpp, etc.). Can be overridden per-step in transformations.
+				OpenAI uyumlu servislerin (Ollama, LM Studio, llama.cpp vb.) varsayılan
+				adresi. Dönüşüm adımlarında ayrı ayrı değiştirilebilir.
 			</Field.Description>
 		</Field.Field>
 	{/if}
 
 	<Field.Field>
-		<Field.Label for="custom-endpoint-api-key">Custom API Key</Field.Label>
+		<Field.Label for="custom-endpoint-api-key">Özel API anahtarı</Field.Label>
 		<Input
 			id="custom-endpoint-api-key"
 			type="password"
-			placeholder="Leave empty if not required"
+			placeholder="Gerekmiyorsa boş bırakın"
 			autocomplete="off"
 			bind:value={() => deviceConfig.get('apiKeys.custom'),
 				(value) => deviceConfig.set('apiKeys.custom', value)}
 		/>
 		<Field.Description>
-			Most local endpoints don't require authentication. Only enter a key if
-			your endpoint requires it.
+			Yerel servislerin çoğu anahtar istemez. Yalnızca servisiniz istiyorsa
+			girin.
 		</Field.Description>
 	</Field.Field>
 </Field.Group>

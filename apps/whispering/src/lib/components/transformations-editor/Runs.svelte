@@ -10,6 +10,7 @@
 	import PlayIcon from '@lucide/svelte/icons/play';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import { format } from 'date-fns';
+	import { tr } from 'date-fns/locale';
 	import CopyablePre from '$lib/components/copyable/CopyablePre.svelte';
 	import TextPreviewDialog from '$lib/components/copyable/TextPreviewDialog.svelte';
 	import { rpc } from '$lib/query';
@@ -28,7 +29,7 @@
 	}
 
 	function formatDate(dateStr: string) {
-		return format(new Date(dateStr), 'MMM d, yyyy h:mm a');
+		return format(new Date(dateStr), 'd MMM yyyy HH:mm', { locale: tr });
 	}
 </script>
 
@@ -36,9 +37,9 @@
 	<Empty.Root class="h-full">
 		<Empty.Header>
 			<Empty.Media variant="icon"> <PlayIcon /> </Empty.Media>
-			<Empty.Title>No runs yet</Empty.Title>
+			<Empty.Title>Henüz çalıştırılmadı</Empty.Title>
 			<Empty.Description>
-				When you run a transformation, the results will appear here.
+				Dönüşümü çalıştırdığınızda sonuçlar burada görünür.
 			</Empty.Description>
 		</Empty.Header>
 	</Empty.Root>
@@ -50,34 +51,34 @@
 				size="sm"
 				onclick={() => {
 					confirmationDialog.open({
-						title: 'Clear all transformation runs?',
-						description: `This will permanently delete all ${runs.length} run${runs.length !== 1 ? 's' : ''} from this history. This action cannot be undone.`,
-						confirm: { text: 'Delete All', variant: 'destructive' },
+						title: 'Çalıştırma geçmişi silinsin mi?',
+						description: `Geçmişteki ${runs.length} çalıştırma kalıcı olarak silinir. Bu işlem geri alınamaz.`,
+						confirm: { text: 'Hepsini sil', variant: 'destructive' },
 						onConfirm: () => {
 							for (const run of runs) {
 						transformationRuns.delete(run.id);
 							}
 							rpc.notify.success({
-								title: `${runs.length} run${runs.length !== 1 ? 's' : ''} deleted successfully`,
-								description: 'All transformation runs have been deleted.',
+								title: 'Çalıştırma geçmişi silindi',
+								description: 'Eski sonuçların hepsi kaldırıldı.',
 							});
 						},
 					});
 				}}
 			>
 				<Trash2 class="size-4" />
-				Clear All Runs
+				Geçmişi sil
 			</Button>
 		</div>
 		<div class="h-full overflow-y-auto px-2">
 			<Table.Root>
 				<Table.Header>
 					<Table.Row>
-						<Table.Head>Expand</Table.Head>
-						<Table.Head>Status</Table.Head>
-						<Table.Head>Started</Table.Head>
-						<Table.Head>Completed</Table.Head>
-						<Table.Head class="text-right">Actions</Table.Head>
+						<Table.Head>Genişlet</Table.Head>
+						<Table.Head>Durum</Table.Head>
+						<Table.Head>Başladı</Table.Head>
+						<Table.Head>Bitti</Table.Head>
+						<Table.Head class="text-right">İşlemler</Table.Head>
 					</Table.Row>
 				</Table.Header>
 				<Table.Body>
@@ -106,18 +107,18 @@
 								<Button
 									variant="ghost"
 									size="icon"
-									tooltip="Delete run"
+									tooltip="Çalıştırmayı sil"
 									onclick={() => {
 										confirmationDialog.open({
-											title: 'Delete transformation run?',
-											description: `This will permanently delete the run from ${formatDate(run.startedAt)}. This action cannot be undone.`,
-											confirm: { text: 'Delete', variant: 'destructive' },
+											title: 'Bu çalıştırma silinsin mi?',
+											description: `${formatDate(run.startedAt)} tarihli çalıştırma kalıcı olarak silinir. Bu işlem geri alınamaz.`,
+											confirm: { text: 'Sil', variant: 'destructive' },
 										onConfirm: () => {
 						transformationRuns.delete(run.id);
 											rpc.notify.success({
-												title: 'Run deleted successfully',
+												title: 'Çalıştırma silindi',
 												description:
-													'Your transformation run has been deleted.',
+													'Sonucu da geçmişten kaldırıldı.',
 											});
 										},
 										});
@@ -132,28 +133,28 @@
 							{@const stepRuns = transformationStepRuns.getByRunId(run.id)}
 							<Table.Row>
 								<Table.Cell class="space-y-4 p-4" colspan={5}>
-									<Label class="text-sm font-medium">Input</Label>
+									<Label class="text-sm font-medium">Giriş metni</Label>
 									<CopyablePre variant="text" copyableText={run.input} />
 
 									{#if run.status === 'completed'}
-										<Label class="text-sm font-medium">Output</Label>
+										<Label class="text-sm font-medium">Sonuç</Label>
 										<CopyablePre variant="text" copyableText={run.output} />
 									{:else if run.status === 'failed'}
-										<Label class="text-sm font-medium">Error</Label>
+										<Label class="text-sm font-medium">Hata</Label>
 										<CopyablePre variant="error" copyableText={run.error} />
 									{/if}
 									{#if stepRuns.length > 0}
 										<div class="flex flex-col gap-2">
-											<Label class="text-sm font-medium">Steps</Label>
+											<Label class="text-sm font-medium">Adımlar</Label>
 											<Card.Root>
 												<Table.Root>
 													<Table.Header>
 														<Table.Row>
-															<Table.Head>Status</Table.Head>
-															<Table.Head>Started</Table.Head>
-															<Table.Head>Completed</Table.Head>
-															<Table.Head>Input</Table.Head>
-															<Table.Head>Output</Table.Head>
+															<Table.Head>Durum</Table.Head>
+															<Table.Head>Başladı</Table.Head>
+															<Table.Head>Bitti</Table.Head>
+															<Table.Head>Giriş</Table.Head>
+															<Table.Head>Sonuç</Table.Head>
 														</Table.Row>
 													</Table.Header>
 													<Table.Body>
@@ -174,8 +175,8 @@
 																	<TextPreviewDialog
 																		id={viewTransition.stepRun(stepRun.id)
 																			.input}
-																		title="Step Input"
-																		label="step input"
+																		title="Adımın girişi"
+																		label="Adımın girişi"
 																		text={stepRun.input}
 																	/>
 																</Table.Cell>
@@ -184,16 +185,16 @@
 																		<TextPreviewDialog
 																			id={viewTransition.stepRun(stepRun.id)
 																				.output}
-																			title="Step Output"
-																			label="step output"
+																			title="Adımın sonucu"
+																			label="Adımın sonucu"
 																			text={stepRun.output}
 																		/>
 																	{:else if stepRun.status === 'failed'}
 																		<TextPreviewDialog
 																			id={viewTransition.stepRun(stepRun.id)
 																				.error}
-																			title="Step Error"
-																			label="step error"
+																			title="Adımın hatası"
+																			label="Adımın hatası"
 																			text={stepRun.error}
 																		/>
 																	{/if}

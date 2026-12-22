@@ -19,7 +19,7 @@
 				{...props}
 				variant="ghost"
 				size="icon"
-				tooltip="View Transformation Runs"
+				tooltip="Dönüşüm geçmişini göster"
 			>
 				<HistoryIcon class="size-4" />
 			</Button>
@@ -27,14 +27,14 @@
 	</Modal.Trigger>
 	<Modal.Content class="sm:max-w-4xl">
 		<Modal.Header>
-			<Modal.Title>Transformation Runs</Modal.Title>
+			<Modal.Title>Dönüşüm geçmişi</Modal.Title>
 			<Modal.Description>
-				View all transformation runs for this recording
+				Bu kayıtta çalıştırılan bütün dönüşümler
 			</Modal.Description>
 		</Modal.Header>
 		<div class="max-h-[60vh] overflow-y-auto"><Runs {runs} /></div>
 		<Modal.Footer>
-			<Button variant="outline" onclick={() => (isOpen = false)}>Close</Button>
+			<Button variant="outline" onclick={() => (isOpen = false)}>Kapat</Button>
 		</Modal.Footer>
 	</Modal.Content>
 </Modal.Root>

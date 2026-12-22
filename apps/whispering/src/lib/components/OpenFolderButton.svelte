@@ -64,8 +64,9 @@
 			},
 			catch: (error) => {
 				rpc.notify.error({
-					title: 'Failed to open folder',
-					description: error instanceof Error ? error.message : 'Unknown error',
+					title: 'Klasör açılamadı',
+					description:
+						error instanceof Error ? error.message : 'Bilinmeyen hata',
 				});
 				return Ok(undefined);
 			},

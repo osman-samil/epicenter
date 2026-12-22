@@ -81,10 +81,9 @@
 
 <div class="flex flex-col gap-6 overflow-y-auto h-full px-2">
 	<SectionHeader.Root>
-		<SectionHeader.Title>Configuration</SectionHeader.Title>
+		<SectionHeader.Title>Dönüşüm ayarları</SectionHeader.Title>
 		<SectionHeader.Description>
-			Configure the title, description, and steps for how your transformation
-			will process your text
+			Dönüşümün başlığını, açıklamasını ve metni işleyecek adımları ayarlayın
 		</SectionHeader.Description>
 	</SectionHeader.Root>
 
@@ -92,7 +91,7 @@
 
 	<section class="space-y-4">
 		<Field.Field>
-			<Field.Label for="title">Title</Field.Label>
+			<Field.Label for="title">Başlık</Field.Label>
 			<Input
 				id="title"
 				value={transformation.title}
@@ -102,14 +101,14 @@
 						title: e.currentTarget.value,
 					};
 				}}
-				placeholder="e.g., Format Meeting Notes"
+				placeholder="örn. Toplantı notlarını düzenle"
 			/>
 			<Field.Description>
-				A clear, concise name that describes what this transformation does
+				Dönüşümün ne yaptığını anlatan kısa bir ad
 			</Field.Description>
 		</Field.Field>
 		<Field.Field>
-			<Field.Label for="description">Description</Field.Label>
+			<Field.Label for="description">Açıklama</Field.Label>
 			<Textarea
 				id="description"
 				value={transformation.description}
@@ -119,11 +118,10 @@
 						description: e.currentTarget.value,
 					};
 				}}
-				placeholder="e.g., Converts meeting transcripts into bullet points and highlights action items"
+				placeholder="örn. Toplantı metnini maddelere böler, yapılacakları öne çıkarır"
 			/>
 			<Field.Description>
-				Describe what this transformation does, its purpose, and how it will be
-				used
+				Dönüşümün ne yaptığını ve nerede kullanılacağını yazın
 			</Field.Description>
 		</Field.Field>
 	</section>
@@ -131,13 +129,13 @@
 	<Separator />
 
 	<section class="space-y-6">
-		<h3 class="font-medium">Processing Steps</h3>
+		<h3 class="font-medium">İşlem adımları</h3>
 		{#if steps.length === 0}
 			<Alert.Root variant="warning">
-				<Alert.Title>Add your first processing step</Alert.Title>
+				<Alert.Title>İlk adımı ekleyin</Alert.Title>
 				<Alert.Description>
-					Each step will process your transcribed text in sequence. Start by
-					adding a step below to define how your text should be transformed.
+					Adımlar metni sırayla işler. Metnin nasıl dönüşeceğini belirlemek için
+					aşağıdan bir adım ekleyin.
 				</Alert.Description>
 			</Alert.Root>
 		{/if}
@@ -151,7 +149,9 @@
 					<Card.Header class="space-y-4">
 						<div class="flex items-center justify-between">
 							<div class="flex items-center gap-3">
-								<Card.Title class="text-xl"> Step {index + 1}: </Card.Title>
+								<Card.Title class="shrink-0 text-xl"
+									>{index + 1}. adım:</Card.Title
+								>
 								<Select.Root
 									type="single"
 									bind:value={() => step.type,
@@ -162,7 +162,7 @@
 										}}
 								>
 									<Select.Trigger id="step-type" class="h-8">
-										{stepTypeLabel(step.type) ?? 'Select a step type'}
+										{stepTypeLabel(step.type) ?? 'Adım türü seçin'}
 									</Select.Trigger>
 									<Select.Content>
 										{#each TRANSFORMATION_STEP_TYPE_OPTIONS as item}
@@ -173,7 +173,7 @@
 							</div>
 							<div class="flex items-center gap-2">
 								<Button
-									tooltip="Duplicate step"
+									tooltip="Adımı çoğalt"
 									variant="ghost"
 									size="icon"
 									class="size-8"
@@ -182,7 +182,7 @@
 									<CopyIcon class="size-4" />
 								</Button>
 								<Button
-									tooltip="Delete step"
+									tooltip="Adımı sil"
 									variant="ghost"
 									size="icon"
 									class="size-8"
@@ -195,8 +195,8 @@
 						{#if step.type === 'prompt_transform'}
 							<Card.Description>
 								{index === 0
-									? `Use '{{input}}' to refer to the original text`
-									: `Use '{{input}}' to refer to the text from step ${index}`}
+									? "Asıl metni kullanmak için '{{input}}' yazın"
+									: `${index}. adımdan gelen metni kullanmak için '{{input}}' yazın`}
 							</Card.Description>
 						{/if}
 					</Card.Header>
@@ -205,32 +205,34 @@
 							<div class="space-y-6">
 								<div class="grid grid-cols-1 md:grid-cols-2 gap-4">
 									<Field.Field>
-										<Field.Label for="findText">Find Text</Field.Label>
+										<Field.Label for="findText">Aranacak metin</Field.Label>
 										<Input
 											id="findText"
 											value={step.findText}
 											oninput={(e) => {
 												updateStep(index, { findText: e.currentTarget.value });
 											}}
-											placeholder="Text or pattern to search for in the transcript"
+											placeholder="Metinde aranacak söz ya da kalıp"
 										/>
 									</Field.Field>
 									<Field.Field>
-										<Field.Label for="replaceText">Replace Text</Field.Label>
+										<Field.Label for="replaceText"
+											>Yerine yazılacak metin</Field.Label
+										>
 										<Input
 											id="replaceText"
 											value={step.replaceText}
 											oninput={(e) => {
 												updateStep(index, { replaceText: e.currentTarget.value });
 											}}
-											placeholder="Text to use as the replacement"
+											placeholder="Bulunanın yerine geçecek metin"
 										/>
 									</Field.Field>
 								</div>
 								<Accordion.Root type="single" class="w-full">
 									<Accordion.Item class="border-none" value="advanced">
 										<Accordion.Trigger class="text-sm">
-											Advanced Options
+											Gelişmiş seçenekler
 										</Accordion.Trigger>
 										<Accordion.Content>
 											<Field.Field orientation="horizontal">
@@ -242,10 +244,11 @@
 													}}
 												/>
 												<Field.Content>
-													<Field.Label for="useRegex">Use Regex</Field.Label>
+													<Field.Label for="useRegex"
+														>Düzenli ifade (regex) kullan</Field.Label
+													>
 													<Field.Description>
-														Enable advanced pattern matching using regular
-														expressions (for power users)
+														Aramayı düzenli ifadeyle yapar (ileri düzey)
 													</Field.Description>
 												</Field.Content>
 											</Field.Field>
@@ -257,7 +260,7 @@
 							<div class="space-y-6">
 								<div class="grid grid-cols-1 md:grid-cols-2 gap-4">
 									<Field.Field>
-										<Field.Label for="inferenceProvider">Provider</Field.Label>
+										<Field.Label for="inferenceProvider">Servis</Field.Label>
 										<Select.Root
 											type="single"
 											bind:value={() => step.inferenceProvider,
@@ -268,7 +271,7 @@
 												}}
 										>
 											<Select.Trigger id="inferenceProvider" class="w-full">
-												{providerLabel(step.inferenceProvider) ?? 'Select a provider'}
+												{providerLabel(step.inferenceProvider) ?? 'Servis seçin'}
 											</Select.Trigger>
 											<Select.Content>
 												{#each INFERENCE_PROVIDER_OPTIONS as item}
@@ -291,7 +294,7 @@
 													}}
 											>
 												<Select.Trigger id="openaiModel" class="w-full">
-													{step.openaiModel || 'Select a model'}
+													{step.openaiModel || 'Model seçin'}
 												</Select.Trigger>
 												<Select.Content>
 													{#each INFERENCE.OpenAI.models as model}
@@ -313,7 +316,7 @@
 													}}
 											>
 												<Select.Trigger id="groqModel" class="w-full">
-													{step.groqModel || 'Select a model'}
+													{step.groqModel || 'Model seçin'}
 												</Select.Trigger>
 												<Select.Content>
 													{#each INFERENCE.Groq.models as model}
@@ -335,7 +338,7 @@
 													}}
 											>
 												<Select.Trigger id="anthropicModel" class="w-full">
-													{step.anthropicModel || 'Select a model'}
+													{step.anthropicModel || 'Model seçin'}
 												</Select.Trigger>
 												<Select.Content>
 													{#each INFERENCE.Anthropic.models as model}
@@ -357,7 +360,7 @@
 													}}
 											>
 												<Select.Trigger id="googleModel" class="w-full">
-													{step.googleModel || 'Select a model'}
+													{step.googleModel || 'Model seçin'}
 												</Select.Trigger>
 												<Select.Content>
 													{#each INFERENCE.Google.models as model}
@@ -375,14 +378,14 @@
 												oninput={(e) => {
 													updateStep(index, { openrouterModel: e.currentTarget.value });
 												}}
-												placeholder="Enter model name"
+												placeholder="Model adını girin"
 											/>
 										</Field.Field>
 									{:else if step.inferenceProvider === 'Custom'}
 										<div class="space-y-4">
 											<Field.Field>
 												<Field.Label for="customBaseUrl"
-													>API Base URL</Field.Label
+													>API adresi</Field.Label
 												>
 												<Input
 													id="customBaseUrl"
@@ -393,8 +396,8 @@
 													placeholder="http://localhost:11434/v1"
 												/>
 												<Field.Description>
-													Overrides the default URL from Settings. Useful when
-													this step needs a different local model server.
+													Ayarlardaki varsayılan adresin yerine geçer. Bu adım
+													başka bir yerel sunucu kullanacaksa işe yarar.
 												</Field.Description>
 											</Field.Field>
 											<Field.Field>
@@ -408,8 +411,8 @@
 													placeholder="llama3.2"
 												/>
 												<Field.Description>
-													Enter the exact model name as it appears in your local
-													service (e.g., run
+													Modelin yerel servisinizdeki tam adını girin (görmek
+													için:
 													<code class="bg-muted px-1 rounded"
 														>ollama list</code
 													>).
@@ -421,7 +424,7 @@
 
 								<Field.Field>
 									<Field.Label for="systemPromptTemplate"
-										>System Prompt Template</Field.Label
+										>Sistem istemi</Field.Label
 									>
 									<Textarea
 										id="systemPromptTemplate"
@@ -429,12 +432,12 @@
 										oninput={(e) => {
 											updateStep(index, { systemPromptTemplate: e.currentTarget.value });
 										}}
-										placeholder="Define the AI's role and expertise, e.g., 'You are an expert at formatting meeting notes. Structure the text into clear sections with bullet points.'"
+										placeholder="Yapay zekânın rolünü ve uzmanlığını yazın. Örn. 'Toplantı notlarını düzenlemekte uzmansın. Metni başlıklara ve maddelere böl.'"
 									/>
 								</Field.Field>
 								<Field.Field>
 									<Field.Label for="userPromptTemplate"
-										>User Prompt Template</Field.Label
+										>Kullanıcı istemi</Field.Label
 									>
 									<Textarea
 										id="userPromptTemplate"
@@ -442,13 +445,13 @@
 										oninput={(e) => {
 											updateStep(index, { userPromptTemplate: e.currentTarget.value });
 										}}
-										placeholder="Tell the AI what to do with your text. Use {'{{input}}'} where you want your text to appear, e.g., 'Format this transcript into clear sections: {'{{input}}'}'"
+										placeholder="Yapay zekâya metinle ne yapacağını yazın. Metnin geleceği yere {'{{input}}'} koyun. Örn. 'Bu metni başlıklara böl: {'{{input}}'}'"
 									/>
 									{#if step.userPromptTemplate && !step.userPromptTemplate.includes('{{input}}')}
 										<Field.Description>
 											<span class="text-warning font-semibold">
-												Remember to include {'{{input}}'} in your prompt - this
-												is where your text will be inserted!
+												İsteme {'{{input}}'} eklemeyi unutmayın; metniniz oraya
+												yerleşir!
 											</span>
 										</Field.Description>
 									{/if}
@@ -456,7 +459,7 @@
 								<Accordion.Root type="single" class="w-full">
 									<Accordion.Item class="border-none" value="advanced">
 										<Accordion.Trigger class="text-sm">
-											Advanced Options
+											Gelişmiş seçenekler
 										</Accordion.Trigger>
 										<Accordion.Content>
 											{#if step.inferenceProvider === 'OpenAI'}
@@ -489,8 +492,8 @@
 		>
 			<PlusIcon class="size-4" />
 			{steps.length === 0
-				? 'Add Your First Step'
-				: 'Add Another Step'}
+				? 'İlk adımı ekle'
+				: 'Adım ekle'}
 		</Button>
 	</section>
 </div>

@@ -163,10 +163,10 @@ export function capturesSystemAudio(deviceId: string | null): boolean {
 
 const NO_FALLBACK_MESSAGES: Record<CaptureMode, string> = {
 	microphone:
-		"We couldn't find the selected microphone. Make sure it's connected and try again!",
+		'Seçilen mikrofon bulunamadı. Bağlı olduğundan emin olup yeniden deneyin.',
 	'microphone-and-system':
-		"We couldn't find the selected microphone, and no other microphone is available to record with system audio. Make sure it's connected and try again!",
-	system: "System audio recording isn't available.",
+		'Seçilen mikrofon bulunamadı ve sistem sesiyle birlikte kaydedecek başka mikrofon yok. Bağlı olduğundan emin olup yeniden deneyin.',
+	system: 'Sistem sesi kaydı kullanılamıyor.',
 };
 
 /**
@@ -198,7 +198,7 @@ function acquireDevice({
 		return RecorderError.NoDevice({
 			message: selectedDeviceId
 				? NO_FALLBACK_MESSAGES[mode]
-				: "We couldn't find any microphones. Make sure they're connected and try again!",
+				: 'Mikrofon bulunamadı. Bağlı olduğundan emin olup yeniden deneyin.',
 		});
 	}
 
@@ -208,9 +208,8 @@ function acquireDevice({
 
 	if (!selectedDeviceId) {
 		sendStatus({
-			title: '🔍 No Device Selected',
-			description:
-				"No worries! We'll find the best microphone for you automatically...",
+			title: '🔍 Cihaz seçilmemiş',
+			description: 'Uygun mikrofon aranıyor...',
 		});
 		return Ok({
 			outcome: 'fallback',
@@ -220,9 +219,9 @@ function acquireDevice({
 	}
 
 	sendStatus({
-		title: '⚠️ Finding a New Microphone',
+		title: '⚠️ Yeni mikrofon aranıyor',
 		description:
-			"That device isn't available. Let's try another one that records the same sources...",
+			'Seçili cihaz kullanılamıyor. Aynı kaynakları kaydeden başka bir cihaz deneniyor...',
 	});
 	return Ok({
 		outcome: 'fallback',
@@ -264,11 +263,7 @@ export const CpalRecorderServiceLive: RecorderService = {
 	 * @param callbacks - Callback functions for status updates
 	 */
 	startRecording: async (
-		{
-			selectedDeviceId,
-			recordingId,
-			outputFolder,
-		}: CpalRecordingParams,
+		{ selectedDeviceId, recordingId, outputFolder }: CpalRecordingParams,
 		{ sendStatus },
 	): Promise<Result<StartedRecording, RecorderError>> => {
 		const { data: devices, error: enumerateError } = await enumerateDevices();
@@ -286,11 +281,11 @@ export const CpalRecorderServiceLive: RecorderService = {
 
 		// Now initialize recording with the chosen device
 		sendStatus({
-			title: '🎤 Setting Up',
+			title: '🎤 Hazırlanıyor',
 			description:
 				captureModeOf(deviceIdentifier) === 'system'
-					? 'Initializing your recording session and checking system audio access...'
-					: 'Initializing your recording session and checking microphone access...',
+					? 'Kayıt hazırlanıyor, sistem sesine erişim denetleniyor...'
+					: 'Kayıt hazırlanıyor, mikrofona erişim denetleniyor...',
 		});
 
 		const { error: initRecordingSessionError } = await invoke(
@@ -311,9 +306,8 @@ export const CpalRecorderServiceLive: RecorderService = {
 		}
 
 		sendStatus({
-			title: '🎙️ Starting Recording',
-			description:
-				'Recording session initialized, now starting to capture audio...',
+			title: '🎙️ Kayıt başlıyor',
+			description: 'Her şey hazır, ses alınmaya başlanıyor...',
 		});
 		const { error: startRecordingError } = await invoke<void>(
 			'start_recording',
@@ -357,7 +351,7 @@ export const CpalRecorderServiceLive: RecorderService = {
 		// here means a broken reply; its file is named so it can be found
 		if (audioRecording.recordingId !== recordingId) {
 			return RecorderError.StopFailed({
-				cause: `Expected recording ${recordingId}, but recording ${audioRecording.recordingId} was stopped (file: ${filePath ?? 'unknown'})`,
+				cause: `Beklenen kayıt ${recordingId}, durdurulan kayıt ${audioRecording.recordingId} (dosya: ${filePath ?? 'bilinmiyor'})`,
 			});
 		}
 		// Desktop recorder should always write to a file
@@ -421,9 +415,8 @@ export const CpalRecorderServiceLive: RecorderService = {
 		}
 
 		sendStatus({
-			title: '🛑 Cancelling',
-			description:
-				'Safely stopping your recording and cleaning up resources...',
+			title: '🛑 İptal ediliyor',
+			description: 'Kayıt durduruluyor ve temizleniyor...',
 		});
 
 		// Fails if the recording file could not be deleted, or if another

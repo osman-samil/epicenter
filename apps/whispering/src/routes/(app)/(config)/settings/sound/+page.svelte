@@ -4,19 +4,19 @@
 	import { settings } from '$lib/state/settings.svelte';
 </script>
 
-<svelte:head> <title>Sound Settings - Divit</title> </svelte:head>
+<svelte:head> <title>Ses ayarları - Divit</title> </svelte:head>
 
 <Field.Set>
-	<Field.Legend>Sound</Field.Legend>
+	<Field.Legend>Sesler</Field.Legend>
 	<Field.Description>
-		Configure your Divit sound preferences.
+		Hangi durumlarda ses çalınacağını seçin.
 	</Field.Description>
 	<Field.Separator />
 	<Field.Group>
 		<Field.Set>
-			<Field.Legend variant="label">Manual Recording Sounds</Field.Legend>
+			<Field.Legend variant="label">Elle kayıt</Field.Legend>
 			<Field.Description>
-				Configure sounds for manual recording events.
+				Kaydı elle başlatıp durdururken çalan sesler.
 			</Field.Description>
 			<Field.Group>
 				<Field.Field orientation="horizontal">
@@ -26,7 +26,7 @@
 							(v) => settings.set('sound.manualStart', v)}
 					/>
 					<Field.Label for="sound.playOn.manual-start">
-						Play sound when starting manual recording
+						Kayıt başlayınca ses çal
 					</Field.Label>
 				</Field.Field>
 
@@ -37,7 +37,7 @@
 							(v) => settings.set('sound.manualStop', v)}
 					/>
 					<Field.Label for="sound.playOn.manual-stop">
-						Play sound when stopping manual recording
+						Kayıt durunca ses çal
 					</Field.Label>
 				</Field.Field>
 
@@ -48,7 +48,7 @@
 							(v) => settings.set('sound.manualCancel', v)}
 					/>
 					<Field.Label for="sound.playOn.manual-cancel">
-						Play sound when canceling manual recording
+						Kayıt iptal edilince ses çal
 					</Field.Label>
 				</Field.Field>
 			</Field.Group>
@@ -57,9 +57,9 @@
 		<Field.Separator />
 
 		<Field.Set>
-			<Field.Legend variant="label">VAD Recording Sounds</Field.Legend>
+			<Field.Legend variant="label">Sesle kayıt</Field.Legend>
 			<Field.Description>
-				Configure sounds for voice-activated detection events.
+				Konuşmayla başlayan kayıtta çalan sesler.
 			</Field.Description>
 			<Field.Group>
 				<Field.Field orientation="horizontal">
@@ -69,7 +69,7 @@
 							(v) => settings.set('sound.vadStart', v)}
 					/>
 					<Field.Label for="sound.playOn.vad-start">
-						Play sound when starting VAD recording session
+						Sesle kayıt açılınca ses çal
 					</Field.Label>
 				</Field.Field>
 
@@ -80,7 +80,7 @@
 							(v) => settings.set('sound.vadCapture', v)}
 					/>
 					<Field.Label for="sound.playOn.vad-capture">
-						Play sound on VAD capture
+						Konuşma kaydedilince ses çal
 					</Field.Label>
 				</Field.Field>
 
@@ -91,7 +91,7 @@
 							(v) => settings.set('sound.vadStop', v)}
 					/>
 					<Field.Label for="sound.playOn.vad-stop">
-						Play sound when stopping VAD recording session
+						Sesle kayıt kapanınca ses çal
 					</Field.Label>
 				</Field.Field>
 			</Field.Group>
@@ -100,9 +100,9 @@
 		<Field.Separator />
 
 		<Field.Set>
-			<Field.Legend variant="label">Completion Sounds</Field.Legend>
+			<Field.Legend variant="label">İş bitince</Field.Legend>
 			<Field.Description>
-				Configure sounds for transcription and transformation completion.
+				Metin ya da dönüşüm hazır olunca çalan sesler.
 			</Field.Description>
 			<Field.Group>
 				<Field.Field orientation="horizontal">
@@ -112,7 +112,7 @@
 							(v) => settings.set('sound.transcriptionComplete', v)}
 					/>
 					<Field.Label for="play-sound-transcription">
-						Play sound after transcription
+						Metin hazır olunca ses çal
 					</Field.Label>
 				</Field.Field>
 
@@ -123,7 +123,7 @@
 							(v) => settings.set('sound.transformationComplete', v)}
 					/>
 					<Field.Label for="play-sound-transformation">
-						Play sound after transformation
+						Dönüşüm bitince ses çal
 					</Field.Label>
 				</Field.Field>
 			</Field.Group>

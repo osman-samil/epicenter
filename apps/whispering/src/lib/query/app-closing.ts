@@ -118,6 +118,6 @@ export function releaseAppClosing() {
 
 /** What someone who tries to start something meanwhile is told */
 export const APP_CLOSING_NOTICE = {
-	title: '⏳ Installing an update',
-	description: 'Divit is about to restart. Try again after that.',
+	title: '⏳ Güncelleme kuruluyor',
+	description: 'Divit yeniden başlamak üzere. Ondan sonra yeniden deneyin.',
 } as const;

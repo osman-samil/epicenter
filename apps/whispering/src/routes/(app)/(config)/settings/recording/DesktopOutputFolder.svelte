@@ -33,7 +33,7 @@
 		const selected = await open({
 			directory: true,
 			multiple: false,
-			title: 'Select Recording Output Folder',
+			title: 'Kayıt klasörü seçin',
 		});
 
 		if (selected) deviceConfig.set('recording.cpal.outputFolder', selected);
@@ -50,14 +50,15 @@
 					deviceConfig.get('recording.cpal.outputFolder') ??
 					defaultRecordingsFolder;
 				if (!folderPath) {
-					throw new Error('No output folder configured');
+					throw new Error('Kayıt klasörü ayarlanmamış');
 				}
 				await openPath(folderPath);
 			},
 			catch: (error) => {
 				rpc.notify.error({
-					title: 'Failed to open folder',
-					description: error instanceof Error ? error.message : 'Unknown error',
+					title: 'Klasör açılamadı',
+					description:
+						error instanceof Error ? error.message : 'Bilinmeyen hata',
 				});
 				return Ok(undefined);
 			},
@@ -67,13 +68,13 @@
 
 <div class="flex items-center gap-2">
 	{#if displayPath === null}
-		<Input type="text" placeholder="Loading..." disabled class="flex-1" />
+		<Input type="text" placeholder="Yükleniyor..." disabled class="flex-1" />
 	{:else}
 		<Input type="text" value={displayPath} readonly class="flex-1" />
 	{/if}
 
 	<Button
-		tooltip="Select output folder"
+		tooltip="Klasör seç"
 		variant="outline"
 		size="icon"
 		onclick={selectOutputFolder}
@@ -82,7 +83,7 @@
 	</Button>
 
 	<Button
-		tooltip="Open output folder"
+		tooltip="Klasörü aç"
 		variant="outline"
 		size="icon"
 		onclick={openOutputFolder}
@@ -93,7 +94,7 @@
 
 	{#if deviceConfig.get('recording.cpal.outputFolder')}
 		<Button
-			tooltip="Reset to default folder"
+			tooltip="Varsayılan klasöre dön"
 			variant="outline"
 			size="icon"
 			onclick={() => {

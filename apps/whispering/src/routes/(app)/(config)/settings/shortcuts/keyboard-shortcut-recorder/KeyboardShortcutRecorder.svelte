@@ -18,7 +18,7 @@
 
 	const {
 		title,
-		placeholder = 'Press a key combination',
+		placeholder = 'Tuşlara basın',
 		autoFocus = true,
 		rawKeyCombination,
 		keyRecorder,
@@ -49,10 +49,10 @@
 			onclick={() => keyRecorder.clear()}
 		>
 			<XIcon class="size-4" />
-			<span class="sr-only">Clear shortcut</span>
+			<span class="sr-only">Kısayolu sil</span>
 		</Button>
 	{:else}
-		<span class="text-sm text-muted-foreground">Not set</span>
+		<span class="text-sm text-muted-foreground">Ayarlanmadı</span>
 	{/if}
 
 	<Popover.Root
@@ -71,9 +71,9 @@
 		<Popover.Trigger>
 			<Button variant="ghost" size="sm" class="h-8 font-normal">
 				{#if rawKeyCombination}
-					<span class="text-xs">Set shortcut</span>
+					<span class="text-xs">Kısayol ayarla</span>
 				{:else}
-					<span class="text-xs text-muted-foreground">+ Add</span>
+					<span class="text-xs text-muted-foreground">+ Ekle</span>
 				{/if}
 			</Button>
 		</Popover.Trigger>
@@ -92,9 +92,9 @@
 					<h4 class="mb-1 text-sm font-medium leading-none">{title}</h4>
 					<p class="text-xs text-muted-foreground">
 						{#if isManualMode}
-							Enter shortcut manually (e.g., ctrl+shift+a)
+							Kısayolu elle yazın (örn. ctrl+shift+a)
 						{:else}
-							Click to record or edit manually
+							Tuşlara basmak ya da elle yazmak için tıklayın
 						{/if}
 					</p>
 				</div>
@@ -127,8 +127,8 @@
 						}}
 						tabindex="0"
 						aria-label={keyRecorder.isListening
-							? 'Recording keyboard shortcut'
-							: 'Click to record keyboard shortcut'}
+							? 'Kısayol tuşları bekleniyor'
+							: 'Kısayol ayarlamak için tıklayın'}
 					>
 						<div class="flex w-full items-center justify-between">
 							<div
@@ -155,8 +155,10 @@
 								aria-live="polite"
 							>
 								<div class="flex flex-col items-center gap-1 px-4 py-2">
-									<p class="text-sm font-medium">Press key combination</p>
-									<p class="text-xs text-muted-foreground">Esc to cancel</p>
+									<p class="text-sm font-medium">Tuşlara basın</p>
+									<p class="text-xs text-muted-foreground">
+										Vazgeçmek için Esc
+									</p>
 								</div>
 							</div>
 						{/if}
@@ -171,7 +173,7 @@
 								onclick={() => keyRecorder.clear()}
 							>
 								<XIcon class="size-3" />
-								Clear
+								Sil
 							</Button>
 						{/if}
 						<Button
@@ -185,7 +187,7 @@
 							}}
 						>
 							<Pencil class="size-3" />
-							Edit manually
+							Elle yaz
 						</Button>
 					</div>
 				{:else}
@@ -204,7 +206,7 @@
 					>
 						<Input
 							type="text"
-							placeholder="e.g., ctrl+shift+a"
+							placeholder="örn. ctrl+shift+a"
 							bind:value={manualValue}
 							class="font-mono text-sm"
 							autofocus
@@ -220,7 +222,7 @@
 									manualValue = rawKeyCombination ?? '';
 								}}
 							>
-								Cancel
+								Vazgeç
 							</Button>
 							<Button
 								type="submit"
@@ -228,7 +230,7 @@
 								class="flex-1"
 								disabled={!manualValue}
 							>
-								Save
+								Kaydet
 							</Button>
 						</div>
 					</form>

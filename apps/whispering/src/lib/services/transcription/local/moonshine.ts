@@ -60,8 +60,8 @@ const MOONSHINE_DIR_PATTERN = regex.as<
 export const MOONSHINE_MODELS = [
 	{
 		id: 'moonshine-tiny-en',
-		name: 'Moonshine Tiny (English)',
-		description: 'Fast and efficient English transcription (~28 MB)',
+		name: 'Moonshine Tiny (İngilizce)',
+		description: 'Hızlı ve verimli, yalnızca İngilizce (~28 MB)',
 		size: '~30 MB',
 		sizeBytes: 30_166_481, // encoder + decoder + tokenizer
 		engine: 'moonshine',
@@ -87,8 +87,8 @@ export const MOONSHINE_MODELS = [
 	},
 	{
 		id: 'moonshine-base-en',
-		name: 'Moonshine Base (English)',
-		description: 'Higher accuracy English transcription (~65 MB)',
+		name: 'Moonshine Base (İngilizce)',
+		description: 'Daha doğru, yalnızca İngilizce (~65 MB)',
 		size: '~65 MB',
 		sizeBytes: 64_997_467, // encoder + decoder + tokenizer
 		engine: 'moonshine',
@@ -127,11 +127,11 @@ export const MoonshineTranscriptionServiceLive = {
 		// Pre-validation
 		if (!modelPath) {
 			return WhisperingErr({
-				title: 'Model Directory Required',
-				description: 'Please select a Moonshine model directory in settings.',
+				title: 'Model klasörü gerekli',
+				description: 'Ayarlardan bir Moonshine model klasörü seçin.',
 				action: {
 					type: 'link',
-					label: 'Configure model',
+					label: 'Modeli ayarla',
 					href: '/settings/transcription',
 				},
 			});
@@ -145,11 +145,11 @@ export const MoonshineTranscriptionServiceLive = {
 
 		if (!stats) {
 			return WhisperingErr({
-				title: 'Model Directory Not Found',
-				description: `The model directory "${modelPath}" does not exist.`,
+				title: 'Model klasörü bulunamadı',
+				description: `"${modelPath}" model klasörü yok.`,
 				action: {
 					type: 'link',
-					label: 'Select model',
+					label: 'Model seç',
 					href: '/settings/transcription',
 				},
 			});
@@ -157,12 +157,12 @@ export const MoonshineTranscriptionServiceLive = {
 
 		if (!stats.isDirectory) {
 			return WhisperingErr({
-				title: 'Invalid Model Path',
+				title: 'Model yolu geçersiz',
 				description:
-					'Moonshine models must be directories containing model files.',
+					'Moonshine modeli, model dosyalarını içeren bir klasör olmalı.',
 				action: {
 					type: 'link',
-					label: 'Select model directory',
+					label: 'Model klasörü seç',
 					href: '/settings/transcription',
 				},
 			});
@@ -171,11 +171,12 @@ export const MoonshineTranscriptionServiceLive = {
 		// Validate path ends with moonshine-{variant}-{lang}
 		if (!MOONSHINE_DIR_PATTERN.test(modelPath)) {
 			return WhisperingErr({
-				title: 'Invalid Model Directory Name',
-				description: `Model path must end with moonshine-{variant}-{lang} (e.g., "moonshine-tiny-en", "moonshine-base-en")`,
+				title: 'Model klasörünün adı geçersiz',
+				description:
+					'Model klasörünün adı moonshine-{variant}-{lang} biçiminde bitmeli (örn. "moonshine-tiny-en", "moonshine-base-en")',
 				action: {
 					type: 'link',
-					label: 'Select valid model',
+					label: 'Geçerli model seç',
 					href: '/settings/transcription',
 				},
 			});
@@ -197,7 +198,7 @@ export const MoonshineTranscriptionServiceLive = {
 				const result = MoonshineErrorType(unknownError);
 				if (result instanceof type.errors) {
 					return WhisperingErr({
-						title: 'Unexpected Moonshine Error',
+						title: 'Beklenmeyen Moonshine hatası',
 						description: extractErrorMessage(unknownError),
 						action: { type: 'more-details', error: unknownError },
 					});
@@ -207,7 +208,7 @@ export const MoonshineTranscriptionServiceLive = {
 				switch (error.name) {
 					case 'ModelLoadError':
 						return WhisperingErr({
-							title: 'Model Loading Error',
+							title: 'Model yüklenemedi',
 							description: error.message,
 							action: {
 								type: 'more-details',
@@ -217,19 +218,19 @@ export const MoonshineTranscriptionServiceLive = {
 
 					case 'FfmpegNotFoundError':
 						return WhisperingErr({
-							title: 'FFmpeg Not Found',
+							title: 'FFmpeg bulunamadı',
 							description:
-								'Moonshine requires FFmpeg to convert audio formats. Please bring FFmpeg back or switch to CPAL recording at 16kHz.',
+								"Moonshine, ses biçimini dönüştürmek için FFmpeg'e ihtiyaç duyar. Önce FFmpeg'i onarın.",
 							action: {
 								type: 'link',
-								label: 'Fix FFmpeg',
+								label: "FFmpeg'i onar",
 								href: '/install-ffmpeg',
 							},
 						});
 
 					case 'AudioReadError':
 						return WhisperingErr({
-							title: 'Audio Read Error',
+							title: 'Ses okunamadı',
 							description: error.message,
 							action: {
 								type: 'more-details',
@@ -239,7 +240,7 @@ export const MoonshineTranscriptionServiceLive = {
 
 					case 'TranscriptionError':
 						return WhisperingErr({
-							title: 'Transcription Error',
+							title: 'Yazıya çevrilemedi',
 							description: error.message,
 							action: {
 								type: 'more-details',
@@ -249,8 +250,8 @@ export const MoonshineTranscriptionServiceLive = {
 
 					default:
 						return WhisperingErr({
-							title: 'Moonshine Error',
-							description: 'An unexpected error occurred.',
+							title: 'Moonshine hatası',
+							description: 'Beklenmeyen bir hata oluştu.',
 							action: {
 								type: 'more-details',
 								error: new Error(String(error)),

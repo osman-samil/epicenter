@@ -22,7 +22,7 @@
 		const res = await fetch(LATEST_RELEASE_API_URL);
 		const { tag_name: tag } = await res.json();
 		const latestVersion = typeof tag === 'string' ? versionFromTag(tag) : null;
-		if (!latestVersion) throw new Error('Failed to fetch latest version');
+		if (!latestVersion) throw new Error('Son sürüm öğrenilemedi');
 		if (!window.__TAURI_INTERNALS__)
 			return { isOutdated: false, version: latestVersion } as const;
 		const { getVersion } = await import('@tauri-apps/api/app');
@@ -40,16 +40,16 @@
 	>
 		<SectionHeader.Root class="space-y-0.5">
 			<SectionHeader.Title level={2} class="text-2xl font-bold tracking-tight"
-				>Settings</SectionHeader.Title
+				>Ayarlar</SectionHeader.Title
 			>
 			<SectionHeader.Description>
 				{#await versionPromise}
-					Customize your Divit experience.
+					Divit'i kendinize göre ayarlayın.
 				{:then v}
 					{#if v.isOutdated}
 						{@const { latestVersion, currentVersion } = v}
-						Customize your experience for Divit v{currentVersion}
-						(latest
+						Sürümünüz v{currentVersion}
+						· en yenisi
 						<Link
 							href={releaseUrl(latestVersion)}
 							target="_blank"
@@ -57,13 +57,12 @@
 						>
 							v{latestVersion}
 						</Link>
-						).
 					{:else}
 						{@const { version } = v}
-						Customize your experience for Divit v{version}.
+						Divit'i kendinize göre ayarlayın. Sürüm: v{version}.
 					{/if}
 				{:catch error}
-					Customize your Divit experience.
+					Divit'i kendinize göre ayarlayın.
 				{/await}
 			</SectionHeader.Description>
 		</SectionHeader.Root>
@@ -72,16 +71,16 @@
 			size="sm"
 			onclick={() => {
 				confirmationDialog.open({
-					title: 'Reset All Settings',
+					title: 'Bütün ayarlar sıfırlansın mı?',
 					description:
-						'This will reset all settings to their default values. This action cannot be undone.',
-					confirm: { text: 'Reset Settings', variant: 'destructive' },
+						'Bütün ayarlar varsayılana döner, girdiğiniz API anahtarları da silinir. Bu işlem geri alınamaz.',
+					confirm: { text: 'Ayarları sıfırla', variant: 'destructive' },
 					onConfirm: () => {
 						settings.reset();
 						deviceConfig.reset();
 						rpc.notify.success({
-							title: 'Settings reset',
-							description: 'All settings have been reset to defaults.',
+							title: 'Ayarlar sıfırlandı',
+							description: 'Bütün ayarlar varsayılana döndü.',
 						});
 					},
 				});
@@ -89,7 +88,7 @@
 			class="shrink-0"
 		>
 			<RotateCcw class="size-4" />
-			Reset to defaults
+			Varsayılana döndür
 		</Button>
 	</div>
 	<Separator class="my-6" />

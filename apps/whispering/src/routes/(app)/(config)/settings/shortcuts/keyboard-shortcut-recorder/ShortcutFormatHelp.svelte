@@ -48,25 +48,24 @@
 	size="icon"
 	class="size-6"
 	onclick={() => (dialogOpen = true)}
-	tooltip="Click for shortcut format guide"
+	tooltip="Kısayol yazım kılavuzu"
 >
 	<HelpCircle class="size-4" />
-	<span class="sr-only">Shortcut format help</span>
+	<span class="sr-only">Kısayol yazım kılavuzu</span>
 </Button>
 
 <Modal.Root bind:open={dialogOpen}>
 	<Modal.Content class="sm:max-w-3xl">
 		<Modal.Header>
 			<Modal.Title>
-				{isLocal ? 'Local' : 'Global'}
-				Shortcut Format Guide
+				{isLocal ? 'Uygulama içi' : 'Genel'}
+				kısayollar nasıl yazılır
 			</Modal.Title>
 			<Modal.Description>
-				Learn how to format keyboard shortcuts for
 				{isLocal
-					? 'in-app'
-					: 'system-wide'}
-				use.
+					? 'Uygulama içi'
+					: 'Genel'}
+				kısayolların yazılışını gösterir.
 			</Modal.Description>
 		</Modal.Header>
 
@@ -74,14 +73,16 @@
 			<!-- Quick format summary -->
 			<div class="rounded-lg bg-muted p-4">
 				<p class="text-sm">
-					Use <code class="font-mono text-xs">modifier+key</code> format or just
-					<code class="font-mono text-xs">key</code>
-					for single keys.
+					Birleşik tuşları
+					<code class="font-mono text-xs">değiştirici+tuş</code>
+					biçiminde, tek tuşları yalnızca
+					<code class="font-mono text-xs">tuş</code>
+					olarak yazın.
 				</p>
 				{#if isLocal}
 					<p class="text-sm text-muted-foreground mt-1">
-						Any key from your keyboard can be used (lowercase). Below are common
-						examples:
+						Klavyenizdeki her tuş kullanılabilir (küçük harfle). Sık
+						kullanılanlar:
 					</p>
 				{/if}
 			</div>
@@ -90,8 +91,10 @@
 			<div class="flex flex-col sm:flex-row sm:divide-x">
 				<!-- Left column: Modifiers -->
 				<div class="sm:pr-4">
-					<h4 class="text-sm font-semibold mb-1">Modifiers</h4>
-					<p class="text-xs text-muted-foreground mb-2">Hold with other keys</p>
+					<h4 class="text-sm font-semibold mb-1">Değiştirici tuşlar</h4>
+					<p class="text-xs text-muted-foreground mb-2">
+						Başka tuşlarla birlikte basılı tutulur
+					</p>
 					<div class="flex flex-wrap sm:flex-col gap-1">
 						{#each (isLocal ? KEYBOARD_EVENT_SUPPORTED_KEY_SECTIONS[0] : ACCELERATOR_SECTIONS[0]).keys as modifier}
 							<Kbd.Root>{modifier}</Kbd.Root>
@@ -121,7 +124,7 @@
 
 			<!-- Examples -->
 			<div>
-				<h4 class="mb-2 font-medium">Examples</h4>
+				<h4 class="mb-2 font-medium">Örnekler</h4>
 				<div class="space-y-2 rounded-lg border p-3">
 					{#each SHORTCUT_EXAMPLES[isLocal ? 'local' : 'global'] as example}
 						<code class="block text-sm">{example}</code>
@@ -162,10 +165,10 @@
 					rel="noreferrer"
 				>
 					<ExternalLink class="size-4" />
-					View documentation
+					Belgeleri aç
 				</Button>
 			{/if}
-			<Button onclick={() => (dialogOpen = false)}>Close</Button>
+			<Button onclick={() => (dialogOpen = false)}>Kapat</Button>
 		</Modal.Footer>
 	</Modal.Content>
 </Modal.Root>

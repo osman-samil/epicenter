@@ -5,7 +5,7 @@ import { deviceConfig } from '$lib/state/device-config.svelte';
 import { settings } from '$lib/state/settings.svelte';
 
 export const COMPRESSION_RECOMMENDED_MESSAGE =
-	'Recordings are sent over the internet to be transcribed. Turn on audio compression to make them smaller and faster to send.';
+	'Kayıtlar yazıya çevrilmek üzere internetten gönderilir. Küçülüp daha hızlı gitmeleri için ses sıkıştırmayı açın.';
 
 function isUsingLocalTranscription(): boolean {
 	const service = settings.get('transcription.service');
@@ -52,10 +52,10 @@ export async function checkCompressionRecommendation() {
 	if (ffmpegInstalled) return; // FFmpeg is required for compression
 
 	// FFmpeg is RECOMMENDED for compression
-	toast.info('Enable Compression for Faster Uploads', {
+	toast.info('Daha hızlı gönderim için sıkıştırmayı açın', {
 		description: COMPRESSION_RECOMMENDED_MESSAGE,
 		action: {
-			label: 'Go to Transcription Settings',
+			label: 'Yazıya çevirme ayarları',
 			onClick: () => goto('/settings/transcription'),
 		},
 		duration: 10000,

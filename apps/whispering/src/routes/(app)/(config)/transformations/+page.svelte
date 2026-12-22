@@ -52,7 +52,7 @@
 				renderComponent(Checkbox, {
 					checked: row.getIsSelected(),
 					onCheckedChange: (value) => row.toggleSelected(!!value),
-					'aria-label': 'Select row',
+					'aria-label': 'Satırı seç',
 				}),
 			enableSorting: false,
 			enableHiding: false,
@@ -83,7 +83,7 @@
 			header: ({ column }) =>
 				renderComponent(SortableTableHeader, {
 					column,
-					headerText: 'Title',
+					headerText: 'Başlık',
 				}),
 		},
 		{
@@ -91,13 +91,13 @@
 			header: ({ column }) =>
 				renderComponent(SortableTableHeader, {
 					column,
-					headerText: 'Description',
+					headerText: 'Açıklama',
 				}),
 		},
 		{
 			id: 'actions',
 			accessorFn: (transformation) => transformation,
-			header: 'Actions',
+			header: 'İşlemler',
 			cell: ({ getValue }) => {
 				const transformation = getValue<Transformation>();
 				return renderComponent(TransformationRowActions, {
@@ -190,7 +190,7 @@
 	);
 </script>
 
-<svelte:head> <title>All Transformations</title> </svelte:head>
+<svelte:head> <title>Dönüşümler</title> </svelte:head>
 
 <main class="flex w-full flex-1 flex-col gap-2 px-4 py-4 sm:px-8 mx-auto">
 	<SectionHeader.Root>
@@ -198,39 +198,39 @@
 			level={1}
 			class="scroll-m-20 text-4xl tracking-tight lg:text-5xl"
 		>
-			Transformations
+			Dönüşümler
 		</SectionHeader.Title>
 		<SectionHeader.Description>
-			Your text transformations, stored on this computer.
+			Metin dönüşümleriniz bu bilgisayarda saklanır.
 		</SectionHeader.Description>
 	</SectionHeader.Root>
 
 	<div class="flex items-center justify-between gap-2 w-full">
 		<Input
-			placeholder="Filter transformations..."
+			placeholder="Dönüşümlerde ara..."
 			type="text"
 			class="w-full"
 			bind:value={globalFilter}
 		/>
 		{#if selectedTransformationRows.length > 0}
 			<Button
-				tooltip="Delete selected transformations"
+				tooltip="Seçili dönüşümleri sil"
 				variant="outline"
 				size="icon"
 				onclick={() => {
 					confirmationDialog.open({
-						title: 'Delete transformations',
+						title: 'Dönüşümler silinsin mi?',
 						description:
-							'Are you sure you want to delete these transformations?',
-						confirm: { text: 'Delete', variant: 'destructive' },
+							'Seçtiğiniz dönüşümler kalıcı olarak silinir.',
+						confirm: { text: 'Sil', variant: 'destructive' },
 						onConfirm: () => {
 							for (const { original } of selectedTransformationRows) {
 								transformations.delete(original.id);
 							}
 							rpc.notify.success({
-								title: 'Deleted transformations!',
+								title: 'Dönüşümler silindi',
 								description:
-									'Your transformations have been deleted successfully.',
+									'Seçtiğiniz dönüşümler silindi.',
 							});
 						},
 					});
@@ -242,7 +242,7 @@
 
 		<OpenFolderButton
 			getFolderPath={PATHS.DB.TRANSFORMATIONS}
-			tooltipText="Open transformations folder"
+			tooltipText="Dönüşüm klasörünü aç"
 		/>
 
 		<CreateTransformationButton />
@@ -298,16 +298,16 @@
 									</Empty.Media>
 									<Empty.Title>
 										{#if globalFilter}
-											No transformations found
+											Dönüşüm bulunamadı
 										{:else}
-											No transformations yet
+											Henüz dönüşüm yok
 										{/if}
 									</Empty.Title>
 									<Empty.Description>
 										{#if globalFilter}
-											Try adjusting your search or filters.
+											Aramayı değiştirmeyi deneyin.
 										{:else}
-											Click "Create Transformation" to add one.
+											Eklemek için "Dönüşüm oluştur" düğmesine basın.
 										{/if}
 									</Empty.Description>
 								</Empty.Header>
@@ -322,10 +322,10 @@
 	<div class="flex items-center justify-between">
 		<div class="text-muted-foreground text-sm">
 			{selectedTransformationRows.length}
-			of
+			/
 			{table.getFilteredRowModel().rows
 				.length}
-			row(s) selected.
+			dönüşüm seçili.
 		</div>
 		<ButtonGroup.Root>
 			<Button
@@ -334,7 +334,7 @@
 				onclick={() => table.previousPage()}
 				disabled={!table.getCanPreviousPage()}
 			>
-				Previous
+				Önceki
 			</Button>
 			<Button
 				variant="outline"
@@ -342,7 +342,7 @@
 				onclick={() => table.nextPage()}
 				disabled={!table.getCanNextPage()}
 			>
-				Next
+				Sonraki
 			</Button>
 		</ButtonGroup.Root>
 	</div>

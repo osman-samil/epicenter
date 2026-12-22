@@ -15,7 +15,7 @@ import { asDeviceIdentifier } from '$lib/services/types';
 
 const DeviceStreamError = defineErrors({
 	PermissionDenied: ({ cause }: { cause: unknown }) => ({
-		message: `We need permission to see your microphones. Check your browser settings and try again. ${extractErrorMessage(cause)}`,
+		message: `Mikrofonları görmek için izin gerekiyor. İzinleri denetleyip yeniden deneyin. ${extractErrorMessage(cause)}`,
 		cause,
 	}),
 	DeviceConnectionFailed: ({
@@ -25,21 +25,21 @@ const DeviceStreamError = defineErrors({
 		deviceId: string;
 		cause: unknown;
 	}) => ({
-		message: `Unable to connect to the selected microphone. This could be because the device is already in use by another application, has been disconnected, or lacks proper permissions. ${extractErrorMessage(cause)}`,
+		message: `Seçilen mikrofona bağlanılamadı. Başka bir uygulama kullanıyor, bağlantısı kesilmiş ya da izni yok olabilir. ${extractErrorMessage(cause)}`,
 		deviceId,
 		cause,
 	}),
 	EnumerationFailed: () => ({
 		message:
-			'Error enumerating recording devices. Please make sure you have given permission to access your audio devices.',
+			'Kayıt cihazları listelenemedi. Ses cihazlarına erişim izni verdiğinizden emin olun.',
 	}),
 	NoDevicesFound: () => ({
 		message:
-			"Hmm... We couldn't find any microphones to use. Check your connections and try again!",
+			'Kullanılabilir mikrofon bulunamadı. Bağlantıları denetleyip yeniden deneyin.',
 	}),
 	PreferredDeviceUnavailable: () => ({
 		message:
-			"We couldn't connect to any microphones. Make sure they're plugged in and try again!",
+			'Hiçbir mikrofona bağlanılamadı. Takılı olduklarından emin olup yeniden deneyin.',
 	}),
 });
 type DeviceStreamError = InferErrors<typeof DeviceStreamError>;
@@ -145,15 +145,13 @@ export async function getRecordingStream({
 	if (!selectedDeviceId) {
 		// No device selected
 		sendStatus({
-			title: '🔍 No Device Selected',
-			description:
-				"No worries! We'll find the best microphone for you automatically...",
+			title: '🔍 Cihaz seçilmemiş',
+			description: 'Uygun mikrofon aranıyor...',
 		});
 	} else {
 		sendStatus({
-			title: '🎯 Connecting Device',
-			description:
-				'Almost there! Just need your permission to use the microphone...',
+			title: '🎯 Cihaza bağlanılıyor',
+			description: 'Mikrofon izni bekleniyor...',
 		});
 
 		const { data: preferredStream, error: getPreferredStreamError } =
@@ -168,9 +166,8 @@ export async function getRecordingStream({
 
 		// We reach here if the preferred device failed, so we'll fall back to the first available device
 		sendStatus({
-			title: '⚠️ Finding a New Microphone',
-			description:
-				"That microphone isn't working. Let's try finding another one...",
+			title: '⚠️ Yeni mikrofon aranıyor',
+			description: 'Bu mikrofon çalışmıyor. Başka biri deneniyor...',
 		});
 	}
 

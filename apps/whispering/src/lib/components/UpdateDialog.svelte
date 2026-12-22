@@ -115,12 +115,12 @@
 	}
 
 	const BLOCKER_TEXT = {
-		recording: 'A recording is in progress. Install the update once it ends.',
+		recording: 'Kayıt sürüyor. Güncellemeyi kayıt bitince kurun.',
 		processing:
-			'A recording or text is still being processed. Install the update once that is done.',
+			'Bir kayıt ya da metin hâlâ işleniyor. Güncellemeyi iş bitince kurun.',
 		unknown:
-			"Couldn't check whether a recording or a transformation is running. Restart Divit, then update again.",
-		closing: 'The update is already being installed.',
+			"Süren bir kayıt ya da dönüşüm olup olmadığı anlaşılamadı. Divit'i yeniden başlatıp güncellemeyi yeniden deneyin.",
+		closing: 'Güncelleme zaten kuruluyor.',
 	} as const satisfies Record<ClosingBlocker, string>;
 
 	const isBusy = $derived(
@@ -152,7 +152,7 @@
 			if (error !== null) {
 				updateDialog.enter('available', { error });
 				rpc.notify.error({
-					title: 'Failed to download update',
+					title: 'Güncelleme indirilemedi',
 					description: error,
 				});
 				return;
@@ -190,8 +190,8 @@
 		rpc.notify.error({
 			title:
 				installError !== null
-					? 'Failed to install update'
-					: 'Failed to restart Divit',
+					? 'Güncelleme kurulamadı'
+					: 'Divit yeniden başlatılamadı',
 			description: error,
 		});
 	}
@@ -204,11 +204,11 @@
 		untrack(() => {
 			rpc.notify.info({
 				id,
-				title: `Update ${update.version} is downloaded`,
-				description: 'Installing it restarts Divit.',
+				title: `${update.version} sürümü indirildi`,
+				description: 'Kurulunca Divit yeniden başlar.',
 				action: {
 					type: 'button',
-					label: 'View Update',
+					label: 'Güncellemeyi göster',
 					onClick: () => updateDialog.open(update),
 				},
 				persist: true,
@@ -221,11 +221,12 @@
 <Dialog.Root bind:open={updateDialog.isOpen}>
 	<Dialog.Content class="sm:max-w-lg">
 		<Dialog.Header>
-			<Dialog.Title>Update Available</Dialog.Title>
+			<Dialog.Title>Güncelleme var</Dialog.Title>
 			<Dialog.Description>
-				Version {updateDialog.update?.version} is ready to install
+				Sürüm {updateDialog.update?.version} kurulmaya hazır
 				{#if updateDialog.update?.date}
-					&middot; {new Date(updateDialog.update.date).toLocaleDateString()}
+					&middot;
+					{new Date(updateDialog.update.date).toLocaleDateString('tr-TR')}
 				{/if}
 				{#if updateDialog.update?.version}
 					&middot;
@@ -234,7 +235,7 @@
 						target="_blank"
 						rel="noopener noreferrer"
 					>
-						View release notes
+						Sürüm notları
 					</Link>
 				{/if}
 			</Dialog.Description>
@@ -256,12 +257,12 @@
 				>
 					<span>
 						{updateDialog.phase === 'downloading'
-							? 'Downloading...'
-							: 'Download complete'}
+							? 'İndiriliyor...'
+							: 'İndirme tamamlandı'}
 					</span>
 					{#if updateDialog.phase === 'downloading' && updateDialog.progressPercentage !== null}
 						<span class="tabular-nums">
-							{Math.round(updateDialog.progressPercentage)}%
+							%{Math.round(updateDialog.progressPercentage)}
 						</span>
 					{/if}
 				</div>
@@ -277,7 +278,7 @@
 		{#if updateDialog.blocker}
 			<Alert.Root>
 				<ClockIcon />
-				<Alert.Title>Not installed yet</Alert.Title>
+				<Alert.Title>Henüz kurulmadı</Alert.Title>
 				<Alert.Description>
 					{BLOCKER_TEXT[updateDialog.blocker]}
 				</Alert.Description>
@@ -289,10 +290,10 @@
 				<AlertTriangleIcon />
 				<Alert.Title>
 					{updateDialog.phase === 'available'
-						? 'Download failed'
+						? 'İndirilemedi'
 						: updateDialog.phase === 'installed'
-							? 'Restart failed'
-							: 'Installation failed'}
+							? 'Yeniden başlatılamadı'
+							: 'Kurulamadı'}
 				</Alert.Title>
 				<Alert.Description> {updateDialog.error} </Alert.Description>
 			</Alert.Root>
@@ -304,18 +305,18 @@
 				onclick={() => updateDialog.close()}
 				disabled={isBusy}
 			>
-				Later
+				Sonra
 			</Button>
 			<Button onclick={installUpdate} disabled={isBusy}>
 				{#if updateDialog.phase === 'downloading'}
-					Downloading...
+					İndiriliyor...
 				{:else if updateDialog.phase === 'installing'}
-					Installing...
+					Kuruluyor...
 				{:else if updateDialog.phase === 'installed'}
-					Restart Now
+					Şimdi yeniden başlat
 				{:else}
 					<DownloadIcon />
-					Install and Restart
+					Kur ve yeniden başlat
 				{/if}
 			</Button>
 		</Dialog.Footer>

@@ -93,7 +93,7 @@
 					style="view-transition-name: {id}"
 					{rows}
 					{disabled}
-					aria-label="Click to view {label}"
+					aria-label="{label}: büyütmek için tıklayın"
 				></textarea>
 			{/snippet}
 		</Modal.Trigger>
@@ -123,12 +123,12 @@
 					}}
 				>
 					<TrashIcon class="size-4" />
-					Delete
+					Sil
 				</Button>
 			{/if}
 			<div class="flex-1" />
 			<Button variant="outline" onclick={() => (isDialogOpen = false)}>
-				Close
+				Kapat
 			</Button>
 			<CopyButton
 				{text}
@@ -139,7 +139,7 @@
 					if (status === 'success') isDialogOpen = false;
 				}}
 			>
-				Copy Text
+				Metni kopyala
 			</CopyButton>
 		</Modal.Footer>
 	</Modal.Content>

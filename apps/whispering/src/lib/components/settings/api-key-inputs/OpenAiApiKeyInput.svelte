@@ -7,31 +7,31 @@
 
 <Field.Group>
 	<Field.Field>
-		<Field.Label for="openai-api-key">OpenAI API Key</Field.Label>
+		<Field.Label for="openai-api-key">OpenAI API anahtarı</Field.Label>
 		<Input
 			id="openai-api-key"
 			type="password"
-			placeholder="Your OpenAI API Key"
+			placeholder="OpenAI API anahtarınız"
 			autocomplete="off"
 			bind:value={() => deviceConfig.get('apiKeys.openai'),
 				(value) => deviceConfig.set('apiKeys.openai', value)}
 		/>
 		<Field.Description>
-			You can find your API key in your <Link
+			Anahtarınızı <Link
 				href="https://platform.openai.com/api-keys"
 				target="_blank"
 				rel="noopener noreferrer"
 			>
-				account settings
+				hesap ayarlarınızdan
 			</Link>
-			. Make sure <Link
+			alabilirsiniz. Hesabınızda <Link
 				href="https://platform.openai.com/settings/organization/billing/overview"
 				target="_blank"
 				rel="noopener noreferrer"
 			>
-				billing
+				ödeme yönteminin
 			</Link>
-			is enabled.
+			tanımlı olması gerekir.
 		</Field.Description>
 	</Field.Field>
 </Field.Group>

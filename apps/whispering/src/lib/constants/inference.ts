@@ -85,7 +85,7 @@ export const INFERENCE = {
 		models: null,
 	},
 	Custom: {
-		label: 'Custom (OpenAI-compatible)',
+		label: 'Özel (OpenAI uyumlu)',
 		models: null,
 	},
 } as const;

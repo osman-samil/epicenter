@@ -7,11 +7,11 @@ import { Ok, type Result } from 'wellcrafted/result';
 
 export const BlobError = defineErrors({
 	ReadFailed: ({ cause }: { cause: unknown }) => ({
-		message: `Failed to read from blob store: ${extractErrorMessage(cause)}`,
+		message: `Kayıt deposu okunamadı: ${extractErrorMessage(cause)}`,
 		cause,
 	}),
 	WriteFailed: ({ cause }: { cause: unknown }) => ({
-		message: `Failed to write to blob store: ${extractErrorMessage(cause)}`,
+		message: `Kayıt deposuna yazılamadı: ${extractErrorMessage(cause)}`,
 		cause,
 	}),
 	/** Some of the blobs asked for are still there after deleting */
@@ -22,7 +22,7 @@ export const BlobError = defineErrors({
 		remainingKeys: string[];
 		cause?: unknown;
 	}) => ({
-		message: `Could not delete the audio of ${remainingKeys.length} recording${remainingKeys.length === 1 ? '' : 's'}${cause === undefined ? '' : `: ${extractErrorMessage(cause)}`}`,
+		message: `${remainingKeys.length} kaydın sesi silinemedi${cause === undefined ? '' : `: ${extractErrorMessage(cause)}`}`,
 		remainingKeys,
 		cause,
 	}),
@@ -32,7 +32,7 @@ export const BlobError = defineErrors({
 	 * recorder wrote stays where it is (`sourcePath`).
 	 */
 	Conflict: ({ path, sourcePath }: { path: string; sourcePath?: string }) => ({
-		message: `A different file already exists at ${path}${sourcePath === undefined ? '' : `; the recording is still at ${sourcePath}`}`,
+		message: `${path} konumunda başka bir dosya var${sourcePath === undefined ? '' : `; kayıt hâlâ ${sourcePath} konumunda`}`,
 		path,
 		sourcePath,
 	}),

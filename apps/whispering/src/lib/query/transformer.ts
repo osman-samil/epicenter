@@ -141,13 +141,13 @@ export const transformer = {
 
 				if (transformationRunError)
 					return WhisperingErr({
-						title: '⚠️ Transformation failed',
+						title: '⚠️ Dönüşüm yapılamadı',
 						serviceError: transformationRunError,
 					});
 
 				if (transformationRun.status === 'failed') {
 					return WhisperingErr({
-						title: '⚠️ Transformation failed',
+						title: '⚠️ Dönüşüm yapılamadı',
 						description: transformationRun.error,
 						action: { type: 'more-details', error: transformationRun.error },
 					});
@@ -155,8 +155,8 @@ export const transformer = {
 
 				if (!transformationRun.output) {
 					return WhisperingErr({
-						title: '⚠️ Transformation produced no output',
-						description: 'The transformation completed but produced no output.',
+						title: '⚠️ Dönüşüm sonuç vermedi',
+						description: 'Dönüşüm tamamlandı ama sonuç boş çıktı.',
 					});
 				}
 
@@ -187,8 +187,8 @@ export const transformer = {
 			const recording = recordings.get(recordingId);
 			if (!recording) {
 				return WhisperingErr({
-					title: '⚠️ Recording not found',
-					description: 'Could not find the selected recording.',
+					title: '⚠️ Kayıt bulunamadı',
+					description: 'Seçilen kayıt bulunamadı.',
 				});
 			}
 
@@ -206,7 +206,7 @@ export const transformer = {
 
 			if (transformationRunError)
 				return WhisperingErr({
-					title: '⚠️ Transformation failed',
+					title: '⚠️ Dönüşüm yapılamadı',
 					serviceError: transformationRunError,
 				});
 
@@ -231,7 +231,7 @@ async function handleStep({
 					const regex = new RegExp(findText, 'g');
 					return Ok(input.replace(regex, replaceText));
 				} catch (error) {
-					return Err(`Invalid regex pattern: ${extractErrorMessage(error)}`);
+					return Err(`Geçersiz düzenli ifade: ${extractErrorMessage(error)}`);
 				}
 			}
 
@@ -272,7 +272,7 @@ async function handleStep({
 
 			// Standard providers all share the same call signature.
 			const config = STANDARD_PROVIDER_CONFIG[inferenceProvider];
-			if (!config) return Err(`Unsupported provider: ${inferenceProvider}`);
+			if (!config) return Err(`Desteklenmeyen servis: ${inferenceProvider}`);
 
 			const { data, error } = await config.service.complete({
 				apiKey: deviceConfig.get(config.apiKeyPath),
@@ -285,7 +285,7 @@ async function handleStep({
 		}
 
 		default:
-			return Err(`Unsupported step type: ${step.type}`);
+			return Err(`Desteklenmeyen adım türü: ${step.type}`);
 	}
 }
 
@@ -307,14 +307,13 @@ async function runTransformation({
 > {
 	if (!input.trim()) {
 		return TransformError.InvalidInput({
-			message: 'Empty input. Please enter some text to transform',
+			message: 'Metin boş. Dönüştürülecek bir metin girin',
 		});
 	}
 
 	if (steps.length === 0) {
 		return TransformError.NoSteps({
-			message:
-				'No steps configured. Please add at least one transformation step',
+			message: 'Adım yok. En az bir dönüşüm adımı ekleyin',
 		});
 	}
 

@@ -30,8 +30,8 @@ export function remindWhenLong(
 			const minutes = AUTO_SEND.longRecordingSeconds / 60;
 			const ownMinutes = AUTO_SEND.minOwnSpeechSeconds / 60;
 			notify.info({
-				title: `⏱️ Recording longer than ${minutes} minutes`,
-				description: `From now on it is sent on its own only if it has at least ${ownMinutes} minutes of speech heard only by the microphone; otherwise it waits for your OK.`,
+				title: `⏱️ Kayıt ${minutes} dakikayı geçti`,
+				description: `Bundan sonra kendiliğinden gönderilmesi için yalnız mikrofonun duyduğu en az ${ownMinutes} dakika konuşma olması gerekir; yoksa onayınızı bekler.`,
 				silent: true,
 			});
 		},

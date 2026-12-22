@@ -19,8 +19,8 @@
 			"icons/icon.icns",
 			"icons/icon.ico"
 		],
-		"longDescription": "Seamlessly integrate speech-to-text transcriptions anywhere on your desktop. Powered by OpenAI's Whisper API.",
-		"shortDescription": "Press shortcut → speak → get text",
+		"longDescription": "Konuşmayı yazıya çevirir ve imlecin olduğu yere yazar. Mikrofonla birlikte bilgisayarın sesini de kaydeder.",
+		"shortDescription": "Konuşmadan yazıya",
 		"createUpdaterArtifacts": true,
 		"resources": {
 			"resources/silero_vad_v5.onnx": "resources/silero_vad_v5.onnx",
@@ -48,7 +48,8 @@
 			"nsis": {
 				"compression": "bzip2",
 				"installerIcon": "icons/icon.ico",
-				"installMode": "currentUser"
+				"installMode": "currentUser",
+				"languages": ["Turkish"]
 			}
 		}
 	},

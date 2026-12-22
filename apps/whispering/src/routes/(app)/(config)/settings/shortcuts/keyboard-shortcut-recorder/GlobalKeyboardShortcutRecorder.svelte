@@ -39,9 +39,9 @@
 
 				if (unregisterError) {
 					rpc.notify.error({
-						title: 'Failed to unregister shortcut',
+						title: 'Kısayol kaldırılamadı',
 						description:
-							'Could not unregister the global shortcut. It may already be in use by another application.',
+							'Genel kısayol kaldırılamadı. Başka bir uygulama kullanıyor olabilir.',
 						action: { type: 'more-details', error: unregisterError },
 					});
 				}
@@ -52,8 +52,8 @@
 
 			if (acceleratorError) {
 				rpc.notify.error({
-					title: 'Invalid shortcut combination',
-					description: `The key combination "${keyCombination.join('+')}" is not valid. Please try a different combination.`,
+					title: 'Geçersiz kısayol',
+					description: `"${keyCombination.join('+')}" geçerli bir kısayol değil. Başka tuşlar deneyin.`,
 					action: { type: 'more-details', error: acceleratorError },
 				});
 				return;
@@ -72,16 +72,16 @@
 					case 'MultipleKeyCodes':
 					case 'GeneratedInvalid':
 						rpc.notify.error({
-							title: 'Invalid shortcut combination',
-							description: `The key combination "${keyCombination.join('+')}" is not valid. Please try a different combination.`,
+							title: 'Geçersiz kısayol',
+							description: `"${keyCombination.join('+')}" geçerli bir kısayol değil. Başka tuşlar deneyin.`,
 							action: { type: 'more-details', error: registerError },
 						});
 						break;
 					default:
 						rpc.notify.error({
-							title: 'Failed to register shortcut',
+							title: 'Kısayol ayarlanamadı',
 							description:
-								'Could not register the global shortcut. It may already be in use by another application.',
+								'Genel kısayol ayarlanamadı. Başka bir uygulama kullanıyor olabilir.',
 							action: { type: 'more-details', error: registerError },
 						});
 						break;
@@ -92,8 +92,8 @@
 			deviceConfig.set(`shortcuts.global.${command.id}`, accelerator);
 
 			rpc.notify.success({
-				title: `Global shortcut set to ${accelerator}`,
-				description: `Press the shortcut to trigger "${command.title}"`,
+				title: `Genel kısayol ayarlandı: ${accelerator}`,
+				description: `"${command.title}" için bu kısayola basın`,
 			});
 		},
 		onClear: async () => {
@@ -104,8 +104,8 @@
 
 			if (unregisterError) {
 				rpc.notify.error({
-					title: 'Error clearing global shortcut',
-					description: 'Could not clear the global shortcut.',
+					title: 'Genel kısayol silinemedi',
+					description: 'Kısayol silinirken bir sorun çıktı.',
 					action: { type: 'more-details', error: unregisterError },
 				});
 			}
@@ -113,8 +113,8 @@
 			deviceConfig.set(`shortcuts.global.${command.id}`, null);
 
 			rpc.notify.success({
-				title: 'Global shortcut cleared',
-				description: `Please set a new shortcut to trigger "${command.title}"`,
+				title: 'Genel kısayol silindi',
+				description: `"${command.title}" için yeni bir kısayol ayarlayabilirsiniz`,
 			});
 		},
 	});

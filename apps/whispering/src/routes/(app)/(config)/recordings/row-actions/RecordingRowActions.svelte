@@ -51,14 +51,14 @@
 	{:else}
 		<Button
 			tooltip={inFlight
-				? 'Currently transcribing...'
+				? 'Yazıya çevriliyor...'
 				: recording.transcriptionStatus === 'UNPROCESSED'
-					? 'Start transcribing this recording'
+					? 'Bu kaydı yazıya çevir'
 					: recording.transcriptionStatus === 'TRANSCRIBING'
-						? 'Transcription was interrupted - click to try again'
+						? 'Yazıya çevirme yarım kaldı; yeniden denemek için tıklayın'
 						: recording.transcriptionStatus === 'DONE'
-							? 'Retry transcription'
-							: 'Transcription failed - click to try again'}
+							? 'Yeniden yazıya çevir'
+							: 'Yazıya çevrilemedi; yeniden denemek için tıklayın'}
 			disabled={inFlight}
 			onclick={() => {
 				// The action shows its own notifications: this row unmounts if the
@@ -87,7 +87,7 @@
 
 		<CopyButton
 			text={recording.transcript}
-			copyFn={createCopyFn('transcript')}
+			copyFn={createCopyFn('Metin')}
 			style="view-transition-name: {viewTransition.recording(recordingId)
 				.transcript}"
 		/>
@@ -95,7 +95,7 @@
 		{#if latestRun?.status === 'completed'}
 			<CopyButton
 				text={latestRun.output}
-				copyFn={createCopyFn('latest transformation run output')}
+				copyFn={createCopyFn('Son dönüşüm sonucu')}
 				style="view-transition-name: {viewTransition.recording(recordingId)
 					.transformationOutput}"
 			>
@@ -108,7 +108,7 @@
 		<ViewTransformationRunsDialog {recordingId} />
 
 		<Button
-			tooltip="Download recording"
+			tooltip="Kaydı indir"
 			onclick={() =>
 				downloadRecording.mutate(recording, {
 					onError: (error) => {
@@ -117,15 +117,15 @@
 							return;
 						}
 						rpc.notify.error({
-							title: 'Failed to download recording!',
-							description: 'Your recording could not be downloaded.',
+							title: 'Kayıt indirilemedi',
+							description: 'Kaydınız indirilemedi.',
 							action: { type: 'more-details', error },
 						});
 					},
 					onSuccess: () => {
 						rpc.notify.success({
-							title: 'Recording downloaded!',
-							description: 'Your recording has been downloaded.',
+							title: 'Kayıt indirildi',
+							description: 'Kaydınız indirildi.',
 						});
 					},
 				})}
@@ -140,7 +140,7 @@
 		</Button>
 
 		<Button
-			tooltip="Delete recording"
+			tooltip="Kaydı sil"
 			onclick={() => recordingActions.deleteWithConfirmation(recording)}
 			variant="ghost"
 			size="icon"

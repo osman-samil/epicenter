@@ -236,95 +236,94 @@ export function describeSkippedTranscription(skipped: SkippedTranscription): {
 	switch (skipped.reason) {
 		case 'empty-audio':
 			return {
-				title: '🔇 No audio left after trimming',
+				title: '🔇 Kırpınca ses kalmadı',
 				description:
-					'Nothing was left after removing silence, so nothing was sent for transcription.',
+					'Sessizlikler çıkarılınca geriye bir şey kalmadı, bu yüzden hiçbir şey gönderilmedi.',
 				retry: 'as-is',
 			};
 		case 'empty-source':
 			return {
-				title: '🔇 Recording is empty',
-				description:
-					'The recording holds no audio, so nothing was sent for transcription.',
+				title: '🔇 Kayıt boş',
+				description: 'Kayıtta ses yok, bu yüzden hiçbir şey gönderilmedi.',
 				retry: null,
 			};
 		case 'compression-failed':
 			return {
-				title: '⚠️ Audio compression failed',
-				description: `${skipped.message}. Without it, silence isn't removed, so this recording wasn't sent automatically.`,
+				title: '⚠️ Ses sıkıştırılamadı',
+				description: `${skipped.message}. Sıkıştırma olmayınca sessizlikler çıkarılamıyor, bu yüzden kayıt kendiliğinden gönderilmedi.`,
 				retry: 'as-is',
 			};
 		case 'damaged-recording':
 			return {
-				title: '⚠️ Recording incomplete',
+				title: '⚠️ Kayıt eksik',
 				description: {
-					some: `${skipped.message} What was saved wasn't sent automatically.`,
-					none: `${skipped.message} No audio was saved, so nothing was sent.`,
-					unreadable: `${skipped.message} We couldn't tell whether any audio was saved, so nothing was sent.`,
+					some: `${skipped.message} Kaydedilen bölüm kendiliğinden gönderilmedi.`,
+					none: `${skipped.message} Hiç ses kaydedilmedi, bu yüzden hiçbir şey gönderilmedi.`,
+					unreadable: `${skipped.message} Ses kaydedilip kaydedilmediği anlaşılamadı, bu yüzden hiçbir şey gönderilmedi.`,
 				}[skipped.savedAudio],
 				retry: skipped.savedAudio === 'some' ? 'as-is' : null,
 			};
 		case 'recording-deleted':
 			return {
-				title: '🗑️ Recording deleted',
+				title: '🗑️ Kayıt silindi',
 				description:
-					'The recording was deleted before its audio was sent, so nothing was sent for transcription.',
+					'Kayıt gönderilmeden silindi, bu yüzden hiçbir şey gönderilmedi.',
 				retry: null,
 			};
 		case 'trim-unverified':
 			return {
-				title: '⚠️ Trimmed audio not checked',
+				title: '⚠️ Kırpılan ses denetlenemedi',
 				description:
-					"We couldn't tell whether any audio was left after removing silence, so nothing was sent.",
+					'Sessizlikler çıkarılınca geriye ses kalıp kalmadığı anlaşılamadı, bu yüzden hiçbir şey gönderilmedi.',
 				retry: 'as-is',
 			};
 		case 'already-transcribing':
 			return {
-				title: '⏳ Already transcribing',
+				title: '⏳ Zaten yazıya çevriliyor',
 				description:
-					'This recording is already being transcribed, so it was not sent a second time.',
+					'Bu kayıt zaten yazıya çevriliyor, ikinci kez gönderilmedi.',
 				retry: null,
 			};
 		case 'already-transcribed':
 			return {
-				title: '✅ Already transcribed',
+				title: '✅ Zaten yazıya çevrildi',
 				description:
-					"This recording was transcribed after this notice appeared, so it wasn't sent again. To send it again, use its button in Recordings.",
+					'Bu kayıt, bu bildirim çıktıktan sonra yazıya çevrildi; yeniden gönderilmedi. Yine de göndermek için Kayıtlar sayfasındaki düğmesini kullanın.',
 				retry: null,
 			};
 		case 'provider-changed':
 			return {
-				title: '↪️ Provider changed',
+				title: '↪️ Servis değişti',
 				description:
-					'The transcription provider has changed since you agreed to send this recording, so nothing was sent.',
+					'Siz bu kaydı onayladıktan sonra yazıya çevirme servisi değişti, bu yüzden hiçbir şey gönderilmedi.',
 				retry: null,
 			};
 		case 'awaiting-confirmation': {
 			const length =
 				skipped.originalSeconds === undefined
-					? 'This recording'
-					: `This ${formatDuration(skipped.originalSeconds)} recording`;
+					? 'Bu kayıt'
+					: `Bu kayıt (${formatDuration(skipped.originalSeconds)})`;
 			const why = {
 				'little-speech':
 					skipped.why === 'little-speech'
-						? `has speech in only ${Math.round(skipped.speechShare * 100)}% of it`
+						? `içinde yalnızca %${Math.round(skipped.speechShare * 100)} konuşma var`
 						: '',
 				'long-recording':
 					skipped.why === 'long-recording'
 						? skipped.ownSpeechSeconds === undefined
-							? "is long and couldn't be checked for speech"
-							: `is long and has ${formatDuration(skipped.ownSpeechSeconds)} of speech heard only by the microphone`
+							? 'uzun ve içindeki konuşma ölçülemedi'
+							: `uzun ve yalnız mikrofonun duyduğu konuşma ${formatDuration(skipped.ownSpeechSeconds)}`
 						: '',
-				'unknown-length': 'is of unknown length',
+				'unknown-length': 'uzunluğu belirsiz',
 			}[skipped.why];
-			const trimmed = skipped.removesSilence ? ' after removing silence' : '';
+			const trimmed = skipped.removesSilence ? 'sessizlikler çıkarılıp ' : '';
 			const send =
 				skipped.sendSeconds === undefined
-					? ` It would be sent to ${skipped.provider}${trimmed}.`
-					: ` ${formatDuration(skipped.sendSeconds)} would be sent to ${skipped.provider}${trimmed}.`;
+					? ` Onaylarsanız ${trimmed}${skipped.provider} servisine gönderilir.`
+					: ` Onaylarsanız ${trimmed}${formatDuration(skipped.sendSeconds)} uzunluğunda ses ${skipped.provider} servisine gönderilir.`;
 			return {
-				title: '✋ Waiting for your OK',
-				description: `${length} ${why}, so it wasn't sent automatically.${send}`,
+				title: '✋ Onayınız bekleniyor',
+				description: `${length} kendiliğinden gönderilmedi: ${why}.${send}`,
 				retry: 'confirm',
 			};
 		}
@@ -613,8 +612,8 @@ export const transcription = {
 			if (isAppClosing()) return WhisperingWarningErr(APP_CLOSING_NOTICE);
 			if (bulk.has('bulk')) {
 				return WhisperingWarningErr({
-					title: '⏳ Already transcribing recordings',
-					description: 'Wait for the current bulk transcription to finish.',
+					title: '⏳ Kayıtlar zaten yazıya çevriliyor',
+					description: 'Süren toplu işlemin bitmesini bekleyin.',
 				});
 			}
 			bulk.add('bulk');
@@ -725,10 +724,9 @@ async function transcribeAndUpdateRecording(
 	}
 	if (marked.status !== 'updated') {
 		return WhisperingErr({
-			title: '⚠️ Recording could not be updated',
+			title: '⚠️ Kayıt güncellenemedi',
 			sendFailure: 'not-sent',
-			description:
-				'The recording could not be marked as transcribing, so it was not sent.',
+			description: 'Kaydın durumu güncellenemedi, bu yüzden gönderilmedi.',
 			action: { type: 'more-details', error: marked },
 		});
 	}
@@ -779,11 +777,11 @@ async function transcribeAndUpdateRecording(
 	if (stored.status !== 'updated') {
 		// Paid for but not kept: the text stays reachable from the error
 		return WhisperingErr({
-			title: '⚠️ Transcript not saved',
+			title: '⚠️ Metin saklanamadı',
 			description:
 				stored.status === 'not_found'
-					? 'The recording was deleted while it was being transcribed, so its transcript was not saved.'
-					: 'The transcript could not be saved to the recording.',
+					? 'Kayıt yazıya çevrilirken silindi, bu yüzden metni saklanmadı.'
+					: 'Metin kayda yazılamadı.',
 			action: {
 				type: 'more-details',
 				error: {
@@ -839,9 +837,9 @@ async function savedRecordingAudio(
 		await services.blobs.audio.getBlob(recordingId);
 	if (getBlobError) {
 		return WhisperingErr({
-			title: '⚠️ Failed to fetch audio',
+			title: '⚠️ Ses alınamadı',
 			sendFailure: 'unreadable',
-			description: `Unable to load audio for recording: ${getBlobError.message}`,
+			description: `Kaydın sesi yüklenemedi: ${getBlobError.message}`,
 			...(locateError
 				? {
 						action: {
@@ -941,11 +939,11 @@ export async function transcribeBlob(
 		if (error) {
 			// The file stays where it is
 			return WhisperingErr({
-				title: '❌ Recording could not be read',
+				title: '❌ Kayıt okunamadı',
 				sendFailure: 'unreadable',
 				description: filePath
-					? `It is saved at ${filePath}, but couldn't be loaded for transcription.`
-					: "It couldn't be loaded for transcription.",
+					? `Kayıt ${filePath} konumunda duruyor ama yazıya çevirmek için yüklenemedi.`
+					: 'Yazıya çevirmek için yüklenemedi.',
 				action: { type: 'more-details', error },
 			});
 		}
@@ -1002,7 +1000,7 @@ export async function transcribeBlob(
 		const failure = compressionError
 			? compressionError.message
 			: compressed.audio.kind === 'none' && !trimming
-				? 'Compression produced no audio'
+				? 'Sıkıştırma sonunda ses çıkmadı'
 				: undefined;
 
 		if (failure !== undefined) {
@@ -1030,8 +1028,8 @@ export async function transcribeBlob(
 				});
 			}
 			notify.warning({
-				title: 'Audio compression failed',
-				description: `${failure}. Using original audio for transcription.`,
+				title: 'Ses sıkıştırılamadı',
+				description: `${failure}. Sesin aslı gönderiliyor.`,
 			});
 		} else if (compressed?.audio.kind === 'none') {
 			// Silence removal left no audio at all: the recording was silent,
@@ -1050,8 +1048,8 @@ export async function transcribeBlob(
 				(1 - compressedBlob.size / audio.size) * 100,
 			);
 			notify.info({
-				title: 'Audio compressed',
-				description: `Reduced file size by ${compressionRatio}%`,
+				title: 'Ses sıkıştırıldı',
+				description: `Dosya %${compressionRatio} küçüldü`,
 			});
 			rpc.analytics.logEvent({
 				type: 'compression_completed',
@@ -1107,17 +1105,15 @@ export async function transcribeBlob(
 
 			switch (selectedService) {
 				case 'OpenAI': {
-					const { data, error } = await services.transcriptions.openai.transcribe(
-						audioToTranscribe,
-						{
+					const { data, error } =
+						await services.transcriptions.openai.transcribe(audioToTranscribe, {
 							outputLanguage,
 							prompt,
 							temperature,
 							apiKey: deviceConfig.get('apiKeys.openai'),
 							modelName: settings.get('transcription.openai.model'),
 							baseURL: deviceConfig.get('apiEndpoints.openai') || undefined,
-						},
-					);
+						});
 					if (error) return openaiErrorToWhisperingErr(error);
 					return Ok(data);
 				}
@@ -1198,16 +1194,16 @@ export async function transcribeBlob(
 				}
 				default:
 					return WhisperingErr({
-						title: '⚠️ No transcription service selected',
+						title: '⚠️ Yazıya çevirme servisi seçilmedi',
 						sendFailure: 'not-sent',
-						description: 'Please select a transcription service in settings.',
+						description: 'Ayarlardan bir yazıya çevirme servisi seçin.',
 					});
 			}
 		})().catch((cause) =>
 			// Nothing a provider should do
 			WhisperingErr({
-				title: '❌ Failed to transcribe recording',
-				description: 'Your recording could not be transcribed.',
+				title: '❌ Kayıt yazıya çevrilemedi',
+				description: 'Kaydınız yazıya çevrilemedi.',
 				action: { type: 'more-details', error: cause },
 			}),
 		);

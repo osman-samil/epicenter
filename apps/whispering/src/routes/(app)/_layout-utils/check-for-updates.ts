@@ -14,11 +14,11 @@ export async function checkForUpdates() {
 			const update = await (shouldUseMockUpdates() ? mockCheck() : check());
 			if (update) {
 				await rpc.notify.info({
-					title: `Update ${update.version} available`,
-					description: 'A new version of Divit is available.',
+					title: `Yeni sürüm var: ${update.version}`,
+					description: "Divit'in yeni sürümü hazır.",
 					action: {
 						type: 'button',
-						label: 'View Update',
+						label: 'Güncellemeyi göster',
 						onClick: () => updateDialog.open(update),
 					},
 					persist: true,
@@ -27,7 +27,7 @@ export async function checkForUpdates() {
 		},
 		catch: (error) =>
 			WhisperingErr({
-				title: 'Failed to check for updates',
+				title: 'Güncelleme denetlenemedi',
 				description: extractErrorMessage(error),
 			}),
 	});

@@ -9,7 +9,7 @@ import type { Result } from 'wellcrafted/result';
 
 export const HttpError = defineErrors({
 	Connection: ({ cause }: { cause: unknown }) => ({
-		message: `Failed to connect to the server: ${extractErrorMessage(cause)}`,
+		message: `Sunucuya bağlanılamadı: ${extractErrorMessage(cause)}`,
 		cause,
 	}),
 	Response: ({
@@ -25,7 +25,7 @@ export const HttpError = defineErrors({
 		body,
 	}),
 	Parse: ({ cause }: { cause: unknown }) => ({
-		message: `Failed to parse response body: ${extractErrorMessage(cause)}`,
+		message: `Yanıt okunamadı: ${extractErrorMessage(cause)}`,
 		cause,
 	}),
 });

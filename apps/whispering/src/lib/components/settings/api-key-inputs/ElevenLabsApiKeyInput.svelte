@@ -6,23 +6,22 @@
 </script>
 
 <Field.Field>
-	<Field.Label for="elevenlabs-api-key">ElevenLabs API Key</Field.Label>
+	<Field.Label for="elevenlabs-api-key">ElevenLabs API anahtarı</Field.Label>
 	<Input
 		id="elevenlabs-api-key"
 		type="password"
-		placeholder="Your ElevenLabs API Key"
+		placeholder="ElevenLabs API anahtarınız"
 		autocomplete="off"
 		bind:value={() => deviceConfig.get('apiKeys.elevenlabs'),
 			(value) => deviceConfig.set('apiKeys.elevenlabs', value)}
 	/>
 	<Field.Description>
-		You can find your ElevenLabs API key in your <Link
+		Anahtarınızı şuradan alabilirsiniz: <Link
 			href="https://elevenlabs.io/app/settings/api-keys"
 			target="_blank"
 			rel="noopener noreferrer"
 		>
-			ElevenLabs console
+			ElevenLabs konsolu
 		</Link>
-		.
 	</Field.Description>
 </Field.Field>

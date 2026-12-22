@@ -230,10 +230,10 @@ pub async fn run() {
             let launched_as_autostart = std::env::args().any(|a| a == AUTOSTART_FLAG);
 
             // Build the system tray icon and its right-click menu.
-            let show_i = MenuItem::with_id(app, "show", "Show Divit", true, None::<&str>)?;
-            let hide_i = MenuItem::with_id(app, "hide", "Hide to Tray", true, None::<&str>)?;
+            let show_i = MenuItem::with_id(app, "show", "Divit'i göster", true, None::<&str>)?;
+            let hide_i = MenuItem::with_id(app, "hide", "Tepsiye gizle", true, None::<&str>)?;
             let separator = PredefinedMenuItem::separator(app)?;
-            let quit_i = MenuItem::with_id(app, "quit", "Quit Divit", true, None::<&str>)?;
+            let quit_i = MenuItem::with_id(app, "quit", "Divit'ten çık", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&show_i, &hide_i, &separator, &quit_i])?;
 
             let mut tray_builder = TrayIconBuilder::with_id("whispering-tray")

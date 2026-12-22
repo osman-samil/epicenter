@@ -15,7 +15,7 @@ export const WHISPER_MODELS = [
 	{
 		id: 'tiny',
 		name: 'Tiny',
-		description: 'Fastest, basic accuracy',
+		description: 'En hızlı, temel doğruluk',
 		size: '78 MB',
 		sizeBytes: 77_691_713,
 		engine: 'whispercpp',
@@ -27,7 +27,7 @@ export const WHISPER_MODELS = [
 	{
 		id: 'small',
 		name: 'Small',
-		description: 'Fast, good accuracy',
+		description: 'Hızlı, doğruluğu iyi',
 		size: '488 MB',
 		sizeBytes: 487_601_967,
 		engine: 'whispercpp',
@@ -39,7 +39,7 @@ export const WHISPER_MODELS = [
 	{
 		id: 'medium',
 		name: 'Medium',
-		description: 'Balanced speed & accuracy',
+		description: 'Hız ve doğruluk dengeli',
 		size: '1.5 GB',
 		sizeBytes: 1_533_763_059,
 		engine: 'whispercpp',
@@ -51,7 +51,7 @@ export const WHISPER_MODELS = [
 	{
 		id: 'large-v3-turbo',
 		name: 'Large v3 Turbo',
-		description: 'Best accuracy, slower',
+		description: 'En doğru, daha yavaş',
 		size: '1.6 GB',
 		sizeBytes: 1_624_555_275,
 		engine: 'whispercpp',
@@ -79,11 +79,11 @@ export const WhisperCppTranscriptionServiceLive = {
 		// Pre-validation
 		if (!options.modelPath) {
 			return WhisperingErr({
-				title: '📁 Model File Required',
-				description: 'Please select a Whisper model file in settings.',
+				title: '📁 Model dosyası gerekli',
+				description: 'Ayarlardan bir Whisper model dosyası seçin.',
 				action: {
 					type: 'link',
-					label: 'Configure model',
+					label: 'Modeli ayarla',
 					href: '/settings/transcription',
 				},
 			});
@@ -97,11 +97,11 @@ export const WhisperCppTranscriptionServiceLive = {
 
 		if (!isExists) {
 			return WhisperingErr({
-				title: '❌ Model File Not Found',
-				description: `The model file "${options.modelPath}" does not exist.`,
+				title: '❌ Model dosyası bulunamadı',
+				description: `"${options.modelPath}" model dosyası yok.`,
 				action: {
 					type: 'link',
-					label: 'Select model',
+					label: 'Model seç',
 					href: '/settings/transcription',
 				},
 			});
@@ -121,11 +121,11 @@ export const WhisperCppTranscriptionServiceLive = {
 				!isModelFileSizeValid(fileStats.size, modelConfig.sizeBytes)
 			) {
 				return WhisperingErr({
-					title: '⚠️ Model File Appears Corrupted',
-					description: `The model file is ${Math.round(fileStats.size / 1000000)}MB but should be ~${Math.round(modelConfig.sizeBytes / 1000000)}MB. This usually happens when a download was interrupted. Please delete and re-download the model.`,
+					title: '⚠️ Model dosyası bozuk görünüyor',
+					description: `Model dosyası ${Math.round(fileStats.size / 1000000)} MB ama ~${Math.round(modelConfig.sizeBytes / 1000000)} MB olmalı. Genellikle indirme yarım kalınca olur. Modeli silip yeniden indirin.`,
 					action: {
 						type: 'link',
-						label: 'Re-download model',
+						label: 'Modeli yeniden indir',
 						href: '/settings/transcription',
 					},
 				});
@@ -151,7 +151,7 @@ export const WhisperCppTranscriptionServiceLive = {
 				const result = WhisperCppErrorType(unknownError);
 				if (result instanceof type.errors) {
 					return WhisperingErr({
-						title: '❌ Unexpected Whisper C++ Error',
+						title: '❌ Beklenmeyen Whisper C++ hatası',
 						description: extractErrorMessage(unknownError),
 						action: { type: 'more-details', error: unknownError },
 					});
@@ -161,7 +161,7 @@ export const WhisperCppTranscriptionServiceLive = {
 				switch (error.name) {
 					case 'ModelLoadError':
 						return WhisperingErr({
-							title: '🤖 Model Loading Error',
+							title: '🤖 Model yüklenemedi',
 							description: error.message,
 							action: {
 								type: 'more-details',
@@ -171,30 +171,30 @@ export const WhisperCppTranscriptionServiceLive = {
 
 					case 'GpuError':
 						return WhisperingErr({
-							title: '🎮 GPU Error',
+							title: '🎮 Ekran kartı hatası',
 							description: error.message,
 							action: {
 								type: 'link',
-								label: 'Configure settings',
+								label: 'Ayarları aç',
 								href: '/settings/transcription',
 							},
 						});
 
 					case 'FfmpegNotFoundError':
 						return WhisperingErr({
-							title: '🛠️ FFmpeg Required for This Recording Format',
+							title: '🛠️ Bu kayıt biçimi için FFmpeg gerekli',
 							description:
-								'This recording is in a compressed format (webm/ogg/mp4) that requires FFmpeg. Bring FFmpeg back or switch to CPAL recording (which produces WAV files that work without FFmpeg).',
+								"Bu kayıt sıkıştırılmış bir biçimde (webm/ogg/mp4) ve FFmpeg gerektiriyor. Önce FFmpeg'i onarın.",
 							action: {
 								type: 'link',
-								label: 'Fix FFmpeg',
+								label: "FFmpeg'i onar",
 								href: '/install-ffmpeg',
 							},
 						});
 
 					case 'AudioReadError':
 						return WhisperingErr({
-							title: '🔊 Audio Read Error',
+							title: '🔊 Ses okunamadı',
 							description: error.message,
 							action: {
 								type: 'more-details',
@@ -204,7 +204,7 @@ export const WhisperCppTranscriptionServiceLive = {
 
 					case 'TranscriptionError':
 						return WhisperingErr({
-							title: '❌ Transcription Error',
+							title: '❌ Yazıya çevrilemedi',
 							description: error.message,
 							action: {
 								type: 'more-details',
@@ -214,8 +214,8 @@ export const WhisperCppTranscriptionServiceLive = {
 
 					default:
 						return WhisperingErr({
-							title: '❌ Whisper C++ Error',
-							description: 'An unexpected error occurred.',
+							title: '❌ Whisper C++ hatası',
+							description: 'Beklenmeyen bir hata oluştu.',
 							action: {
 								type: 'more-details',
 								error: new Error(String(error)),

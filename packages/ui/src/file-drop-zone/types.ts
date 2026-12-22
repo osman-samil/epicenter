@@ -46,6 +46,6 @@ export type FileDropZonePropsWithoutHTML = WithChildren<{
 }>;
 
 export type FileRejectedReason =
-	| 'File type not allowed'
-	| 'Maximum file size exceeded'
-	| 'Maximum files uploaded';
+	| 'Bu dosya türü desteklenmiyor'
+	| 'Dosya çok büyük'
+	| 'Dosya sayısı sınırı doldu';

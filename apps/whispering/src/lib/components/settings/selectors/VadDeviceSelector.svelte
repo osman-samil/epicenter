@@ -40,8 +40,8 @@
 			<Button
 				{...props}
 				tooltip={isDeviceSelected
-					? 'Change VAD recording device'
-					: 'Select a VAD recording device'}
+					? 'Sesle kayıt cihazını değiştir'
+					: 'Sesle kayıt cihazı seç'}
 				role="combobox"
 				aria-expanded={combobox.open}
 				variant="ghost"
@@ -58,15 +58,15 @@
 	</Popover.Trigger>
 	<Popover.Content class="p-0">
 		<Command.Root loop>
-			<Command.Input placeholder="Select VAD recording device..." />
-			<Command.Empty>No recording devices found.</Command.Empty>
+			<Command.Input placeholder="Cihaz ara..." />
+			<Command.Empty>Kayıt cihazı bulunamadı.</Command.Empty>
 			<div class="px-3 py-2 text-xs text-muted-foreground bg-muted/30 border-b">
-				Voice detection uses Web Audio API
+				Ses algılama Web Audio API ile çalışır
 			</div>
 			<Command.Group class="overflow-y-auto max-h-[400px]">
 				{#if getDevicesQuery.isPending}
 					<div class="p-4 text-center text-sm text-muted-foreground">
-						Loading VAD devices...
+						Cihazlar yükleniyor...
 					</div>
 				{:else if getDevicesQuery.isError}
 					<div class="p-4 text-center text-sm text-destructive">
@@ -108,7 +108,7 @@
 					{:else}
 						<RefreshCwIcon class="size-4" />
 					{/if}
-					Refresh devices
+					Cihazları yenile
 				</Command.Item>
 			</Command.Group>
 		</Command.Root>

@@ -14,24 +14,18 @@ type OpenAIAPIError = InstanceType<typeof OpenAI.APIError>;
 
 export const OpenaiError = defineErrors({
 	MissingApiKey: () => ({
-		message: 'OpenAI API key is required',
+		message: 'OpenAI API anahtarı gerekli',
 	}),
 	InvalidApiKeyFormat: () => ({
-		message: 'OpenAI API keys must start with "sk-"',
+		message: 'OpenAI API anahtarı "sk-" ile başlar',
 	}),
-	FileTooLarge: ({
-		sizeMb,
-		maxMb,
-	}: {
-		sizeMb: number;
-		maxMb: number;
-	}) => ({
-		message: `File size ${sizeMb.toFixed(1)}MB exceeds ${maxMb}MB limit`,
+	FileTooLarge: ({ sizeMb, maxMb }: { sizeMb: number; maxMb: number }) => ({
+		message: `Dosya ${sizeMb.toFixed(1).replace('.', ',')} MB, sınır ${maxMb} MB`,
 		sizeMb,
 		maxMb,
 	}),
 	FileCreationFailed: ({ cause }: { cause: unknown }) => ({
-		message: `Failed to create audio file for transcription: ${extractErrorMessage(cause)}`,
+		message: `Gönderilecek ses dosyası oluşturulamadı: ${extractErrorMessage(cause)}`,
 		cause,
 	}),
 	BadRequest: ({ cause }: { cause: OpenAIAPIError }) => ({

@@ -16,11 +16,11 @@ export const PermissionsError = defineErrors({
 		cause,
 	}),
 	CheckMicrophone: ({ cause }: { cause: unknown }) => ({
-		message: `Failed to check microphone permissions: ${extractErrorMessage(cause)}`,
+		message: `Mikrofon izni denetlenemedi: ${extractErrorMessage(cause)}`,
 		cause,
 	}),
 	RequestMicrophone: ({ cause }: { cause: unknown }) => ({
-		message: `Failed to request microphone permissions: ${extractErrorMessage(cause)}`,
+		message: `Mikrofon izni istenemedi: ${extractErrorMessage(cause)}`,
 		cause,
 	}),
 });

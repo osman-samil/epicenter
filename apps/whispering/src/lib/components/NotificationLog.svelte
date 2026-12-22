@@ -42,8 +42,8 @@
 <Modal.Root bind:open={notificationLog.isOpen}>
 	<Modal.Content class="max-w-md">
 		<Modal.Header>
-			<Modal.Title>Notification History</Modal.Title>
-			<Modal.Description>View past notifications</Modal.Description>
+			<Modal.Title>Bildirim geçmişi</Modal.Title>
+			<Modal.Description>Geçmiş bildirimleri göster</Modal.Description>
 		</Modal.Header>
 
 		<ScrollArea
@@ -96,9 +96,9 @@
 				<Empty.Root class="h-32">
 					<Empty.Header>
 						<Empty.Media variant="icon"> <BellIcon /> </Empty.Media>
-						<Empty.Title>No notifications yet</Empty.Title>
+						<Empty.Title>Henüz bildirim yok</Empty.Title>
 						<Empty.Description>
-							Notifications will appear here as they occur.
+							Bildirimler geldikçe burada görünür.
 						</Empty.Description>
 					</Empty.Header>
 				</Empty.Root>
