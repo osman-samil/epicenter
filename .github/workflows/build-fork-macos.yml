@@ -11,6 +11,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: build-fork-macos-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-macos:
     strategy:
@@ -57,7 +61,8 @@ jobs:
 
       - name: Build and check FFmpeg
         run: |
-          command -v nasm pkg-config || brew install nasm pkgconf
+          command -v nasm || brew install nasm
+          command -v pkg-config || brew install pkgconf
           bash apps/whispering/scripts/build-ffmpeg-macos.sh
 
       - name: Test the Rust side

@@ -59,6 +59,9 @@ library() {
 	quietly make "$jobs"
 	quietly make install
 }
+# An option of PowerPC days that Apple's linker no longer knows
+sed -i '' 's/-force_cpusubtype_ALL//g' "$work"/libvorbis-*/configure
+
 library libogg
 library libvorbis --disable-docs --disable-examples --disable-oggtest
 library opus --disable-doc --disable-extra-programs
