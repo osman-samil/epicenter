@@ -314,14 +314,14 @@ const transformationStepRuns = defineTable(
  * Manual = user-initiated recording. VAD = voice activity detection.
  */
 const sound = {
-	'sound.manualStart': defineKv(type('boolean'), true),
-	'sound.manualStop': defineKv(type('boolean'), true),
-	'sound.manualCancel': defineKv(type('boolean'), true),
-	'sound.vadStart': defineKv(type('boolean'), true),
-	'sound.vadCapture': defineKv(type('boolean'), true),
-	'sound.vadStop': defineKv(type('boolean'), true),
-	'sound.transcriptionComplete': defineKv(type('boolean'), true),
-	'sound.transformationComplete': defineKv(type('boolean'), true),
+	'sound.manualStart': defineKv(type('boolean'), false),
+	'sound.manualStop': defineKv(type('boolean'), false),
+	'sound.manualCancel': defineKv(type('boolean'), false),
+	'sound.vadStart': defineKv(type('boolean'), false),
+	'sound.vadCapture': defineKv(type('boolean'), false),
+	'sound.vadStop': defineKv(type('boolean'), false),
+	'sound.transcriptionComplete': defineKv(type('boolean'), false),
+	'sound.transformationComplete': defineKv(type('boolean'), false),
 } as const;
 
 /**
