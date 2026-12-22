@@ -217,6 +217,19 @@
 						disableAutostartMutation.isPending}
 				/>
 			</Field.Field>
+			<Field.Field orientation="horizontal">
+				<Field.Content>
+					<Field.Label for="notifications">Windows bildirimleri</Field.Label>
+					<Field.Description>
+						Bir sorun çıktığında ya da kaçırabileceğiniz bir şey olduğunda
+					</Field.Description>
+				</Field.Content>
+				<Switch
+					id="notifications"
+					bind:checked={() => settings.get('notifications.outsideApp'),
+						(v) => settings.set('notifications.outsideApp', v)}
+				/>
+			</Field.Field>
 			<Field.Field>
 				<Field.Label for="always-on-top">Pencereyi üstte tut</Field.Label>
 				<Select.Root

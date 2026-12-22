@@ -7,6 +7,7 @@ import {
 	isShownOutsideApp,
 	type UnifiedNotificationOptions,
 } from '$lib/services/notifications/types';
+import { settings } from '$lib/state/settings.svelte';
 
 // Create a mutation for a specific variant
 const createNotifyMutation = (
@@ -46,8 +47,12 @@ const createNotifyMutation = (
 			// Always show toast
 			const toastId = services.toast.show(fullOptions);
 
-			// The OS notification only for what is worth interrupting for
-			if (isShownOutsideApp(fullOptions)) {
+			// The OS notification only when asked for, and then only for what is
+			// worth interrupting for
+			if (
+				settings.get('notifications.outsideApp') &&
+				isShownOutsideApp(fullOptions)
+			) {
 				const { error: notifyError } =
 					await services.notification.notify(fullOptions);
 				if (notifyError) {
@@ -75,8 +80,8 @@ const createNotifyMutation = (
  *   Notification API, future Chrome extension API)
  *
  * - **`notify` API** (query layer): High-level abstraction that shows the toast
- *   and, for what is worth interrupting for, the OS notification with a single
- *   call
+ *   and, if the user wants them, the OS notification for what is worth
+ *   interrupting for, with a single call
  *
  * ## Why Both?
  *
@@ -104,7 +109,8 @@ const createNotifyMutation = (
  *
  * ## Special Behavior
  *
- * - **OS notifications**: Only errors, warnings, notices about a recording, and
+ * - **OS notifications**: Off unless `notifications.outsideApp` is on, and then
+ *   only errors, warnings, notices about a recording, and
  *   those with `outsideApp` (see `isShownOutsideApp`)
  *
  * - **Loading notifications**: Only show as toasts, not OS notifications, because:

@@ -341,6 +341,15 @@ const output = {
 	'output.transformation.enter': defineKv(type('boolean'), false),
 } as const;
 
+/**
+ * Whether what matters outside the app (see `isShownOutsideApp`) is a Windows
+ * notification too. Off: the tray icon and the card about waiting recordings
+ * are enough for most.
+ */
+const notifications = {
+	'notifications.outsideApp': defineKv(type('boolean'), false),
+} as const;
+
 /** Window behavior and navigation layout preferences. */
 const ui = {
 	'ui.alwaysOnTop': defineKv(type.enumerated(...ALWAYS_ON_TOP_MODES), 'Never'),
@@ -466,6 +475,7 @@ export const whisperingDefinition = defineWorkspace({
 	kv: {
 		...sound,
 		...output,
+		...notifications,
 		...ui,
 		...dataRetention,
 		...recording,
