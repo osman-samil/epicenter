@@ -30,7 +30,7 @@ Pencereyi kapatınca Divit kapanmaz, saatin yanındaki simgesinde beklemeyi sür
 
 Mikrofon ve bilgisayar sesi siz bir şey seçmeden birlikte kaydedilir. Yalnızca mikrofonu istiyorsanız ana ekrandaki küçük mikrofon simgesine basıp adı "+ sistem sesi" ile bitmeyen mikrofonu seçin. Bir toplantıyı kaydedecekseniz karşı tarafa da haber verin.
 
-Kayıtlar bilgisayarınızda durur, yazıya çevrilmek üzere ElevenLabs'e gönderilir. Ayarlardan başka bir servis veya kendi bilgisayarınızda çalışan bir model de seçebilirsiniz.
+Kayıtlar bilgisayarınızda durur, yazıya çevrilmek üzere ElevenLabs'e gönderilir. Ayarlardan başka bir servis veya internetsiz, kendi bilgisayarınızda çalışan Parakeet modelini de seçebilirsiniz. Bu model Türkçeyi desteklemez.
 
 ## Güncellemeler
 
