@@ -399,7 +399,9 @@ const transcription = {
 		type("'auto' | 'digits' | 'words'"),
 		'digits',
 	),
-	'transcription.language': defineKv(type('string'), 'auto'),
+	// Not 'auto': detection picks wrong languages for short or unclear speech,
+	// and ElevenLabs takes a second language only next to a chosen one
+	'transcription.language': defineKv(type('string'), 'tr'),
 	'transcription.prompt': defineKv(type('string'), ''),
 	'transcription.temperature': defineKv(type('0 <= number <= 1'), 0),
 	'transcription.compressionEnabled': defineKv(type('boolean'), true),

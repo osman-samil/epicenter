@@ -265,7 +265,8 @@
 					bind:value={() =>
 						settings.get('transcription.elevenlabs.secondaryLanguage'),
 						(v) => settings.set('transcription.elevenlabs.secondaryLanguage', v)}
-					disabled={!isScribeV3}
+					disabled={!isScribeV3 ||
+						settings.get('transcription.language') === 'auto'}
 				>
 					<Select.Trigger id="elevenlabs-secondary-language" class="w-full">
 						{secondaryLanguageLabel ?? 'Dil seçin'}
