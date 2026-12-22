@@ -75,6 +75,34 @@ jobs:
           mkdir -p ../build
           cargo test --release --lib
 
+      # Local transcription: a Turkish voice, the models people would pick, and
+      # smaller ones for slower computers. Doesn't hold back the package; the
+      # last step fails the run instead.
+      - name: Transcribe Turkish with Whisper
+        id: whisper
+        continue-on-error: true
+        timeout-minutes: 15
+        working-directory: apps/whispering/src-tauri
+        env:
+          WHISPER_TEXT: >-
+            Merhaba, bugün hava çok güzel. Akşam saat yedide toplantımız var,
+            lütfen geç kalmayın. Toplantıda yeni projenin bütçesini ve takvimini
+            konuşacağız. Dosyaları yarın sabah size göndereceğim, okuduktan sonra
+            düşüncelerinizi bana yazın.
+        run: |
+          sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize
+          say -v '?' | grep tr_TR
+          say -v Yelda -o "$RUNNER_TEMP/tr.wav" --data-format=LEI16@22050 "$WHISPER_TEXT"
+          afinfo "$RUNNER_TEMP/tr.wav" | grep duration
+          export WHISPER_AUDIO="$RUNNER_TEMP/tr.wav" WHISPER_MODELS=""
+          for model in base small-q5_1 small large-v3-turbo-q5_0; do
+            file="$RUNNER_TEMP/ggml-$model.bin"
+            curl -fsSL --retry 3 -o "$file" "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-$model.bin"
+            WHISPER_MODELS="$WHISPER_MODELS$file"$'\n'
+          done
+          export WHISPER_MODELS
+          cargo test --release --lib whisper_writes_turkish -- --ignored --nocapture
+
       # Updates are for released packages only, so no update files here
       - name: Build the package
         working-directory: apps/whispering
@@ -129,3 +157,7 @@ jobs:
           name: opened-${{ matrix.name }}
           path: opened
           if-no-files-found: ignore
+
+      - name: Report the Whisper test
+        if: steps.whisper.outcome == 'failure'
+        run: exit 1

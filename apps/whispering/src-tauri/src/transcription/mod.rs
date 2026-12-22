@@ -495,6 +495,23 @@ pub async fn transcribe_audio_whisper(
     initial_prompt: Option<String>,
     model_manager: tauri::State<'_, ModelManager>,
 ) -> Result<String, TranscriptionError> {
+    run_whisper(
+        audio_data,
+        model_path,
+        language,
+        initial_prompt,
+        &model_manager,
+    )
+}
+
+#[cfg(not(target_os = "windows"))]
+fn run_whisper(
+    audio_data: Vec<u8>,
+    model_path: String,
+    language: Option<String>,
+    initial_prompt: Option<String>,
+    model_manager: &ModelManager,
+) -> Result<String, TranscriptionError> {
     info!(
         "[Transcription] starting Whisper transcription: audio_bytes={} model_path={}",
         audio_data.len(),
@@ -802,4 +819,60 @@ pub async fn transcribe_audio_moonshine(
     Err(TranscriptionError::TranscriptionError {
         message: "Moonshine is not available on Windows due to build compatibility issues. Please use Parakeet for local transcription.".to_string(),
     })
+}
+
+#[cfg(all(test, not(target_os = "windows")))]
+mod tests {
+    use super::*;
+    use std::time::Instant;
+
+    fn words(text: &str) -> Vec<String> {
+        text.replace('İ', "i")
+            .replace('I', "ı")
+            .to_lowercase()
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|word| !word.is_empty())
+            .map(str::to_string)
+            .collect()
+    }
+
+    /// Needs real models, so it only runs when asked for:
+    /// WHISPER_MODELS (paths, one per line), WHISPER_AUDIO, WHISPER_TEXT (what
+    /// the audio says).
+    #[test]
+    #[ignore]
+    fn whisper_writes_turkish() {
+        let audio = std::fs::read(std::env::var("WHISPER_AUDIO").unwrap()).unwrap();
+        let expected = words(&std::env::var("WHISPER_TEXT").unwrap());
+        let models = std::env::var("WHISPER_MODELS").unwrap();
+        let mut poor = Vec::new();
+        for model in models.lines().filter(|line| !line.is_empty()) {
+            let manager = ModelManager::new();
+            let started = Instant::now();
+            manager.get_or_load_whisper(PathBuf::from(model)).unwrap();
+            let loaded = started.elapsed().as_secs_f32();
+            for round in 1..=2 {
+                let started = Instant::now();
+                let text = run_whisper(
+                    audio.clone(),
+                    model.to_string(),
+                    Some("tr".to_string()),
+                    None,
+                    &manager,
+                )
+                .unwrap();
+                let heard = words(&text);
+                let right = expected.iter().filter(|word| heard.contains(word)).count();
+                println!(
+                    "WHISPER {model} round {round}: load {loaded:.1}s, transcribe {:.1}s, words {right}/{}: {text}",
+                    started.elapsed().as_secs_f32(),
+                    expected.len()
+                );
+                if right * 2 < expected.len() {
+                    poor.push(model.to_string());
+                }
+            }
+        }
+        assert!(poor.is_empty(), "too few words right: {poor:?}");
+    }
 }
