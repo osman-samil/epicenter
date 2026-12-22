@@ -982,14 +982,14 @@ fn tray_picture(icon: Image<'_>, waiting: usize) -> Image<'_> {
     Image::new_owned(with_dot(icon.rgba(), width, height), width, height)
 }
 
-/// The icon with an orange dot in its upper left corner, set off from the
-/// picture by a clear ring. The microphone is in the lower right one.
+/// The icon with an orange dot in its upper right corner, set off from the
+/// picture by a clear ring. The microphone is right below it.
 fn with_dot(rgba: &[u8], width: u32, height: u32) -> Vec<u8> {
     let mut out = rgba.to_vec();
     let side = width.min(height) as f32;
-    let radius = side * 0.27;
+    let radius = side * 0.21;
     let ring = side * 0.07;
-    let (cx, cy) = (radius, radius);
+    let (cx, cy) = (width as f32 - radius, radius);
     for (i, pixel) in out.chunks_exact_mut(4).enumerate() {
         let x = (i as u32 % width) as f32 + 0.5;
         let y = (i as u32 / width) as f32 + 0.5;
@@ -1448,15 +1448,15 @@ mod tests {
         let at =
             |x: usize, y: usize| <[u8; 4]>::try_from(&marked[(y * 32 + x) * 4..][..4]).unwrap();
         assert_eq!(marked.len(), blue.len());
-        assert_eq!(at(31, 31), [0, 0, 255, 255]);
-        assert_eq!(at(21, 21), [0, 0, 255, 255]);
-        assert_eq!(at(8, 8), [0xFF, 0x8C, 0, 255]);
+        assert_eq!(at(0, 31), [0, 0, 255, 255]);
+        assert_eq!(at(16, 15), [0, 0, 255, 255]);
+        assert_eq!(at(25, 6), [0xFF, 0x8C, 0, 255]);
         // The ring around it is clear
-        assert_eq!(at(18, 8)[3], 0);
+        assert_eq!(at(17, 6)[3], 0);
         // On an empty icon only the dot shows
         let marked = with_dot(&[0; 32 * 32 * 4], 32, 32);
-        assert_eq!(marked[(31 * 32 + 31) * 4 + 3], 0);
-        assert_eq!(marked[(8 * 32 + 8) * 4 + 3], 255);
+        assert_eq!(marked[(31 * 32) * 4 + 3], 0);
+        assert_eq!(marked[(6 * 32 + 25) * 4 + 3], 255);
     }
 
     #[test]
@@ -1468,12 +1468,12 @@ mod tests {
         };
         let (red, orange) = ([0xD9, 0x1E, 0x18, 255], [0xFF, 0x8C, 0, 255]);
         assert_eq!(at(&recording, 0, 0)[3], 0, "round corners");
-        assert_eq!((at(&recording, 16, 1), at(&recording, 30, 8)), (red, red));
+        assert_eq!((at(&recording, 16, 30), at(&recording, 1, 8)), (red, red));
         // Only the dot is added while anything waits
         let plain = tray_picture(recording.clone(), 0);
         assert_eq!(plain.rgba(), recording.rgba());
         let both = tray_picture(recording, 2);
-        assert_eq!((at(&both, 8, 8), at(&both, 30, 8)), (orange, red));
+        assert_eq!((at(&both, 25, 6), at(&both, 1, 8)), (orange, red));
         assert_eq!(at(&both, 24, 24), at(&plain, 24, 24));
     }
 
