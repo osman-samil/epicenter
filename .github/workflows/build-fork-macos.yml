@@ -26,6 +26,10 @@ jobs:
           - runner: macos-15-intel
             name: intel
     runs-on: ${{ matrix.runner }}
+    env:
+      # What Tauri builds for (minimumSystemVersion); set for the tests too, so
+      # that both use the same build
+      MACOSX_DEPLOYMENT_TARGET: '10.15'
     steps:
       - uses: actions/checkout@v6
         with:
@@ -98,3 +102,30 @@ jobs:
           name: divit-macos-${{ matrix.name }}
           path: apps/whispering/src-tauri/target/release/bundle/dmg/*.dmg
           if-no-files-found: error
+
+      # A first start as a new user has it: does it stay open, and what does
+      # it show?
+      - name: Open the app
+        run: |
+          mnt=$(mktemp -d)
+          hdiutil attach -nobrowse -readonly -mountpoint "$mnt" \
+            apps/whispering/src-tauri/target/release/bundle/dmg/*.dmg
+          cp -R "$mnt/Divit.app" /Applications/
+          hdiutil detach "$mnt"
+          mkdir -p opened
+          open /Applications/Divit.app
+          for shot in 1 2; do
+            sleep 15
+            screencapture -x "opened/$shot.png" || true
+          done
+          cp -R ~/Library/Logs/io.github.osman-samil.divit opened/log || true
+          find ~/Library/Logs/DiagnosticReports -iname 'divit*' -exec cp {} opened/ \; || true
+          pgrep -x divit
+
+      - name: Upload what it showed
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: opened-${{ matrix.name }}
+          path: opened
+          if-no-files-found: ignore
