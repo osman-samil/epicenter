@@ -40,15 +40,9 @@
 						return settings.get('transcription.openai.model');
 					case 'ElevenLabs':
 						return settings.get('transcription.elevenlabs.model');
-					case 'Deepgram':
-						return settings.get('transcription.deepgram.model');
-					case 'Mistral':
-						return settings.get('transcription.mistral.model');
 				}
 				break;
 			}
-			case 'self-hosted':
-				return deviceConfig.get('transcription.speaches.baseUrl');
 			case 'local': {
 				switch (service.id) {
 					case 'whispercpp':
@@ -79,23 +73,11 @@
 			case 'ElevenLabs':
 				settings.set('transcription.elevenlabs.model', modelName);
 				return;
-			case 'Deepgram':
-				settings.set('transcription.deepgram.model', modelName);
-				return;
-			case 'Mistral':
-				settings.set('transcription.mistral.model', modelName);
-				return;
 		}
 	}
 
 	const cloudServices = $derived(
 		TRANSCRIPTION_SERVICES.filter((service) => service.location === 'cloud'),
-	);
-
-	const selfHostedServices = $derived(
-		TRANSCRIPTION_SERVICES.filter(
-			(service) => service.location === 'self-hosted',
-		),
 	);
 
 	const localServices = $derived(
@@ -293,42 +275,6 @@
 								</Command.Item>
 							{/each}
 						{/if}
-					{/each}
-				</Command.Group>
-
-				<!-- Self-Hosted Services -->
-				<Command.Group heading="Self-Hosted">
-					{#each selfHostedServices as service (service.id)}
-						{@const isSelected =
-							getSelectedServiceId() === service.id}
-						{@const isConfigured = isTranscriptionServiceConfigured(service)}
-						{@const serverUrl = getSelectedModelNameOrUrl(service)}
-
-						<Command.Item
-							value={`${service.id} ${service.name} self-hosted server`}
-							onSelect={() => {
-								settings.set('transcription.service', service.id);
-								combobox.closeAndFocusTrigger();
-							}}
-							class="flex items-center gap-2 px-2 py-2"
-						>
-							<CheckIcon
-								class={cn('size-3.5 shrink-0', {
-									'text-transparent': !isSelected,
-								})}
-							/>
-							{@render renderServiceIcon(service)}
-							<div class="flex-1 min-w-0">
-								<div class="font-medium text-sm">{service.name}</div>
-								{#if serverUrl}
-									<div class="text-xs text-muted-foreground truncate">
-										{serverUrl}
-									</div>
-								{:else if !isConfigured}
-									<div class="text-xs text-warning">Server URL required</div>
-								{/if}
-							</div>
-						</Command.Item>
 					{/each}
 				</Command.Group>
 

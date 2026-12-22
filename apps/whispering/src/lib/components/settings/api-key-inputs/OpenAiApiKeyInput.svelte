@@ -34,20 +34,4 @@
 			is enabled.
 		</Field.Description>
 	</Field.Field>
-
-	<Field.Field>
-		<Field.Label for="openai-base-url">OpenAI Base URL</Field.Label>
-		<Input
-			id="openai-base-url"
-			type="url"
-			placeholder="https://api.openai.com/v1 (default)"
-			autocomplete="off"
-			bind:value={() => deviceConfig.get('apiEndpoints.openai'),
-				(value) => deviceConfig.set('apiEndpoints.openai', value)}
-		/>
-		<Field.Description>
-			Override the default OpenAI API endpoint. Useful for reverse proxies or
-			OpenAI-compatible services. Leave empty to use the official OpenAI API.
-		</Field.Description>
-	</Field.Field>
 </Field.Group>

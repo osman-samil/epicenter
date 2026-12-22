@@ -29,9 +29,7 @@ const DEVICE_DEFINITIONS = {
 	'apiKeys.anthropic': defineEntry(type('string'), ''),
 	'apiKeys.groq': defineEntry(type('string'), ''),
 	'apiKeys.google': defineEntry(type('string'), ''),
-	'apiKeys.deepgram': defineEntry(type('string'), ''),
 	'apiKeys.elevenlabs': defineEntry(type('string'), ''),
-	'apiKeys.mistral': defineEntry(type('string'), ''),
 	'apiKeys.openrouter': defineEntry(type('string'), ''),
 	'apiKeys.custom': defineEntry(type('string'), ''),
 
@@ -41,7 +39,8 @@ const DEVICE_DEFINITIONS = {
 
 	// ── Recording hardware ────────────────────────────────────────────
 	'recording.method': defineEntry(
-		type("'cpal' | 'navigator' | 'ffmpeg'"),
+		// Only this one is offered: others that were saved read as the default
+		type("'cpal'"),
 		'cpal',
 	),
 	'recording.cpal.deviceId': defineEntry(type('string | null'), null),
@@ -66,14 +65,6 @@ const DEVICE_DEFINITIONS = {
 	),
 
 	// ── Local model paths ─────────────────────────────────────────────
-	'transcription.speaches.baseUrl': defineEntry(
-		type('string'),
-		'http://localhost:8000',
-	),
-	'transcription.speaches.modelId': defineEntry(
-		type('string'),
-		'Systran/faster-distil-whisper-small.en',
-	),
 	'transcription.whispercpp.modelPath': defineEntry(type('string'), ''),
 	'transcription.parakeet.modelPath': defineEntry(type('string'), ''),
 	'transcription.moonshine.modelPath': defineEntry(type('string'), ''),

@@ -7,7 +7,7 @@ import mime from 'mime';
  * `'audio/webm;codecs=opus'` → looks up `'audio/webm'`) and normalizes to lowercase,
  * so no manual pre-processing is needed.
  *
- * The 'mp3' fallback is intentional: transcription APIs (OpenAI, Groq, Mistral, etc.)
+ * The 'mp3' fallback is intentional: transcription APIs (OpenAI, Groq, etc.)
  * require a recognized audio extension to properly decode the file. MP3 is universally
  * supported and most APIs can auto-detect the actual format from the file contents.
  *
@@ -20,7 +20,7 @@ export function getAudioExtension(mimeType: string): string {
 	// that transcription APIs don't recognize:
 	// - 'weba' for audio/webm (should be 'webm')
 	// - 'oga' for audio/ogg (should be 'ogg')
-	// Groq/OpenAI/Mistral support: flac, mp3, mp4, mpeg, mpga, m4a, ogg, opus, wav, webm
+	// Groq/OpenAI support: flac, mp3, mp4, mpeg, mpga, m4a, ogg, opus, wav, webm
 	const extensionMapping: Record<string, string> = { weba: 'webm', oga: 'ogg' };
 	return extensionMapping[extension] ?? extension;
 }

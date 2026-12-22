@@ -48,34 +48,10 @@ export const commands = [
 		callback: () => rpc.actions.toggleManualRecording(undefined),
 	},
 	{
-		id: 'startManualRecording',
-		title: 'Start recording',
-		on: ['Pressed'],
-		callback: () => rpc.actions.startManualRecording(undefined),
-	},
-	{
-		id: 'stopManualRecording',
-		title: 'Stop recording',
-		on: ['Pressed'],
-		callback: () => rpc.actions.stopManualRecording(undefined),
-	},
-	{
 		id: 'cancelManualRecording',
 		title: 'Cancel recording',
 		on: ['Pressed'],
 		callback: () => rpc.actions.cancelManualRecording(undefined),
-	},
-	{
-		id: 'startVadRecording',
-		title: 'Start voice activated recording',
-		on: ['Pressed'],
-		callback: () => rpc.actions.startVadRecording(undefined),
-	},
-	{
-		id: 'stopVadRecording',
-		title: 'Stop voice activated recording',
-		on: ['Pressed'],
-		callback: () => rpc.actions.stopVadRecording(undefined),
 	},
 	{
 		id: 'toggleVadRecording',

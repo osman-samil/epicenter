@@ -1,23 +1,15 @@
 <script lang="ts">
-	import * as Alert from '@epicenter/ui/alert';
 	import { Badge } from '@epicenter/ui/badge';
-	import { Button } from '@epicenter/ui/button';
 	import * as Card from '@epicenter/ui/card';
-	import { CopyButton } from '@epicenter/ui/copy-button';
 	import * as Field from '@epicenter/ui/field';
-	import { Input } from '@epicenter/ui/input';
 	import { Link } from '@epicenter/ui/link';
 	import * as Select from '@epicenter/ui/select';
 	import { Switch } from '@epicenter/ui/switch';
 	import { Textarea } from '@epicenter/ui/textarea';
-	import InfoIcon from '@lucide/svelte/icons/info';
-	import CopyablePre from '$lib/components/copyable/CopyablePre.svelte';
 	import {
 		CompressionBody,
-		DeepgramApiKeyInput,
 		ElevenLabsApiKeyInput,
 		GroqApiKeyInput,
-		MistralApiKeyInput,
 		OpenAiApiKeyInput,
 	} from '$lib/components/settings';
 	import LocalModelSelector from '$lib/components/settings/LocalModelSelector.svelte';
@@ -29,10 +21,6 @@
 	import { WHISPER_MODELS } from '$lib/services/transcription/local/whispercpp';
 	import { deviceConfig } from '$lib/state/device-config.svelte';
 	import { settings } from '$lib/state/settings.svelte';
-	import { createCopyFn } from '$lib/utils/createCopyFn';
-	import { hasNavigatorLocalTranscriptionIssue } from '$routes/(app)/_layout-utils/check-ffmpeg';
-
-	const { data } = $props();
 
 	/**
 	 * Feature capabilities for the currently selected transcription service.
@@ -55,18 +43,6 @@
 		...model,
 	}));
 
-	const deepgramModelItems = TRANSCRIPTION.Deepgram.models.map((model) => ({
-		value: model.name,
-		label: model.name,
-		...model,
-	}));
-
-	const mistralModelItems = TRANSCRIPTION.Mistral.models.map((model) => ({
-		value: model.name,
-		label: model.name,
-		...model,
-	}));
-
 	const elevenlabsModelItems = TRANSCRIPTION.ElevenLabs.models.map((model) => ({
 		value: model.name,
 		label: model.name,
@@ -83,18 +59,6 @@
 	const groqModelLabel = $derived(
 		groqModelItems.find(
 			(i) => i.value === settings.get('transcription.groq.model'),
-		)?.label,
-	);
-
-	const deepgramModelLabel = $derived(
-		deepgramModelItems.find(
-			(i) => i.value === settings.get('transcription.deepgram.model'),
-		)?.label,
-	);
-
-	const mistralModelLabel = $derived(
-		mistralModelItems.find(
-			(i) => i.value === settings.get('transcription.mistral.model'),
 		)?.label,
 	);
 
@@ -217,58 +181,6 @@
 				</Field.Description>
 			</Field.Field>
 			<GroqApiKeyInput />
-		{:else if settings.get('transcription.service') === 'Deepgram'}
-			<Field.Field>
-				<Field.Label for="deepgram-model">Deepgram Model</Field.Label>
-				<Select.Root
-					type="single"
-					bind:value={() => settings.get('transcription.deepgram.model'),
-						(v) => settings.set('transcription.deepgram.model', v)}
-				>
-					<Select.Trigger id="deepgram-model" class="w-full">
-						{deepgramModelLabel ?? 'Select a model'}
-					</Select.Trigger>
-					<Select.Content>
-						{#each deepgramModelItems as item}
-							<Select.Item value={item.value} label={item.label}>
-								{@render renderModelOption({ item })}
-							</Select.Item>
-						{/each}
-					</Select.Content>
-				</Select.Root>
-			</Field.Field>
-			<DeepgramApiKeyInput />
-		{:else if settings.get('transcription.service') === 'Mistral'}
-			<Field.Field>
-				<Field.Label for="mistral-model">Mistral Model</Field.Label>
-				<Select.Root
-					type="single"
-					bind:value={() => settings.get('transcription.mistral.model'),
-						(v) => settings.set('transcription.mistral.model', v)}
-				>
-					<Select.Trigger id="mistral-model" class="w-full">
-						{mistralModelLabel ?? 'Select a model'}
-					</Select.Trigger>
-					<Select.Content>
-						{#each mistralModelItems as item}
-							<Select.Item value={item.value} label={item.label}>
-								{@render renderModelOption({ item })}
-							</Select.Item>
-						{/each}
-					</Select.Content>
-				</Select.Root>
-				<Field.Description>
-					You can find more details about Voxtral speech understanding in the <Link
-						href="https://mistral.ai/news/voxtral/"
-						target="_blank"
-						rel="noopener noreferrer"
-					>
-						Mistral docs
-					</Link>
-					.
-				</Field.Description>
-			</Field.Field>
-			<MistralApiKeyInput />
 		{:else if settings.get('transcription.service') === 'ElevenLabs'}
 			<Field.Field>
 				<Field.Label for="elevenlabs-model">ElevenLabs Model</Field.Label>
@@ -398,161 +310,6 @@
 				</Field.Description>
 			</Field.Field>
 			<ElevenLabsApiKeyInput />
-		{:else if settings.get('transcription.service') === 'speaches'}
-			<div class="space-y-4">
-				<Card.Root>
-					<Card.Header>
-						<Card.Title class="text-lg">Speaches Setup</Card.Title>
-						<Card.Description>
-							Install Speaches server and configure Divit. Speaches is the
-							successor to faster-whisper-server with improved features and
-							active development.
-						</Card.Description>
-					</Card.Header>
-					<Card.Content class="space-y-6">
-						<div class="flex gap-3">
-							<Button
-								href="https://speaches.ai/installation/"
-								target="_blank"
-								rel="noopener noreferrer"
-							>
-								Installation Guide
-							</Button>
-							<Button
-								variant="outline"
-								href="https://speaches.ai/usage/speech-to-text/"
-								target="_blank"
-								rel="noopener noreferrer"
-							>
-								Speech-to-Text Setup
-							</Button>
-						</div>
-
-						<div class="space-y-4">
-							<div>
-								<p class="text-sm font-medium">
-									<span class="text-muted-foreground">Step 1:</span>
-									Install Speaches server
-								</p>
-								<ul class="ml-6 mt-2 space-y-2 text-sm text-muted-foreground">
-									<li class="list-disc">
-										Download the necessary docker compose files from the <Link
-											href="https://speaches.ai/installation/"
-											target="_blank"
-											rel="noopener noreferrer"
-										>
-											installation guide
-										</Link>
-									</li>
-									<li class="list-disc">
-										Choose CUDA, CUDA with CDI, or CPU variant depending on your
-										system
-									</li>
-								</ul>
-							</div>
-
-							<div>
-								<p class="text-sm font-medium mb-2">
-									<span class="text-muted-foreground">Step 2:</span>
-									Start Speaches container
-								</p>
-								<CopyablePre
-									copyableText="docker compose up --detach"
-									variant="code"
-								/>
-							</div>
-
-							<div>
-								<p class="text-sm font-medium">
-									<span class="text-muted-foreground">Step 3:</span>
-									Download a speech recognition model
-								</p>
-								<ul class="ml-6 mt-2 space-y-2 text-sm text-muted-foreground">
-									<li class="list-disc">
-										View available models in the <Link
-											href="https://speaches.ai/usage/speech-to-text/"
-											target="_blank"
-											rel="noopener noreferrer"
-										>
-											speech-to-text guide
-										</Link>
-									</li>
-									<li class="list-disc">
-										Run the following command to download a model:
-									</li>
-								</ul>
-								<div class="mt-2">
-									<CopyablePre
-										copyableText="uvx speaches-cli model download Systran/faster-distil-whisper-small.en"
-										variant="code"
-									/>
-								</div>
-							</div>
-
-							<div>
-								<p class="text-sm font-medium">
-									<span class="text-muted-foreground">Step 4:</span>
-									Configure the settings below
-								</p>
-								<ul class="ml-6 mt-2 space-y-1 text-sm text-muted-foreground">
-									<li class="list-disc">Enter your Speaches server URL</li>
-									<li class="list-disc">Enter the model ID you downloaded</li>
-								</ul>
-							</div>
-						</div>
-					</Card.Content>
-				</Card.Root>
-			</div>
-
-			<Field.Field>
-				<Field.Label for="speaches-base-url">Base URL</Field.Label>
-				<Input
-					id="speaches-base-url"
-					placeholder="http://localhost:8000"
-					autocomplete="off"
-					bind:value={() => deviceConfig.get('transcription.speaches.baseUrl'),
-						(value) =>
-							deviceConfig.set('transcription.speaches.baseUrl', value)}
-				/>
-				<Field.Description>
-					The URL where your Speaches server is running (<code>
-						SPEACHES_BASE_URL
-					</code>), typically
-					<CopyButton
-						text="http://localhost:8000"
-						copyFn={createCopyFn('speaches base url')}
-						class="bg-muted rounded px-[0.3rem] py-[0.15rem] font-mono text-sm hover:bg-muted/80"
-						variant="ghost"
-						size="sm"
-					>
-						http://localhost:8000
-					</CopyButton>
-				</Field.Description>
-			</Field.Field>
-
-			<Field.Field>
-				<Field.Label for="speaches-model-id">Model ID</Field.Label>
-				<Input
-					id="speaches-model-id"
-					placeholder="Systran/faster-distil-whisper-small.en"
-					autocomplete="off"
-					bind:value={() => deviceConfig.get('transcription.speaches.modelId'),
-						(value) =>
-							deviceConfig.set('transcription.speaches.modelId', value)}
-				/>
-				<Field.Description>
-					The model you downloaded in step 3 (<code>MODEL_ID</code>), e.g.
-					<CopyButton
-						text="Systran/faster-distil-whisper-small.en"
-						copyFn={createCopyFn('speaches model id')}
-						class="bg-muted rounded px-[0.3rem] py-[0.15rem] font-mono text-sm hover:bg-muted/80"
-						variant="ghost"
-						size="sm"
-					>
-						Systran/faster-distil-whisper-small.en
-					</CopyButton>
-				</Field.Description>
-			</Field.Field>
 		{:else if settings.get('transcription.service') === 'whispercpp'}
 			<div class="space-y-4">
 				<!-- Whisper Model Selector Component -->
@@ -611,38 +368,6 @@
 						{/snippet}
 					</LocalModelSelector>
 
-					{#if hasNavigatorLocalTranscriptionIssue( { isFFmpegInstalled: data.ffmpegInstalled ?? false }, )}
-						<Alert.Root class="border-red-500/20 bg-red-500/5">
-							<InfoIcon class="size-4 text-red-600 dark:text-red-400" />
-							<Alert.Title class="text-red-600 dark:text-red-400">
-								Browser API Recording Requires FFmpeg
-							</Alert.Title>
-							<Alert.Description>
-								You're using the Browser API recording method, which produces
-								compressed audio that requires FFmpeg for Whisper C++
-								transcription.
-								<div class="mt-3 space-y-3">
-									<div class="text-sm">
-										<strong>Option 1:</strong>
-										<Link href="/settings/recording"
-											>Switch to CPAL recording</Link
-										>
-										for direct compatibility with local transcription
-									</div>
-									<div class="text-sm">
-										<strong>Option 2:</strong>
-										<Link href="/install-ffmpeg">Fix FFmpeg</Link>
-										to keep using Browser API recording
-									</div>
-									<div class="text-sm">
-										<strong>Option 3:</strong>
-										Switch to a cloud transcription service (OpenAI, Groq,
-										Deepgram, etc.) which work with all recording methods
-									</div>
-								</div>
-							</Alert.Description>
-						</Alert.Root>
-					{/if}
 				{/if}
 			</div>
 		{:else if settings.get('transcription.service') === 'parakeet'}
@@ -718,38 +443,6 @@
 						{/snippet}
 					</LocalModelSelector>
 
-					{#if hasNavigatorLocalTranscriptionIssue( { isFFmpegInstalled: data.ffmpegInstalled ?? false }, )}
-						<Alert.Root class="border-red-500/20 bg-red-500/5">
-							<InfoIcon class="size-4 text-red-600 dark:text-red-400" />
-							<Alert.Title class="text-red-600 dark:text-red-400">
-								Browser API Recording Requires FFmpeg
-							</Alert.Title>
-							<Alert.Description>
-								You're using the Browser API recording method, which produces
-								compressed audio that requires FFmpeg for Parakeet
-								transcription.
-								<div class="mt-3 space-y-3">
-									<div class="text-sm">
-										<strong>Option 1:</strong>
-										<Link href="/settings/recording"
-											>Switch to CPAL recording</Link
-										>
-										for direct compatibility with local transcription
-									</div>
-									<div class="text-sm">
-										<strong>Option 2:</strong>
-										<Link href="/install-ffmpeg">Fix FFmpeg</Link>
-										to keep using Browser API recording
-									</div>
-									<div class="text-sm">
-										<strong>Option 3:</strong>
-										Switch to a cloud transcription service (OpenAI, Groq,
-										Deepgram, etc.) which work with all recording methods
-									</div>
-								</div>
-							</Alert.Description>
-						</Alert.Root>
-					{/if}
 				{/if}
 			</div>
 		{:else if settings.get('transcription.service') === 'moonshine'}
@@ -848,38 +541,6 @@
 						{/snippet}
 					</LocalModelSelector>
 
-					{#if hasNavigatorLocalTranscriptionIssue( { isFFmpegInstalled: data.ffmpegInstalled ?? false }, )}
-						<Alert.Root class="border-red-500/20 bg-red-500/5">
-							<InfoIcon class="size-4 text-red-600 dark:text-red-400" />
-							<Alert.Title class="text-red-600 dark:text-red-400">
-								Browser API Recording Requires FFmpeg
-							</Alert.Title>
-							<Alert.Description>
-								You're using the Browser API recording method, which produces
-								compressed audio that requires FFmpeg for Moonshine
-								transcription.
-								<div class="mt-3 space-y-3">
-									<div class="text-sm">
-										<strong>Option 1:</strong>
-										<Link href="/settings/recording"
-											>Switch to CPAL recording</Link
-										>
-										for direct compatibility with local transcription
-									</div>
-									<div class="text-sm">
-										<strong>Option 2:</strong>
-										<Link href="/install-ffmpeg">Fix FFmpeg</Link>
-										to keep using Browser API recording
-									</div>
-									<div class="text-sm">
-										<strong>Option 3:</strong>
-										Switch to a cloud transcription service (OpenAI, Groq,
-										Deepgram, etc.) which work with all recording methods
-									</div>
-								</div>
-							</Alert.Description>
-						</Alert.Root>
-					{/if}
 				{/if}
 			</div>
 		{/if}
@@ -912,28 +573,6 @@
 						: 'Parakeet automatically detects the language'}
 				</Field.Description>
 			{/if}
-		</Field.Field>
-
-		<Field.Field>
-			<Field.Label for="temperature">Temperature</Field.Label>
-			<Input
-				id="temperature"
-				type="number"
-				min="0"
-				max="1"
-				step="0.1"
-				placeholder="0"
-				autocomplete="off"
-				disabled={!currentServiceCapabilities.supportsTemperature}
-				bind:value={() => settings.get('transcription.temperature'),
-					(value) =>
-						settings.set('transcription.temperature', Number(value))}
-			/>
-			<Field.Description>
-				{currentServiceCapabilities.supportsTemperature
-					? "Controls randomness in the model's output. 0 is focused and deterministic, 1 is more creative."
-					: 'Temperature is not supported for local models (transcribe-rs)'}
-			</Field.Description>
 		</Field.Field>
 
 		<Field.Field>

@@ -62,10 +62,6 @@ export function registerOnboarding() {
 					} yazıya çevrilmek üzere bu servise gönderilir.`,
 					label: 'Anahtarı gir',
 				},
-				'self-hosted': {
-					description: `Başlamak için ${name} sunucu adresini girin.`,
-					label: 'Ayarları aç',
-				},
 				local: {
 					description: `Başlamak için ${name} model dosyasını seçin.`,
 					label: 'Ayarları aç',

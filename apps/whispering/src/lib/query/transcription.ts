@@ -28,10 +28,8 @@ import { afterFailedSend, failedSendOf } from './failed-send';
 import { notify } from './notify';
 import { isBeingDeleted } from './recording-deletion';
 import { holdRecording } from './recording-hold';
-import { deepgramErrorToWhisperingErr } from './transcription-errors/deepgram';
 import { elevenlabsErrorToWhisperingErr } from './transcription-errors/elevenlabs';
 import { groqErrorToWhisperingErr } from './transcription-errors/groq';
-import { mistralErrorToWhisperingErr } from './transcription-errors/mistral';
 import { openaiErrorToWhisperingErr } from './transcription-errors/openai';
 
 /**
@@ -1138,17 +1136,6 @@ export async function transcribeBlob(
 					if (error) return groqErrorToWhisperingErr(error);
 					return Ok(data);
 				}
-				case 'speaches':
-					return await services.transcriptions.speaches.transcribe(
-						audioToTranscribe,
-						{
-							outputLanguage,
-							prompt,
-							temperature,
-							modelId: deviceConfig.get('transcription.speaches.modelId'),
-							baseUrl: deviceConfig.get('transcription.speaches.baseUrl'),
-						},
-					);
 				case 'ElevenLabs': {
 					const { data, error } =
 						await services.transcriptions.elevenlabs.transcribe(
@@ -1173,36 +1160,6 @@ export async function transcribeBlob(
 							},
 						);
 					if (error) return elevenlabsErrorToWhisperingErr(error);
-					return Ok(data);
-				}
-				case 'Deepgram': {
-					const { data, error } =
-						await services.transcriptions.deepgram.transcribe(
-							audioToTranscribe,
-							{
-								outputLanguage,
-								prompt,
-								temperature,
-								apiKey: deviceConfig.get('apiKeys.deepgram'),
-								modelName: settings.get('transcription.deepgram.model'),
-							},
-						);
-					if (error) return deepgramErrorToWhisperingErr(error);
-					return Ok(data);
-				}
-				case 'Mistral': {
-					const { data, error } =
-						await services.transcriptions.mistral.transcribe(
-							audioToTranscribe,
-							{
-								outputLanguage,
-								prompt,
-								temperature,
-								apiKey: deviceConfig.get('apiKeys.mistral'),
-								modelName: settings.get('transcription.mistral.model'),
-							},
-						);
-					if (error) return mistralErrorToWhisperingErr(error);
 					return Ok(data);
 				}
 				case 'whispercpp': {

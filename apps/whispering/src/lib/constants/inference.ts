@@ -98,7 +98,10 @@ export const INFERENCE_PROVIDER_IDS = Object.keys(
 ) as InferenceProviderId[];
 
 /** UI dropdown options for provider selection. */
-export const INFERENCE_PROVIDER_OPTIONS = INFERENCE_PROVIDER_IDS.map((id) => ({
+export const INFERENCE_PROVIDER_OPTIONS = INFERENCE_PROVIDER_IDS.filter(
+	// Steps saved with these still run, new ones aren't offered them
+	(id) => id !== 'OpenRouter' && id !== 'Custom',
+).map((id) => ({
 	value: id,
 	label: INFERENCE[id].label,
 }));

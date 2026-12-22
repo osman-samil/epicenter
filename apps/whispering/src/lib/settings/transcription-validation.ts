@@ -34,15 +34,9 @@ export function isTranscriptionServiceConfigured(
 				Groq: 'apiKeys.groq',
 				OpenAI: 'apiKeys.openai',
 				ElevenLabs: 'apiKeys.elevenlabs',
-				Deepgram: 'apiKeys.deepgram',
-				Mistral: 'apiKeys.mistral',
 			} as const;
 
 			return deviceConfig.get(apiKeyByService[service.id]) !== '';
-		}
-		case 'self-hosted': {
-			const url = deviceConfig.get('transcription.speaches.baseUrl');
-			return url !== '';
 		}
 		case 'local': {
 			const modelPathByService = {

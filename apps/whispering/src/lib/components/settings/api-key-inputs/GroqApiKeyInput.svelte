@@ -27,20 +27,4 @@
 			.
 		</Field.Description>
 	</Field.Field>
-
-	<Field.Field>
-		<Field.Label for="groq-base-url">Groq Base URL</Field.Label>
-		<Input
-			id="groq-base-url"
-			type="url"
-			placeholder="https://api.groq.com/openai/v1 (default)"
-			autocomplete="off"
-			bind:value={() => deviceConfig.get('apiEndpoints.groq'),
-				(value) => deviceConfig.set('apiEndpoints.groq', value)}
-		/>
-		<Field.Description>
-			Override the default Groq API endpoint. Useful for reverse proxies or
-			Groq-compatible services. Leave empty to use the official Groq API.
-		</Field.Description>
-	</Field.Field>
 </Field.Group>

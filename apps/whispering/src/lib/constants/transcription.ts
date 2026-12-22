@@ -103,71 +103,6 @@ export const TRANSCRIPTION = {
 			supportsLanguage: true,
 		},
 	},
-	Deepgram: {
-		label: 'Deepgram',
-		location: 'cloud',
-		defaultModel: 'nova-3',
-		models: [
-			{
-				name: 'nova-3',
-				description:
-					"Deepgram's most advanced speech-to-text model with superior accuracy and speed. Best for high-quality transcription needs.",
-				cost: '$0.0043/minute',
-			},
-			{
-				name: 'nova-2',
-				description: "Deepgram's previous best speech-to-text model.",
-				cost: '$0.0043/minute',
-			},
-			{
-				name: 'nova',
-				description:
-					'Deepgram Nova model with excellent accuracy and performance. Good balance of speed and quality.',
-				cost: '$0.0043/minute',
-			},
-			{
-				name: 'enhanced',
-				description:
-					'Enhanced general-purpose model with good accuracy for most use cases. Cost-effective option.',
-				cost: '$0.0025/minute',
-			},
-			{
-				name: 'base',
-				description:
-					'Base model for standard transcription needs. Most cost-effective option with reasonable accuracy.',
-				cost: '$0.0020/minute',
-			},
-		],
-		capabilities: {
-			supportsPrompt: true,
-			supportsTemperature: true,
-			supportsLanguage: true,
-		},
-	},
-	Mistral: {
-		label: 'Mistral AI',
-		location: 'cloud',
-		defaultModel: 'voxtral-mini-latest',
-		models: [
-			{
-				name: 'voxtral-mini-latest',
-				description:
-					'API-optimized Voxtral Mini model delivering unparalleled cost and latency efficiency. Supports multilingual transcription with high accuracy.',
-				cost: '$0.12/hour',
-			},
-			{
-				name: 'voxtral-small-latest',
-				description:
-					'Voxtral Small model for higher accuracy and broader language support. Suitable for most transcription needs with a balance of cost and performance.',
-				cost: '$0.24/hour',
-			},
-		],
-		capabilities: {
-			supportsPrompt: true,
-			supportsTemperature: true,
-			supportsLanguage: true,
-		},
-	},
 
 	// ── Local services ──────────────────────────────────────────────
 	// Models are null — download metadata (file URLs, sizes, ONNX configs)
@@ -200,19 +135,6 @@ export const TRANSCRIPTION = {
 			supportsPrompt: false,
 			supportsTemperature: false,
 			supportsLanguage: false,
-		},
-	},
-
-	// ── Self-hosted services ────────────────────────────────────────
-	// Models are null — user specifies model ID at runtime.
-	speaches: {
-		label: 'Speaches',
-		location: 'self-hosted',
-		models: null,
-		capabilities: {
-			supportsPrompt: true,
-			supportsTemperature: true,
-			supportsLanguage: true,
 		},
 	},
 } as const;

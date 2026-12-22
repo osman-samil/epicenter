@@ -399,14 +399,6 @@ const transcription = {
 		type("'auto' | 'digits' | 'words'"),
 		'digits',
 	),
-	'transcription.deepgram.model': defineKv(
-		type('string'),
-		TRANSCRIPTION.Deepgram.defaultModel,
-	),
-	'transcription.mistral.model': defineKv(
-		type('string'),
-		TRANSCRIPTION.Mistral.defaultModel,
-	),
 	'transcription.language': defineKv(type('string'), 'auto'),
 	'transcription.prompt': defineKv(type('string'), ''),
 	'transcription.temperature': defineKv(type('0 <= number <= 1'), 0),

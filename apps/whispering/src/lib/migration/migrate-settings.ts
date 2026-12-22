@@ -265,14 +265,6 @@ const WORKSPACE_KEY_MAP: readonly {
 		oldKey: 'transcription.elevenlabs.model',
 		newKey: 'transcription.elevenlabs.model',
 	},
-	{
-		oldKey: 'transcription.deepgram.model',
-		newKey: 'transcription.deepgram.model',
-	},
-	{
-		oldKey: 'transcription.mistral.model',
-		newKey: 'transcription.mistral.model',
-	},
 	{ oldKey: 'transcription.outputLanguage', newKey: 'transcription.language' },
 	{ oldKey: 'transcription.prompt', newKey: 'transcription.prompt' },
 	{
@@ -355,9 +347,7 @@ const DEVICE_KEY_MAP: readonly { oldKey: string; newKey: string }[] = [
 	{ oldKey: 'apiKeys.anthropic', newKey: 'apiKeys.anthropic' },
 	{ oldKey: 'apiKeys.groq', newKey: 'apiKeys.groq' },
 	{ oldKey: 'apiKeys.google', newKey: 'apiKeys.google' },
-	{ oldKey: 'apiKeys.deepgram', newKey: 'apiKeys.deepgram' },
 	{ oldKey: 'apiKeys.elevenlabs', newKey: 'apiKeys.elevenlabs' },
-	{ oldKey: 'apiKeys.mistral', newKey: 'apiKeys.mistral' },
 	{ oldKey: 'apiKeys.openrouter', newKey: 'apiKeys.openrouter' },
 	{ oldKey: 'apiKeys.custom', newKey: 'apiKeys.custom' },
 
@@ -395,14 +385,6 @@ const DEVICE_KEY_MAP: readonly { oldKey: string; newKey: string }[] = [
 	},
 
 	// Local model paths
-	{
-		oldKey: 'transcription.speaches.baseUrl',
-		newKey: 'transcription.speaches.baseUrl',
-	},
-	{
-		oldKey: 'transcription.speaches.modelId',
-		newKey: 'transcription.speaches.modelId',
-	},
 	{
 		oldKey: 'transcription.whispercpp.modelPath',
 		newKey: 'transcription.whispercpp.modelPath',

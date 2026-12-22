@@ -4,11 +4,9 @@
 	import { Button } from '@epicenter/ui/button';
 	import { Checkbox } from '@epicenter/ui/checkbox';
 	import * as Field from '@epicenter/ui/field';
-	import { Input } from '@epicenter/ui/input';
 	import { Link } from '@epicenter/ui/link';
 	import { cn } from '@epicenter/ui/utils';
 	import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
-	import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
 	import { createQuery } from '@tanstack/svelte-query';
 	import {
 		activePreset,
@@ -18,7 +16,6 @@
 		trimmingNote,
 	} from '$lib/constants/compression-presets';
 	import { desktopRpc } from '$lib/query/desktop';
-	import { FFMPEG_DEFAULT_COMPRESSION_OPTIONS } from '$lib/services/desktop/recorder/ffmpeg';
 	import { settings } from '$lib/state/settings.svelte';
 	import { isCompressionRecommended } from '$routes/(app)/_layout-utils/check-ffmpeg';
 
@@ -110,59 +107,11 @@
 					{/each}
 				</div>
 				<Field.Description>
-					Choose a preset or customize FFmpeg options below.
+					Choose a preset.
 					{trimmingNote(settings.get('transcription.compressionOptions'))}
 				</Field.Description>
 			</Field.Set>
-
-			<!-- Custom Options Input -->
-			<Field.Field>
-				<Field.Label for="compression-options">Custom Options</Field.Label>
-				<div class="flex gap-2">
-					<Input
-						id="compression-options"
-						value={settings.get('transcription.compressionOptions')}
-						oninput={(e) =>
-						settings.set(
-							'transcription.compressionOptions',
-							e.currentTarget.value,
-						)}
-						placeholder={FFMPEG_DEFAULT_COMPRESSION_OPTIONS}
-						class="flex-1"
-					/>
-					{#if settings.get('transcription.compressionOptions') !== FFMPEG_DEFAULT_COMPRESSION_OPTIONS}
-						<Button
-							tooltip="Reset to default"
-							variant="ghost"
-							size="icon"
-							class="h-9 w-9"
-							onclick={() => {
-							settings.set(
-								'transcription.compressionOptions',
-								FFMPEG_DEFAULT_COMPRESSION_OPTIONS,
-							);
-						}}
-						>
-							<RotateCcw class="h-3 w-3" />
-						</Button>
-					{/if}
-				</div>
-				<Field.Description>
-					FFmpeg compression options. Changes here will be reflected in
-					real-time during transcription.
-				</Field.Description>
-			</Field.Field>
 		</Field.Group>
-
-		<!-- Command Preview -->
-		<div class="text-xs text-muted-foreground">
-			<p class="font-medium mb-1">Command Preview:</p>
-			<code class="bg-muted rounded px-2 py-1 text-xs break-all block">
-				ffmpeg -i input.wav
-				{settings.get('transcription.compressionOptions')}
-				output.opus
-			</code>
-		</div>
 	{/if}
 
 	<!-- FFmpeg Installation Warning -->

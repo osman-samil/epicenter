@@ -40,17 +40,10 @@
 		TRANSCRIPTION_SERVICES.filter((service) => service.location === 'cloud'),
 	);
 
-	const selfHostedServices = $derived(
-		TRANSCRIPTION_SERVICES.filter(
-			(service) => service.location === 'self-hosted',
-		),
-	);
-
 	// Create items array with group information
 	const items = $derived([
 		...localServices.map((s) => ({ ...s, group: 'Local' })),
 		...cloudServices.map((s) => ({ ...s, group: 'Cloud' })),
-		...selfHostedServices.map((s) => ({ ...s, group: 'Self-Hosted' })),
 	]);
 </script>
 
@@ -133,33 +126,6 @@
 												? 's'
 												: ''}
 											available
-										</div>
-									{/if}
-								</div>
-							</div>
-						</Select.Item>
-					{/each}
-				</Select.Group>
-			{/if}
-
-			{#if selfHostedServices.length > 0}
-				{#if localServices.length > 0 || cloudServices.length > 0}
-					<Select.Separator />
-				{/if}
-				<Select.Group>
-					<Select.GroupHeading>Self-Hosted</Select.GroupHeading>
-					{#each selfHostedServices as service}
-						<Select.Item value={service.id} label={service.name}>
-							<div class="flex items-start gap-3 py-1">
-								<div class="mt-0.5">{@render renderServiceIcon(service)}</div>
-								<div class="flex-1 min-w-0">
-									<div class="flex items-center gap-2">
-										<span class="font-medium">{service.name}</span>
-										<Badge variant="outline" class="text-xs">Self-Hosted</Badge>
-									</div>
-									{#if service.description}
-										<div class="text-xs text-muted-foreground mt-1">
-											{service.description}
 										</div>
 									{/if}
 								</div>
