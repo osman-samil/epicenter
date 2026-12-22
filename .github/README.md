@@ -16,7 +16,7 @@ Divit konuşmanızı yazıya çevirip imlecin olduğu yere yapıştıran Türkç
 | Sistem | Durum |
 |---|---|
 | Windows (64 bit) | [İndirilebilir](https://github.com/osman-samil/epicenter/releases/latest) |
-| macOS | Deneniyor, henüz indirilemiyor |
+| macOS | [Deneme sürümü](https://github.com/osman-samil/epicenter/releases/tag/mac-deneme-1), yalnız mikrofonu kaydeder |
 | Linux | Hazırlanıyor, henüz indirilemiyor |
 
 ## Windows'ta kurulum
