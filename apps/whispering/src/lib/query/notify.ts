@@ -3,7 +3,10 @@ import { dev } from '$app/environment';
 import { notificationLog } from '$lib/components/NotificationLog.svelte';
 import { defineMutation } from '$lib/query/client';
 import { services } from '$lib/services';
-import type { UnifiedNotificationOptions } from '$lib/services/notifications/types';
+import {
+	isShownOutsideApp,
+	type UnifiedNotificationOptions,
+} from '$lib/services/notifications/types';
 
 // Create a mutation for a specific variant
 const createNotifyMutation = (
@@ -43,12 +46,8 @@ const createNotifyMutation = (
 			// Always show toast
 			const toastId = services.toast.show(fullOptions);
 
-			// Also show OS notification (system notifications or browser/extension notifications)
-			// We exclude 'loading' notifications because:
-			// 1. OS notifications don't support updating/replacing notifications with the same ID
-			//    (unlike Sonner toasts which can update in-place)
-			// 2. Loading states are temporary and would create notification spam
-			if (variant !== 'loading') {
+			// The OS notification only for what is worth interrupting for
+			if (isShownOutsideApp(fullOptions)) {
 				const { error: notifyError } =
 					await services.notification.notify(fullOptions);
 				if (notifyError) {
@@ -75,9 +74,9 @@ const createNotifyMutation = (
  *   platform-specific OS notification APIs (Tauri desktop notifications, browser
  *   Notification API, future Chrome extension API)
  *
- * - **`notify` API** (query layer): High-level abstraction that ensures users get
- *   both visual feedback (toast) AND persistent system alerts (OS notification)
- *   with a single call
+ * - **`notify` API** (query layer): High-level abstraction that shows the toast
+ *   and, for what is worth interrupting for, the OS notification with a single
+ *   call
  *
  * ## Why Both?
  *
@@ -87,7 +86,7 @@ const createNotifyMutation = (
  * ## Usage
  *
  * ```typescript
- * // Simple notification - shows both toast and OS notification
+ * // Simple notification - only shows toast
  * await notify.success({
  *   title: 'Recording saved',
  *   description: 'Your recording has been transcribed'
@@ -104,6 +103,9 @@ const createNotifyMutation = (
  * ```
  *
  * ## Special Behavior
+ *
+ * - **OS notifications**: Only errors, warnings, notices about a recording, and
+ *   those with `outsideApp` (see `isShownOutsideApp`)
  *
  * - **Loading notifications**: Only show as toasts, not OS notifications, because:
  *   - OS notifications can't be updated/replaced with the same ID

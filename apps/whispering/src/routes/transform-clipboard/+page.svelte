@@ -71,6 +71,8 @@
 			rpc.notify.info({
 				title: 'Pano boş',
 				description: 'Dönüşümü çalıştırmadan önce bir metin kopyalayın.',
+				// This window hides right away
+				outsideApp: true,
 			});
 			void transformClipboardWindow.hide();
 		}

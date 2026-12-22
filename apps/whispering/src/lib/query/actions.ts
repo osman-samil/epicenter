@@ -1652,7 +1652,8 @@ async function processRecordingPipeline({
 							persist: true,
 							opensRecording: recording.id,
 						}
-					: {}),
+					: // No text comes, and nothing else would say so
+						{ outsideApp: true }),
 			});
 			return;
 		}

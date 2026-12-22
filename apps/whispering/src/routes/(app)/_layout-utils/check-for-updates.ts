@@ -22,6 +22,7 @@ export async function checkForUpdates() {
 						onClick: () => updateDialog.open(update),
 					},
 					persist: true,
+					outsideApp: true,
 				});
 			}
 		},

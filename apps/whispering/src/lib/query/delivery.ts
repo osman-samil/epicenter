@@ -52,6 +52,7 @@ export const delivery = {
 					id: toastId,
 					title: '📝 Metin hazır',
 					description: text,
+					outsideApp: true,
 					action: {
 						type: 'button',
 						label: 'Panoya kopyala',
@@ -121,6 +122,8 @@ export const delivery = {
 						id: toastId,
 						title: '📝 Metin hazır, panoya kopyalandı',
 						description: text,
+						// It doesn't show up anywhere by itself
+						outsideApp: true,
 						action: {
 							type: 'link',
 							label: 'Kayıtlara git',
@@ -272,6 +275,7 @@ export const delivery = {
 					id: toastId,
 					title: '🔄 Dönüşüm tamamlandı',
 					description: text,
+					outsideApp: true,
 					action: {
 						type: 'button',
 						label: 'Panoya kopyala',
@@ -341,6 +345,7 @@ export const delivery = {
 						id: toastId,
 						title: '🔄 Dönüşüm tamamlandı, panoya kopyalandı',
 						description: text,
+						outsideApp: true,
 						action: {
 							type: 'link',
 							label: 'Kayıtlara git',

@@ -148,7 +148,36 @@ export type UnifiedNotificationOptions = {
 	 * @others Ignored
 	 */
 	opensRecording?: string;
+
+	/**
+	 * Show it outside the app as well, though it reports no problem. See
+	 * `isShownOutsideApp`.
+	 */
+	outsideApp?: boolean;
 };
+
+/**
+ * Whether a notice is an OS notification too, or stays in the app. Outside
+ * the app only what went wrong or waits for the user is worth interrupting
+ * for: one for each step of a recording would be four or five every time.
+ */
+export function isShownOutsideApp({
+	variant,
+	opensRecording,
+	outsideApp,
+}: Pick<
+	UnifiedNotificationOptions,
+	'variant' | 'opensRecording' | 'outsideApp'
+>): boolean {
+	// The OS can't update a notification in place, so never while loading
+	if (variant === 'loading') return false;
+	return (
+		variant === 'error' ||
+		variant === 'warning' ||
+		opensRecording !== undefined ||
+		outsideApp === true
+	);
+}
 
 export type NotificationService = {
 	notify: (

@@ -33,6 +33,7 @@ export function remindWhenLong(
 				title: `⏱️ Kayıt ${minutes} dakikayı geçti`,
 				description: `Bundan sonra kendiliğinden gönderilmesi için yalnız mikrofonun duyduğu en az ${ownMinutes} dakika konuşma olması gerekir; yoksa onayınızı bekler.`,
 				silent: true,
+				outsideApp: true,
 			});
 		},
 		Math.max(0, due - Date.now()),
