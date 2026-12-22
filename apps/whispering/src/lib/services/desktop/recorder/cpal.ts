@@ -127,26 +127,26 @@ export function upgradeLegacyDeviceName(deviceId: string): string {
 /**
  * Recorded until a device is selected: on Windows both sides of a call, so
  * nobody has to find the setting first (`finish-onboarding.ts` tells them).
- * Rust resolves "default" to the microphone Windows uses at that moment. It
- * isn't saved as a selection, so changing the microphone in Windows is enough.
+ * Rust resolves "default" to the microphone the system uses at that moment. It
+ * isn't saved as a selection, so changing the microphone there is enough.
  *
- * Other platforms can't record system audio; a microphone is picked for them.
+ * Other platforms can't record system audio, so it is the microphone alone:
+ * the first one listed may be a phone's or a call app's, not the one in use.
  */
-const DEFAULT_DEVICE = IS_WINDOWS
-	? asDeviceIdentifier(`default${SYSTEM_AUDIO_MIX_SUFFIX}`)
-	: null;
+const DEFAULT_DEVICE = asDeviceIdentifier(
+	IS_WINDOWS ? `default${SYSTEM_AUDIO_MIX_SUFFIX}` : 'default',
+);
 
 /** What device pickers call `DEFAULT_DEVICE`; choosing it clears the selection */
-export const DEFAULT_DEVICE_LABEL = DEFAULT_DEVICE
+export const DEFAULT_DEVICE_LABEL = IS_WINDOWS
 	? "Windows'un varsayılan mikrofonu + sistem sesi"
-	: null;
+	: 'Sistemin varsayılan mikrofonu';
 
 /** What a device entry records */
 type CaptureMode = 'microphone' | 'microphone-and-system' | 'system';
 
 function captureModeOf(selectedDeviceId: string | null): CaptureMode {
 	const deviceId = selectedDeviceId || DEFAULT_DEVICE;
-	if (!deviceId) return 'microphone';
 	if (upgradeLegacyDeviceName(deviceId) === SYSTEM_AUDIO_DEVICE) {
 		return 'system';
 	}
@@ -202,20 +202,8 @@ function acquireDevice({
 		});
 	}
 
-	if (!selectedDeviceId && DEFAULT_DEVICE) {
-		return Ok({ outcome: 'success', deviceId: DEFAULT_DEVICE });
-	}
-
 	if (!selectedDeviceId) {
-		sendStatus({
-			title: '🔍 Cihaz seçilmemiş',
-			description: 'Uygun mikrofon aranıyor...',
-		});
-		return Ok({
-			outcome: 'fallback',
-			reason: 'no-device-selected',
-			deviceId: fallbackDeviceId,
-		});
+		return Ok({ outcome: 'success', deviceId: DEFAULT_DEVICE });
 	}
 
 	sendStatus({
