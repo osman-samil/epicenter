@@ -8,11 +8,11 @@ import { IS_MACOS } from '$lib/constants/platform';
 
 export const PermissionsError = defineErrors({
 	CheckAccessibility: ({ cause }: { cause: unknown }) => ({
-		message: `Failed to check accessibility permissions: ${extractErrorMessage(cause)}`,
+		message: `Erişilebilirlik izni denetlenemedi: ${extractErrorMessage(cause)}`,
 		cause,
 	}),
 	RequestAccessibility: ({ cause }: { cause: unknown }) => ({
-		message: `Failed to request accessibility permissions: ${extractErrorMessage(cause)}`,
+		message: `Erişilebilirlik izni istenemedi: ${extractErrorMessage(cause)}`,
 		cause,
 	}),
 	CheckMicrophone: ({ cause }: { cause: unknown }) => ({

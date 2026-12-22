@@ -6,7 +6,6 @@ import type { JsonValue } from 'wellcrafted/json';
 
 import { RECORDING_MODES } from '$lib/constants/audio/recording-modes';
 import { INFERENCE_PROVIDER_IDS } from '$lib/constants/inference';
-import { IS_WINDOWS } from '$lib/constants/platform';
 import {
 	TRANSCRIPTION,
 	TRANSCRIPTION_SERVICE_IDS,
@@ -385,8 +384,7 @@ const recording = {
 const transcription = {
 	'transcription.service': defineKv(
 		type.enumerated(...TRANSCRIPTION_SERVICE_IDS),
-		// Moonshine isn't offered on Windows (see TRANSCRIPTION_SERVICES)
-		IS_WINDOWS ? 'ElevenLabs' : 'moonshine',
+		'ElevenLabs',
 	),
 	'transcription.openai.model': defineKv(
 		type('string'),

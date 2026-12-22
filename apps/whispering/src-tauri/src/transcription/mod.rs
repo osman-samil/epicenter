@@ -400,7 +400,7 @@ fn convert_audio_for_whisper(audio_data: Vec<u8>) -> Result<Vec<u8>, Transcripti
 
     // Use FFmpeg to convert to whisper-compatible format
     let output = {
-        let mut cmd = std::process::Command::new("ffmpeg");
+        let mut cmd = std::process::Command::new(crate::command::program_path("ffmpeg"));
         cmd.args(&[
             "-i", &input_file.path().to_string_lossy(),
             "-ar", "16000",        // 16kHz sample rate

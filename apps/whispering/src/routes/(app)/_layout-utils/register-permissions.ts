@@ -22,13 +22,13 @@ export function registerAccessibilityPermission() {
 
 		if (!isAccessibilityGranted) {
 			// Toast if permission not granted
-			toast.warning('Accessibility Permission Issue', {
+			toast.warning('Erişilebilirlik izni gerekiyor', {
 				id: accessibilityToastId,
 				description:
-					'Divit needs accessibility permissions. This often requires removing and re-adding the app after updates.',
+					"Divit'in metni imlecin olduğu yere yapıştırabilmesi için bu izni vermeniz gerekiyor.",
 				duration: Number.POSITIVE_INFINITY,
 				action: {
-					label: 'View Guide',
+					label: 'Nasıl yapılır',
 					onClick: () => {
 						goto('/macos-enable-accessibility');
 						// Dismiss the toast
@@ -63,17 +63,19 @@ export function registerMicrophonePermission() {
 
 		if (!isMicrophoneGranted) {
 			// Toast if permission not granted
-			toast.info('Microphone Permission Required', {
+			toast.info('Mikrofon izni gerekiyor', {
 				id: microphoneToastId,
-				description: 'Divit needs microphone access to record audio',
+				description:
+					"Divit'in konuşmanızı kaydedebilmesi için mikrofona izin verin.",
 				duration: Number.POSITIVE_INFINITY,
 				action: {
-					label: 'Enable Permission',
+					label: 'İzin ver',
 					onClick: async () => {
 						const { error: requestError } =
 							await desktopServices.permissions.microphone.request();
 
-						if (requestError) return toastOnError(requestError, 'Failed to request microphone permission');
+						if (requestError)
+							return toastOnError(requestError, 'Mikrofon izni istenemedi');
 						// Dismiss the toast after requesting
 						toast.dismiss(microphoneToastId);
 					},

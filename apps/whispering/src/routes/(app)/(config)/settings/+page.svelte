@@ -4,6 +4,7 @@
 	import * as Select from '@epicenter/ui/select';
 	import { Switch } from '@epicenter/ui/switch';
 	import { createMutation, createQuery } from '@tanstack/svelte-query';
+	import { IS_WINDOWS } from '$lib/constants/platform';
 	import { ALWAYS_ON_TOP_MODE_OPTIONS } from '$lib/constants/ui';
 	import { rpc } from '$lib/query';
 	import { desktopRpc } from '$lib/query/desktop';
@@ -219,7 +220,9 @@
 			</Field.Field>
 			<Field.Field orientation="horizontal">
 				<Field.Content>
-					<Field.Label for="notifications">Windows bildirimleri</Field.Label>
+					<Field.Label for="notifications">
+						{IS_WINDOWS ? 'Windows bildirimleri' : 'Sistem bildirimleri'}
+					</Field.Label>
 					<Field.Description>
 						Bir sorun çıktığında ya da kaçırabileceğiniz bir şey olduğunda
 					</Field.Description>

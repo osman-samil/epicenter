@@ -103,12 +103,11 @@
 					<Alert.Root variant="warning" class="text-xs">
 						<AlertTriangle class="size-4" />
 						<Alert.Title class="text-xs font-medium"
-							>macOS Option Key Note</Alert.Title
+							>Option tuşu hakkında</Alert.Title
 						>
 						<Alert.Description class="text-xs">
-							Some Option+key combinations (E, I, N, U, `) may not record
-							properly. Try recording in reverse (press letter first, then
-							Option) or edit manually.
+							Option ile E, I, N, U ve ` tuşları birlikte algılanmayabilir. Önce
+							harfe, sonra Option'a basmayı deneyin ya da kısayolu elle yazın.
 						</Alert.Description>
 					</Alert.Root>
 				{/if}

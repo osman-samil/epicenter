@@ -349,7 +349,7 @@ fn convert_with_ffmpeg(audio_data: Vec<u8>) -> Result<Vec<u8>, TranscriptionErro
         })?;
 
     // Use FFmpeg to convert
-    let output = std::process::Command::new("ffmpeg")
+    let output = std::process::Command::new(crate::command::program_path("ffmpeg"))
         .args(&[
             "-i", &input_file.path().to_string_lossy(),
             "-ar", "16000",        // 16kHz sample rate

@@ -5,10 +5,14 @@ import {
 	type UpdateInfo,
 	updateDialog,
 } from '$lib/components/UpdateDialog.svelte';
+import { IS_MACOS } from '$lib/constants/platform';
 import { rpc } from '$lib/query';
 import { WhisperingErr } from '$lib/result';
 
 export async function checkForUpdates() {
+	// Releases have no macOS package yet, and looking for one ends in an error
+	if (IS_MACOS) return;
+
 	const { error } = await tryAsync({
 		try: async () => {
 			const update = await (shouldUseMockUpdates() ? mockCheck() : check());

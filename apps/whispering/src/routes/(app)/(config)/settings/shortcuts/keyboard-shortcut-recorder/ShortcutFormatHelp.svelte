@@ -135,21 +135,21 @@
 			{#if IS_MACOS}
 				<Alert.Root variant="warning">
 					<AlertTriangle class="size-4" />
-					<Alert.Title>macOS Option Key Limitations</Alert.Title>
+					<Alert.Title>Option tuşunun sınırları</Alert.Title>
 					<Alert.Description class="space-y-2">
 						<p>
-							On macOS, certain Option (Alt) key combinations act as "dead keys"
-							that don't register properly when recording:
+							macOS'ta bazı Option (Alt) birleşimleri aksan tuşu gibi davranır ve
+							kısayol kaydedilirken algılanmaz:
 						</p>
 						<div class="flex flex-wrap gap-1 my-2">
 							{#each OPTION_DEAD_KEYS as key}
 								<Kbd.Root>Option + {key.toUpperCase()}</Kbd.Root>
 							{/each}
 						</div>
-						<p class="font-medium">Workarounds:</p>
+						<p class="font-medium">Şunları deneyin:</p>
 						<ul class="list-disc list-inside space-y-1 ml-2">
-							<li>Record in reverse: Press the letter first, then Option</li>
-							<li>Edit manually: Type "alt+e" instead of recording</li>
+							<li>Tersten basın: önce harfe, sonra Option'a</li>
+							<li>Elle yazın: tuşlara basmak yerine "alt+e" yazın</li>
 						</ul>
 					</Alert.Description>
 				</Alert.Root>

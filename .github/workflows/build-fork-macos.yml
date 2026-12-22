@@ -1,0 +1,95 @@
+name: Build Divit (Fork macOS)
+
+# Test packages for people with a Mac. They aren't signed with an Apple
+# developer certificate: macOS asks to allow them in System Settings.
+on:
+  push:
+    branches:
+      - 'mac/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            name: apple-silicon
+          - runner: macos-15-intel
+            name: intel
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Setup bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: 'package.json'
+
+      - name: Setup node
+        uses: actions/setup-node@v6
+        with:
+          node-version: lts/*
+
+      # Pinned for the reason given in build-fork-windows.yml
+      - name: Install Rust 1.95
+        uses: dtolnay/rust-toolchain@1.95.0
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './apps/whispering/src-tauri -> target'
+
+      - name: Install frontend dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Keep the built FFmpeg
+        uses: actions/cache@v5
+        with:
+          path: apps/whispering/src-tauri/binaries
+          key: ffmpeg-${{ matrix.name }}-${{ hashFiles('apps/whispering/scripts/build-ffmpeg*.sh') }}
+
+      - name: Build and check FFmpeg
+        run: |
+          command -v nasm pkg-config || brew install nasm pkgconf
+          bash apps/whispering/scripts/build-ffmpeg-macos.sh
+
+      - name: Test the Rust side
+        working-directory: apps/whispering/src-tauri
+        run: |
+          mkdir -p ../build
+          cargo test --release --lib
+
+      # Updates are for released packages only, so no update files here
+      - name: Build the package
+        working-directory: apps/whispering
+        env:
+          CI: true
+        run: bun tauri build --bundles dmg --config '{"bundle":{"createUpdaterArtifacts":false}}'
+
+      - name: Check the package
+        run: |
+          cd apps/whispering/src-tauri/target/release/bundle
+          ls -l dmg
+          mnt=$(mktemp -d)
+          hdiutil attach -nobrowse -readonly -mountpoint "$mnt" dmg/*.dmg
+          app="$mnt/Divit.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          codesign --display --entitlements - "$app"
+          "$app/Contents/MacOS/ffmpeg" -version | head -n 1
+          plutil -p "$app/Contents/Info.plist"
+          ls -R "$app/Contents/Resources" | head -n 40
+          hdiutil detach "$mnt"
+
+      - name: Upload the package
+        uses: actions/upload-artifact@v7
+        with:
+          name: divit-macos-${{ matrix.name }}
+          path: apps/whispering/src-tauri/target/release/bundle/dmg/*.dmg
+          if-no-files-found: error

@@ -1,23 +1,26 @@
 FFmpeg in Divit
 ===============
 
-The `ffmpeg.exe` installed next to the app is FFmpeg 8.1.4 (https://ffmpeg.org),
+The `ffmpeg.exe` installed next to the app (on macOS, `ffmpeg` inside it, in
+`Contents/MacOS`) is FFmpeg 8.1.4 (https://ffmpeg.org),
 a program of its own that the app runs to compress and convert audio. It is
 licensed under the GNU Lesser General Public License, version 2.1 or later, and
 was built without FFmpeg's GPL and nonfree parts. FFmpeg is a trademark of
 Fabrice Bellard, originator of the FFmpeg project.
 
-You may replace it: put another `ffmpeg.exe` in its place and the app runs that
-one.
+You may replace it: put another FFmpeg in its place and the app runs that one.
 
 It contains LAME 4.1 (https://lame.sourceforge.io), Opus 1.6.1, Vorbis 1.3.7,
-Ogg 1.3.6, zlib 1.4 and the MinGW-w64 runtime. This software is based in part on
+Ogg 1.3.6, zlib 1.4 and, on Windows, the MinGW-w64 runtime. This software is based in part on
 the work of the Independent JPEG Group.
 
-The file, the unmodified sources of FFmpeg and of those five libraries, and the
-script that built it are at
+The Windows file, the unmodified sources of FFmpeg and of those five libraries,
+and the script that built it are at
 
     https://github.com/osman-samil/epicenter/releases/tag/ffmpeg-8.1.4-1
+
+The macOS one is built from the same sources by
+`apps/whispering/scripts/build-ffmpeg-macos.sh` in that repository.
 
 The licenses of FFmpeg, the libraries and the runtime follow, word for word.
 

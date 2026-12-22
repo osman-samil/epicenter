@@ -11,174 +11,82 @@
 	import { asShellCommand } from '$lib/services/desktop/command';
 	import type { PageData } from './$types';
 
-	let { data } = $props();
+	let { data }: { data: PageData } = $props();
 	const isAccessibilityGranted = $derived(data.isAccessibilityGranted);
 
-	async function requestPermissionOrShowGuidance() {
-		const { error } = await desktopServices.permissions.accessibility.request();
-
-		if (error) {
-			toast.error('Failed to open accessibility settings', {
-				description: error.message,
-				action: {
-					label: 'Open Accessibility Settings',
-					onClick: () => openSystemSettings(),
-				},
-			});
-		}
-	}
-
-	async function openSystemSettings() {
-		// Try opening System Settings directly (works on macOS 13+)
-		const { error: commandError } = await desktopServices.command.execute(
+	async function openAccessibilitySettings() {
+		// Adds Divit to the list, switched off, if it isn't there yet
+		await desktopServices.permissions.accessibility.request();
+		const { error } = await desktopServices.command.execute(
 			asShellCommand(
-				'open x-apple.systemsettings:com.apple.SystemSettings.extension',
+				'open "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"',
 			),
 		);
-
-		if (commandError) {
-			console.error('Failed to open System Settings:', commandError);
-
-			// Fallback: Show detailed instructions
-			toast.info('Open System Settings Manually', {
+		if (error) {
+			toast.info('Sistem Ayarları açılamadı', {
 				description:
-					'Click Apple menu → System Settings → Privacy & Security → Accessibility',
+					'Apple menüsü → Sistem Ayarları → Gizlilik ve Güvenlik → Erişilebilirlik yolunu izleyin.',
 				duration: 10000,
 			});
-			return;
 		}
-
-		// Show helpful toast since we can't open directly to accessibility
-		toast.info('System Settings Opened', {
-			description:
-				'Navigate to Privacy & Security > Accessibility to grant permissions.',
-			duration: 8000,
-		});
 	}
 </script>
 
-<svelte:head> <title>MacOS Accessibility</title> </svelte:head>
+<svelte:head> <title>Erişilebilirlik izni - Divit</title> </svelte:head>
 
 <main class="flex flex-1 items-center justify-center">
 	<Card.Root class="w-full max-w-2xl">
 		<Card.Header>
-			<Card.Title class="text-xl">MacOS Accessibility</Card.Title>
+			<Card.Title class="text-xl">Erişilebilirlik izni</Card.Title>
 			<Card.Description class="leading-7">
-				Follow the steps below to re-enable Divit in your macOS
-				Accessibility settings. This often is needed after installing new
-				versions of Divit due to a macOS bug.
+				Divit, yazıya çevrilen metni imlecin olduğu yere yapıştırmak için bu
+				izni kullanır. İzin vermezseniz metin yalnızca panoya kopyalanır.
 			</Card.Description>
 		</Card.Header>
 		<Card.Content>
-			<div class="flex flex-col items-center gap-2">
-				{#if window.__TAURI_INTERNALS__}
-					<!-- YouTube embed for Tauri app (external videos don't work well) -->
-					<iframe
-						class="max-w-md rounded-lg border"
-						width="560"
-						height="315"
-						src="https://www.youtube.com/embed/FJRktNkr1Fs"
-						title="macOS Accessibility Settings Guide"
-						frameborder="0"
-						allow="
-							accelerometer;
-							autoplay;
-							clipboard-write;
-							encrypted-media;
-							gyroscope;
-							picture-in-picture;
-						"
-						allowfullscreen
-					></iframe>
-				{:else}
-					<!-- Direct video for web version -->
-					<video
-						class="max-w-md rounded-lg border"
-						src="https://github.com/EpicenterHQ/epicenter/releases/download/_assets/macos_enable_accessibility.mp4"
-						autoplay
-						loop
-						controls
-						muted
-						playsinline
-					>
-						<p class="text-muted-foreground text-sm">
-							Video guide not available. Please follow the written instructions
-							below.
-						</p>
-					</video>
-				{/if}
-				<ol
-					class="text-muted-foreground list-inside list-decimal space-y-1 text-sm leading-7"
-				>
-					<li>
-						Go to
-						<span class="text-primary font-semibold tracking-tight">
-							System Settings > Privacy & Security > Accessibility
-						</span>
-						or click the button below.
-					</li>
-
-					<li>
-						Click on
-						<span class="text-primary font-semibold tracking-tight"
-							>🎙️ Divit</span
-						>
-						and remove it using the minus icon (-).
-					</li>
-					<li>
-						Re-add Divit by pressing the plus icon (+) and selecting
-						<span class="text-primary font-semibold tracking-tight"
-							>🎙️ Divit.app</span
-						>
-					</li>
-				</ol>
-			</div>
+			<ol
+				class="text-muted-foreground list-inside list-decimal space-y-1 text-sm leading-7"
+			>
+				<li>
+					Aşağıdaki düğmeye basın ya da
+					<span class="text-primary font-semibold tracking-tight">
+						Sistem Ayarları → Gizlilik ve Güvenlik → Erişilebilirlik
+					</span>
+					sayfasını açın.
+				</li>
+				<li>
+					Listede
+					<span class="text-primary font-semibold tracking-tight">Divit</span>
+					uygulamasını açık duruma getirin.
+				</li>
+				<li>
+					Zaten açık görünüyor ama metin yapıştırılmıyorsa Divit'i eksi (−)
+					düğmesiyle listeden çıkarın, artı (+) düğmesiyle yeniden ekleyin. Bir
+					güncellemeden sonra bu gerekebilir.
+				</li>
+			</ol>
 		</Card.Content>
-		<Card.Footer>
-			{#if !isAccessibilityGranted}
-				<div class="flex gap-3 w-full">
-					<Button
-						variant="outline"
-						onclick={() => goto('/')}
-						class="flex-1 text-sm"
-					>
-						<ArrowLeft class="size-4" />
-						Back to Home
-					</Button>
-					<Button
-						onclick={() => requestPermissionOrShowGuidance()}
-						class="flex-1 text-sm"
-					>
-						<SettingsIcon class="size-4" />
-						Request Permission
-					</Button>
-				</div>
-			{:else}
-				<div class="flex flex-col gap-3 w-full">
-					<Badge variant="success">
-						<CheckIcon class="size-4" />
-						Accessibility permissions granted
-					</Badge>
-					<div class="flex gap-3">
-						<Button
-							variant="outline"
-							onclick={() => goto('/')}
-							class="flex-1 text-sm"
-						>
-							<ArrowLeft class="size-4" />
-							Back to Home
-						</Button>
-						<Button
-							onclick={() => openSystemSettings()}
-							variant="outline"
-							class="flex-1 text-sm"
-						>
-							<SettingsIcon class="size-4" />
-							Open Settings
-						</Button>
-					</div>
-				</div>
+		<Card.Footer class="flex flex-col gap-3">
+			{#if isAccessibilityGranted}
+				<Badge variant="success">
+					<CheckIcon class="size-4" />
+					İzin verilmiş
+				</Badge>
 			{/if}
+			<div class="flex w-full gap-3">
+				<Button
+					variant="outline"
+					onclick={() => goto('/')}
+					class="flex-1 text-sm"
+				>
+					<ArrowLeft class="size-4" />
+					Ana ekrana dön
+				</Button>
+				<Button onclick={openAccessibilitySettings} class="flex-1 text-sm">
+					<SettingsIcon class="size-4" />
+					Ayarları aç
+				</Button>
+			</div>
 		</Card.Footer>
 	</Card.Root>
 </main>

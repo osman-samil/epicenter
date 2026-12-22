@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
 #[cfg(target_os = "windows")]
@@ -32,6 +33,24 @@ fn parse_command(command: &str) -> (String, Vec<String>) {
     }
 
     (parts[0].clone(), parts[1..].to_vec())
+}
+
+/// What to run for a bare program name: on macOS "ffmpeg" is the one inside the
+/// app (`externalBin` in tauri.macos.conf.json puts it next to the executable),
+/// when it is there. Unlike on Windows, `Command::new()` only looks in PATH.
+/// Anything else is returned as it is.
+pub fn program_path(program: &str) -> PathBuf {
+    #[cfg(target_os = "macos")]
+    if program == "ffmpeg" {
+        let bundled = std::env::current_exe()
+            .ok()
+            .and_then(|app| Some(app.parent()?.join(program)))
+            .filter(|path| path.is_file());
+        if let Some(bundled) = bundled {
+            return bundled;
+        }
+    }
+    PathBuf::from(program)
 }
 
 /// Execute a command and wait for it to complete.
@@ -75,7 +94,7 @@ pub async fn execute_command(command: String) -> Result<CommandOutput, String> {
         program, args
     );
 
-    let mut cmd = Command::new(&program);
+    let mut cmd = Command::new(program_path(&program));
     cmd.args(&args);
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
 
@@ -142,7 +161,7 @@ pub async fn spawn_command(command: String) -> Result<u32, String> {
         program, args
     );
 
-    let mut cmd = Command::new(&program);
+    let mut cmd = Command::new(program_path(&program));
     cmd.args(&args);
 
     #[cfg(target_os = "windows")]
