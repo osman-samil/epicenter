@@ -53,6 +53,7 @@ import {
 	clearLongRecordingReminder,
 	remindWhenLong,
 } from './recording-reminder';
+import { applySelectedTransformation } from './selected-transformation';
 import { sound } from './sound';
 import { text } from './text';
 import {
@@ -1721,57 +1722,5 @@ async function processRecordingPipeline({
 	// provider
 	if (!isWanted()) return;
 
-	// Determine if we need to chain to transformation
-	const transformationId = settings.get('transformation.selectedId');
-
-	// Check if transformation is valid if specified
-	if (!transformationId) return;
-	const transformation = transformations.get(transformationId);
-
-	if (!transformation) {
-		settings.set('transformation.selectedId', null);
-		notify.warning({
-			title: '⚠️ Dönüşüm bulunamadı',
-			description: 'Seçili dönüşüm bulunamadı. Başka bir dönüşüm seçin.',
-			action: {
-				type: 'link',
-				label: 'Başka dönüşüm seç',
-				href: '/transformations',
-			},
-		});
-		return;
-	}
-
-	const transformToastId = nanoid();
-	notify.loading({
-		id: transformToastId,
-		title: '🔄 Dönüşüm çalışıyor...',
-		description: 'Seçtiğiniz dönüşüm metne uygulanıyor...',
-	});
-	const { data: transformationRun, error: transformError } =
-		await transformer.transformRecording({
-			recordingId: recording.id,
-			transformation,
-		});
-	if (transformError) {
-		notify.error({ id: transformToastId, ...transformError });
-		return;
-	}
-
-	if (transformationRun.status === 'failed') {
-		notify.error({
-			id: transformToastId,
-			title: '⚠️ Dönüşüm hatası',
-			description: transformationRun.error,
-			action: { type: 'more-details', error: transformationRun.error },
-		});
-		return;
-	}
-
-	sound.playSoundIfEnabled('transformationComplete');
-
-	await delivery.deliverTransformationResult({
-		text: transformationRun.output,
-		toastId: transformToastId,
-	});
+	await applySelectedTransformation(recording.id);
 }

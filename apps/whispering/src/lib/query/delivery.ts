@@ -194,43 +194,6 @@ export const delivery = {
 	}),
 
 	/**
-	 * Delivers the transcript of a recording sent from the pending card: only
-	 * to the clipboard, whatever the output preferences say. The user has
-	 * moved on since recording it, so it is never typed where the cursor
-	 * happens to be. The notice is silent (another recording may be running)
-	 * and opens the recording. In Turkish, like the card.
-	 */
-	deliverToClipboard: defineMutation({
-		mutationKey: ['delivery', 'deliverToClipboard'],
-		mutationFn: async ({
-			text,
-			recordingId,
-		}: {
-			text: string;
-			recordingId: string;
-		}) => {
-			const { error } = await rpc.text.copyToClipboard({ text });
-			if (error) {
-				rpc.notify.warning({
-					title: 'Metin hazır, ama panoya kopyalanamadı',
-					description: 'Metin kayıtla birlikte saklandı.',
-					action: { type: 'more-details', error },
-					persist: true,
-					opensRecording: recordingId,
-				});
-				return Ok(undefined);
-			}
-			rpc.notify.success({
-				title: 'Metin hazır, panoya kopyalandı',
-				// Windows doesn't show a notification that is too long
-				description: text.length > 200 ? `${text.slice(0, 200)}…` : text,
-				opensRecording: recordingId,
-			});
-			return Ok(undefined);
-		},
-	}),
-
-	/**
 	 * Delivers transformed text to the user according to their text output preferences.
 	 *
 	 * This mutation handles the complete delivery workflow for transformation results:

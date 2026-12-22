@@ -6,6 +6,7 @@
  */
 
 import { invoke } from '@tauri-apps/api/core';
+import { nanoid } from 'nanoid/non-secure';
 import { SvelteMap } from 'svelte/reactivity';
 import { Err, tryAsync } from 'wellcrafted/result';
 import { IS_WINDOWS } from '$lib/constants/platform';
@@ -19,6 +20,7 @@ import { notify } from './notify';
 import { askedAbout, basisOf, pendingItems } from './pending-card-items';
 import { isBeingDeleted } from './recording-deletion';
 import { declineRecording, type HeldTranscription } from './recording-hold';
+import { applySelectedTransformation } from './selected-transformation';
 import { sound } from './sound';
 import {
 	askReasonOf,
@@ -203,7 +205,14 @@ async function sendApproved(
 
 	if (outcome.kind === 'transcribed') {
 		sound.playSoundIfEnabled('transcriptionComplete');
-		await delivery.deliverToClipboard({ text: outcome.text, recordingId });
+		// From here on as if it had been sent on its own: delivered the way the
+		// output preferences say, and transformed
+		await delivery.deliverTranscriptionResult({
+			text: outcome.text,
+			toastId: nanoid(),
+		});
+		if (isBeingDeleted(recordingId) || !recordings.get(recordingId)) return;
+		await applySelectedTransformation(recordingId);
 		return;
 	}
 
