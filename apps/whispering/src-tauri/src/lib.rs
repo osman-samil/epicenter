@@ -34,6 +34,9 @@ use pending_card::{
     pending_card_drawn, set_pending_recordings, set_tray_recording, show_pending_card, PendingCard,
 };
 
+#[cfg(windows)]
+pub mod tray_pin;
+
 pub mod recordings_fs;
 use recordings_fs::copy_recording_file;
 
@@ -270,6 +273,16 @@ pub async fn run() {
             }
 
             let _tray = tray_builder.build(app)?;
+
+            #[cfg(windows)]
+            {
+                let config = app.config();
+                if let (Some(publisher), Some(name)) =
+                    (&config.bundle.publisher, &config.product_name)
+                {
+                    tray_pin::apply_installer_choice(format!(r"Software\{publisher}\{name}"));
+                }
+            }
 
             // Migrate autostart registration: existing users who enabled autostart
             // before AUTOSTART_FLAG was wired up have a registry entry without the

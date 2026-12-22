@@ -79,6 +79,8 @@ windows-core = "0.61"
 # Recording notices that open the recording when clicked (the notification
 # plugin's own toasts can't report a click); the version it already uses
 tauri-winrt-notification = "0.7"
+# The installer's choice about the tray icon (already used by a dependency)
+windows-registry = "0.6"
 # Windows: Only parakeet is available due to MSVC runtime library conflicts (MT_StaticRelease vs MD_DynamicRelease)
 # - whisper-cpp: whisper-rs-sys conflicts with ort
 # - moonshine: Previously blocked by tokenizers/esaxx-rs CRT conflict.
