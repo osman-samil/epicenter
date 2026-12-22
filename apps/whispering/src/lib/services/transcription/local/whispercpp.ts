@@ -25,6 +25,18 @@ export const WHISPER_MODELS = [
 		},
 	},
 	{
+		id: 'small-q5_1',
+		name: 'Small (küçültülmüş)',
+		description: "Small'a yakın doğruluk, daha az yer kaplar",
+		size: '190 MB',
+		sizeBytes: 190_085_487,
+		engine: 'whispercpp',
+		file: {
+			url: 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin',
+			filename: 'ggml-small-q5_1.bin',
+		},
+	},
+	{
 		id: 'small',
 		name: 'Small',
 		description: 'Hızlı, doğruluğu iyi',
@@ -34,6 +46,18 @@ export const WHISPER_MODELS = [
 		file: {
 			url: 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin',
 			filename: 'ggml-small.bin',
+		},
+	},
+	{
+		id: 'large-v3-turbo-q5_0',
+		name: 'Large v3 Turbo (küçültülmüş)',
+		description: 'En doğruya yakın, daha az yer kaplar',
+		size: '574 MB',
+		sizeBytes: 574_041_195,
+		engine: 'whispercpp',
+		file: {
+			url: 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin',
+			filename: 'ggml-large-v3-turbo-q5_0.bin',
 		},
 	},
 	{
