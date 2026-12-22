@@ -241,7 +241,7 @@
 			Divit
 		</SectionHeader.Title>
 		<SectionHeader.Description class="text-center">
-			Press shortcut → speak → get text. Free and open source ❤️
+			Press shortcut → speak → get text
 		</SectionHeader.Description>
 	</SectionHeader.Root>
 
@@ -465,18 +465,5 @@
 				</p>
 			{/if}
 		{/if}
-		<p class="text-muted-foreground text-center text-sm font-light">
-			{#if !window.__TAURI_INTERNALS__}
-				Tired of switching tabs?
-				<Link
-					tooltip="Get Whispering for desktop"
-					href="https://epicenter.so/whispering"
-					target="_blank"
-					rel="noopener noreferrer"
-				>
-					Get the native desktop app
-				</Link>
-			{/if}
-		</p>
 	</div>
 </div>

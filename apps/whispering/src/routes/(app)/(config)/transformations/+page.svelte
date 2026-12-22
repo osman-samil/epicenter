@@ -201,7 +201,7 @@
 			Transformations
 		</SectionHeader.Title>
 		<SectionHeader.Description>
-			Your text transformations, stored locally in IndexedDB.
+			Your text transformations, stored on this computer.
 		</SectionHeader.Description>
 	</SectionHeader.Root>
 

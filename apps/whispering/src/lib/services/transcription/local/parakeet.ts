@@ -145,12 +145,12 @@ export const ParakeetTranscriptionServiceLive = {
 
 					case 'FfmpegNotFoundError':
 						return WhisperingErr({
-							title: '🛠️ FFmpeg Not Installed',
+							title: '🛠️ FFmpeg Not Found',
 							description:
-								'Parakeet requires FFmpeg to convert audio formats. Please install FFmpeg or switch to CPAL recording at 16kHz.',
+								'Parakeet requires FFmpeg to convert audio formats. Please bring FFmpeg back or switch to CPAL recording at 16kHz.',
 							action: {
 								type: 'link',
-								label: 'Install FFmpeg',
+								label: 'Fix FFmpeg',
 								href: '/install-ffmpeg',
 							},
 						});

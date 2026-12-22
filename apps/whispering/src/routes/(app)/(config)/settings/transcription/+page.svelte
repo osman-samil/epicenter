@@ -631,7 +631,7 @@
 									</div>
 									<div class="text-sm">
 										<strong>Option 2:</strong>
-										<Link href="/install-ffmpeg">Install FFmpeg</Link>
+										<Link href="/install-ffmpeg">Fix FFmpeg</Link>
 										to keep using Browser API recording
 									</div>
 									<div class="text-sm">
@@ -738,7 +738,7 @@
 									</div>
 									<div class="text-sm">
 										<strong>Option 2:</strong>
-										<Link href="/install-ffmpeg">Install FFmpeg</Link>
+										<Link href="/install-ffmpeg">Fix FFmpeg</Link>
 										to keep using Browser API recording
 									</div>
 									<div class="text-sm">
@@ -868,7 +868,7 @@
 									</div>
 									<div class="text-sm">
 										<strong>Option 2:</strong>
-										<Link href="/install-ffmpeg">Install FFmpeg</Link>
+										<Link href="/install-ffmpeg">Fix FFmpeg</Link>
 										to keep using Browser API recording
 									</div>
 									<div class="text-sm">

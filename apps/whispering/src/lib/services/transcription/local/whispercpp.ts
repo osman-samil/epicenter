@@ -184,10 +184,10 @@ export const WhisperCppTranscriptionServiceLive = {
 						return WhisperingErr({
 							title: '🛠️ FFmpeg Required for This Recording Format',
 							description:
-								'This recording is in a compressed format (webm/ogg/mp4) that requires FFmpeg. Install FFmpeg or switch to CPAL recording (which produces WAV files that work without FFmpeg).',
+								'This recording is in a compressed format (webm/ogg/mp4) that requires FFmpeg. Bring FFmpeg back or switch to CPAL recording (which produces WAV files that work without FFmpeg).',
 							action: {
 								type: 'link',
-								label: 'Install FFmpeg',
+								label: 'Fix FFmpeg',
 								href: '/install-ffmpeg',
 							},
 						});

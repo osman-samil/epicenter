@@ -8,10 +8,10 @@ export const COMPRESSION_RECOMMENDED_MESSAGE =
 	"Since you're using CPAL recording with cloud transcription, we recommend enabling audio compression to reduce file sizes and upload times.";
 
 export const NAVIGATOR_LOCAL_TRANSCRIPTION_MESSAGE =
-	'Browser API recording produces compressed audio that requires FFmpeg for local transcription. Switch to CPAL recording or install FFmpeg.';
+	'Browser API recording produces compressed audio that requires FFmpeg for local transcription. Switch to CPAL recording or bring FFmpeg back.';
 
 export const RECORDING_COMPATIBILITY_MESSAGE =
-	'Browser API recording produces compressed audio that requires FFmpeg for local transcription. Switch to CPAL recording, install FFmpeg, or use a cloud transcription service.';
+	'Browser API recording produces compressed audio that requires FFmpeg for local transcription. Switch to CPAL recording, bring FFmpeg back, or use a cloud transcription service.';
 
 function isUsingLocalTranscription(): boolean {
 	const service = settings.get('transcription.service');
@@ -56,7 +56,7 @@ export function isCompressionRecommended(): boolean {
 
 /**
  * Checks if FFmpeg recording method is selected but FFmpeg is not installed.
- * Shows a warning toast prompting the user to install FFmpeg when this incompatibility is detected.
+ * Shows a warning toast prompting the user to bring FFmpeg back when this incompatibility is detected.
  *
  * This function is specifically for validating the FFmpeg recording method selection.
  * It ensures users who have explicitly chosen FFmpeg as their recording method have it installed.
@@ -78,7 +78,7 @@ export async function checkFfmpegRecordingMethodCompatibility() {
 		description:
 			'You have selected FFmpeg as your recording method, but FFmpeg is not installed.',
 		action: {
-			label: 'Install FFmpeg',
+			label: 'Fix FFmpeg',
 			onClick: () => goto('/install-ffmpeg'),
 		},
 		duration: 15000,

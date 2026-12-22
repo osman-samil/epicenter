@@ -432,9 +432,10 @@ const transformation = {
 	),
 } as const;
 
-/** Anonymized event logging toggle (Aptabase). */
+/** Anonymized event logging (Aptabase). Off, with no page to turn it on: this
+ * build has no Aptabase key and sends nothing. */
 const analytics = {
-	'analytics.enabled': defineKv(type('boolean'), true),
+	'analytics.enabled': defineKv(type('boolean'), false),
 } as const;
 
 /**

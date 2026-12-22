@@ -210,16 +210,15 @@
 				<Alert.Root class="border-red-500/20 bg-red-500/5">
 					<InfoIcon class="size-4 text-red-600 dark:text-red-400" />
 					<Alert.Title class="text-red-600 dark:text-red-400">
-						FFmpeg Not Installed
+						FFmpeg Not Found
 					</Alert.Title>
 					<Alert.Description>
-						FFmpeg is required for the FFmpeg recording method. Please install
-						it to use this feature.
+						The FFmpeg recording method needs FFmpeg, which is missing.
 						<Link
 							href="/install-ffmpeg"
 							class="font-medium underline underline-offset-4 hover:text-red-700 dark:hover:text-red-300"
 						>
-							Install FFmpeg →
+							Fix FFmpeg →
 						</Link>
 					</Alert.Description>
 				</Alert.Root>
@@ -266,7 +265,7 @@
 							</div>
 							<div class="text-sm">
 								<strong>Option 2:</strong>
-								<Link href="/install-ffmpeg">Install FFmpeg</Link>
+								<Link href="/install-ffmpeg">Fix FFmpeg</Link>
 								to keep using Browser API recording
 							</div>
 							<div class="text-sm">
